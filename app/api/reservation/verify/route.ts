@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, pointDeVente } from "@/db/schema"
+import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { isValidReservationCodeLength } from "@/lib/reservation-code"
+import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 export async function POST(req: NextRequest) {
   try {
@@ -45,8 +46,15 @@ export async function POST(req: NextRequest) {
         collectedAt: reservation.collectedAt,
         cancelledAt: reservation.cancelledAt,
         expiresAt: reservation.expiresAt,
+        // Pour depotAmount
+        dispoPrice: disponibilite.price,
+        pointDeliveryFee: pointDeVente.deliveryFee,
+        pointExchangeFee: pointDeVente.exchangeFee,
+        pointGasSaleFee: pointDeVente.gasSaleFee,
       })
       .from(reservation)
+      .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+      .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
       .where(eq(reservation.reservationCode, code))
       .limit(1)
 
@@ -75,12 +83,22 @@ export async function POST(req: NextRequest) {
     const isExpired = res.expiresAt && new Date(res.expiresAt) < new Date()
     const effectiveStatus = isExpired && res.status === "confirmed" ? "expired" : res.status
 
+    // Calculer depotAmount
+    const depotAmount = calculateDepotTotal({
+      gasPrice: res.dispoPrice,
+      quantity: res.quantity,
+      exchangeFee: res.pointExchangeFee ?? null,
+      gasSaleFee: res.pointGasSaleFee ?? null,
+      deliveryFee: res.pointDeliveryFee ?? null,
+    })
+
     return NextResponse.json({
       ok: true,
       reservation: {
         ...res,
         status: effectiveStatus,
         isExpired,
+        depotAmount,
       },
     })
   } catch (err) {

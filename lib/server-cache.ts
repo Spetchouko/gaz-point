@@ -92,8 +92,8 @@ export const serverCache = new ServerCache();
 export const cacheKeys = {
   search: (criteria: Record<string, unknown>) =>
     `search:${JSON.stringify(criteria)}`,
-  userReservations: (userId: string, page: number, pageSize: number) =>
-    `reservations:user:${userId}:${page}:${pageSize}`,
+  userReservations: (userId: string, page: number, pageSize: number, filters?: string) =>
+    `reservations:user:${userId}:${page}:${pageSize}${filters ? `:${filters}` : ''}`,
   vendorOverview: (vendorId: string) => `vendor:overview:${vendorId}`,
   vendorAvailabilities: (vendorId: string) => `vendor:availabilities:${vendorId}`,
   vendorReservations: (vendorId: string, page: number, pageSize: number) =>

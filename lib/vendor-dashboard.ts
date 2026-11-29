@@ -14,6 +14,7 @@ import { effectiveStatus } from "@/lib/gaz"
 import { getDepotRowsByVendorId } from "@/lib/vendor-depot-compat"
 import { withTransientRetry } from "@/lib/transient-retry"
 import { serverCache, cacheKeys, cacheTags, invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 export type UserRole = "client" | "vendor" | "admin" | "collaborateur"
 export type AvailabilityStatus = "disponible" | "a_confirmer" | "indisponible"
@@ -471,6 +472,7 @@ export type VendorReservationDto = {
   expiresAt: string | null
   collectedAt: string | null
   cancelledAt: string | null
+  depotAmount: number | null
 }
 
 export type VendorProfileDto = {
@@ -488,7 +490,7 @@ export type VendorProfileDto = {
 export async function getVendorReservations(
   vendorId: string,
   limit = 200
-): Promise<VendorReservationDto[]> {
+): Promise<(VendorReservationDto & { depotAmount: number | null })[]> {
   try {
     const [points, rows] = await Promise.all([
       db
@@ -499,9 +501,15 @@ export async function getVendorReservations(
         .select({
           reservation,
           pointName: pointDeVente.name,
+          // Pour depotAmount
+          dispoPrice: disponibilite.price,
+          pointDeliveryFee: pointDeVente.deliveryFee,
+          pointExchangeFee: pointDeVente.exchangeFee,
+          pointGasSaleFee: pointDeVente.gasSaleFee,
         })
         .from(reservation)
         .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+        .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
         .where(eq(reservation.vendorId, vendorId))
         .orderBy(desc(reservation.reservedAt))
         .limit(limit),
@@ -510,24 +518,34 @@ export async function getVendorReservations(
     const ownedPointIds = new Set(points.map((point) => point.id))
     return rows
       .filter((row) => ownedPointIds.has(row.reservation.pointId))
-      .map(({ reservation: row, pointName }) => ({
-        id: row.id,
-        reservationCode: row.reservationCode,
-        clientName: row.clientName,
-        clientPhone: row.clientPhone,
-        pointId: row.pointId,
-        pointName,
-        brand: row.brand,
-        format: row.format,
-        quantity: row.quantity,
-        amount: row.amount,
-        amountType: row.amountType,
-        status: row.status,
-        reservedAt: isoRequired(row.reservedAt),
-        expiresAt: iso(row.expiresAt),
-        collectedAt: iso(row.collectedAt),
-        cancelledAt: iso(row.cancelledAt),
-      }))
+      .map(({ reservation: row, pointName, dispoPrice, pointDeliveryFee, pointExchangeFee, pointGasSaleFee }) => {
+        const depotAmount = calculateDepotTotal({
+          gasPrice: dispoPrice,
+          quantity: row.quantity,
+          exchangeFee: pointExchangeFee ?? null,
+          gasSaleFee: pointGasSaleFee ?? null,
+          deliveryFee: pointDeliveryFee ?? null,
+        })
+        return {
+          id: row.id,
+          reservationCode: row.reservationCode,
+          clientName: row.clientName,
+          clientPhone: row.clientPhone,
+          pointId: row.pointId,
+          pointName,
+          brand: row.brand,
+          format: row.format,
+          quantity: row.quantity,
+          amount: row.amount,
+          amountType: row.amountType,
+          status: row.status,
+          reservedAt: isoRequired(row.reservedAt),
+          expiresAt: iso(row.expiresAt),
+          collectedAt: iso(row.collectedAt),
+          cancelledAt: iso(row.cancelledAt),
+          depotAmount,
+        }
+      })
   } catch (err) {
     console.error("[vendor-dashboard] getVendorReservations failed:", errorMessage(err))
     throw err

@@ -67,11 +67,11 @@ Paramètres de requête :
       "hasDelivery": true,
       "hasExchange": false,
       "hasGasSale": false,
-      "deliveryFee": 1000,
+      "deliveryFee": 500,
       "vendorId": "uuid",
       "vendorName": "Jean Dupont",
       "deliveryEnabled": true,
-      "deliveryFeePoint": 1000,
+      "deliveryFeePoint": 500,
       "exchangeEnabled": false,
       "gasSaleEnabled": false
     }
@@ -100,7 +100,7 @@ Paramètres : `ids` (répété pour chaque disponibilité).
     "delivery": true,
     "exchange": false,
     "gasSale": false,
-    "price": 1000
+    "price": 500
   }
 ]
 ```
@@ -205,11 +205,11 @@ Exemple de point de vente de test :
   "hasDelivery": true,
   "hasExchange": false,
   "hasGasSale": false,
-  "deliveryFee": 1000,
+  "deliveryFee": 500,
   "vendorId": "test-vendor-1",
   "vendorName": "Jean Dupont",
   "deliveryEnabled": true,
-  "deliveryFeePoint": 1000,
+  "deliveryFeePoint": 500,
   "exchangeEnabled": false,
   "gasSaleEnabled": false
 }

@@ -10,6 +10,7 @@ import {
   QrCode,
   ScanLine,
   Search,
+  Trash2,
   XCircle,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -58,6 +59,7 @@ type VerifiedReservation = {
   reservedAt: string
   expiresAt: string | null
   isExpired: boolean
+  depotAmount: number | null
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -204,6 +206,14 @@ export function VendorReservationsManager({
       setCode("")
       setVerifyOpen(false)
     }, "Retrait confirmé", reservationId)
+  }
+
+  const deleteReservation = (reservationId: string) => {
+    void runAction(async () => {
+      await requestJson(`/api/reservation/${reservationId}`, {
+        method: "DELETE",
+      })
+    }, "Réservation supprimée", reservationId)
   }
 
   const handleVerify = (event: React.FormEvent) => {
@@ -375,7 +385,8 @@ export function VendorReservationsManager({
                         </Badge>
                       </td>
                       <td className="px-4 py-3 tabular-nums text-foreground">
-                        {formatPrice(item.amount)}
+                        {item.depotAmount != null ? formatPrice(item.depotAmount) : formatPrice(item.amount)}
+                        {item.depotAmount != null && <span className="ml-1 text-xs text-muted-foreground">(dépôt)</span>}
                       </td>
                       <td className="px-4 py-3">
                         <VendorStatusBadge
@@ -432,6 +443,20 @@ export function VendorReservationsManager({
                               Annuler
                             </Button>
                           )}
+                          {/* Supprimer - disponible pour toutes les réservations (y compris collected) */}
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (confirm(`Supprimer définitivement la réservation ${item.reservationCode} ? Cette action est irréversible.`)) {
+                                deleteReservation(item.id)
+                              }
+                            }}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden />
+                            Supprimer
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -495,7 +520,7 @@ export function VendorReservationsManager({
                 <p>
                   Produit : {verified.brand} · {verified.format} · {verified.quantity}
                 </p>
-                <p>Montant : {formatPrice(verified.amount)}</p>
+                <p>Montant total à payer au dépôt : {verified.depotAmount != null ? formatPrice(verified.depotAmount) : formatPrice(verified.amount)}</p>
                 <p>Réservée le {formatDateTime(verified.reservedAt)}</p>
               </div>
               {verified.status === "confirmed" && !verified.isExpired && (

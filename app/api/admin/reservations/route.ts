@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, user, pointDeVente } from "@/db/schema"
+import { reservation, user, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, count, desc, ilike, or, and } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
+import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 export async function GET(req: NextRequest) {
   try {
@@ -64,17 +65,35 @@ export async function GET(req: NextRequest) {
         pointId: reservation.pointId,
         pointName: pointDeVente.name,
         pointDistrict: pointDeVente.district,
+        // Pour depotAmount
+        dispoPrice: disponibilite.price,
+        pointDeliveryFee: pointDeVente.deliveryFee,
+        pointExchangeFee: pointDeVente.exchangeFee,
+        pointGasSaleFee: pointDeVente.gasSaleFee,
       })
       .from(reservation)
       .leftJoin(user, eq(reservation.userId, user.id))
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+      .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(reservation.reservedAt))
       .limit(Math.max(pageSize, 1))
       .offset((page - 1) * pageSize)
 
+    // Calculer depotAmount pour chaque réservation
+    const reservationsWithDepotAmount = reservations.map((r) => ({
+      ...r,
+      depotAmount: calculateDepotTotal({
+        gasPrice: r.dispoPrice,
+        quantity: r.quantity,
+        exchangeFee: r.pointExchangeFee ?? null,
+        gasSaleFee: r.pointGasSaleFee ?? null,
+        deliveryFee: r.pointDeliveryFee ?? null,
+      }),
+    }))
+
     return NextResponse.json({
-      reservations,
+      reservations: reservationsWithDepotAmount,
       pagination: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) },
     })
   } catch (err) {

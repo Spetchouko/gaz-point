@@ -1,25 +1,28 @@
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { disponibilite, pointDeVente, reservation } from "@/db/schema"
+import { disponibilite, pointDeVente, reservation, user } from "@/db/schema"
 import { getCurrentUser } from "@/lib/session"
 import { calculateReservationAmount } from "@/lib/reservation-amount"
 import {
   buildNotificationLink,
   createNotification,
 } from "@/lib/notifications"
+import { serverCache, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
 const MAX_RESERVATION_QUANTITY = 20
+const RESERVATION_EXPIRY_MINUTES = 1440 // 24h
 
 type ReservationRouteContext = {
   params: Promise<{ id: string }>
 }
 
-async function getOwnedReservation(reservationId: string, userId: string) {
+async function getReservationWithDetails(reservationId: string) {
   const [row] = await db
     .select({
       id: reservation.id,
       userId: reservation.userId,
+      vendorId: reservation.vendorId,
       pointId: reservation.pointId,
       disponibiliteId: reservation.disponibiliteId,
       reservationCode: reservation.reservationCode,
@@ -27,19 +30,29 @@ async function getOwnedReservation(reservationId: string, userId: string) {
       format: reservation.format,
       quantity: reservation.quantity,
       amount: reservation.amount,
+      amountType: reservation.amountType,
       status: reservation.status,
+      reservedAt: reservation.reservedAt,
       expiresAt: reservation.expiresAt,
+      pointName: pointDeVente.name,
+      pointDistrict: pointDeVente.district,
     })
     .from(reservation)
+    .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
     .where(eq(reservation.id, reservationId))
     .limit(1)
 
-  if (!row || row.userId !== userId) return null
   return row
 }
 
-function isExpired(expiresAt: Date | null) {
+function isExpired(expiresAt: Date | null): boolean {
   return !!expiresAt && expiresAt.getTime() < Date.now()
+}
+
+interface UpdateReservationBody {
+  quantity?: number
+  amountType?: "reservation" | "consigne" | "mixed"
+  status?: "confirmed" | "cancelled"
 }
 
 export async function PATCH(req: NextRequest, context: ReservationRouteContext) {
@@ -50,133 +63,214 @@ export async function PATCH(req: NextRequest, context: ReservationRouteContext) 
     }
 
     const { id } = await context.params
-    if (!id) {
-      return NextResponse.json({ error: "ID de réservation requis" }, { status: 400 })
+    const body = (await req.json().catch(() => null)) as UpdateReservationBody | null
+
+    if (!body) {
+      return NextResponse.json({ error: "Requête invalide" }, { status: 400 })
     }
 
-    const body = (await req.json().catch(() => null)) as
-      | { quantity?: number }
-      | null
-    const quantity = body?.quantity
-    if (!Number.isInteger(quantity) || (quantity as number) < 1) {
-      return NextResponse.json(
-        { error: "La quantité doit être un entier supérieur à 0" },
-        { status: 400 }
-      )
-    }
-    if ((quantity as number) > MAX_RESERVATION_QUANTITY) {
-      return NextResponse.json(
-        { error: `La quantité maximale par réservation est de ${MAX_RESERVATION_QUANTITY}` },
-        { status: 400 }
-      )
-    }
-
-    const existing = await getOwnedReservation(id, currentUser.id)
-    if (!existing) {
+    const res = await getReservationWithDetails(id)
+    if (!res) {
       return NextResponse.json({ error: "Réservation introuvable" }, { status: 404 })
     }
 
-    if (existing.status !== "confirmed" || isExpired(existing.expiresAt)) {
+    // Vérifier l'autorisation (client propriétaire OU vendeur du point)
+    const isOwner = res.userId === currentUser.id
+    const isVendor = res.vendorId === currentUser.id
+
+    if (!isOwner && !isVendor) {
       return NextResponse.json(
-        { error: "Seule une réservation confirmée et non expirée peut être modifiée" },
-        { status: 409 }
+        { error: "Non autorisé à modifier cette réservation" },
+        { status: 403 }
       )
     }
 
-    const nextQuantity = quantity as number
-    const amount = calculateReservationAmount(nextQuantity)
-    if (amount === null) {
-      return NextResponse.json({ error: "Quantité invalide" }, { status: 400 })
+    const currentStatus = res.status
+
+    // Règles selon le statut
+    // Client (isOwner && !isVendor) : ne peut modifier que confirmed (non expiré)
+    // Vendeur (isVendor) : peut modifier confirmed ET collected (quantité, amountType)
+    if (currentStatus === "collected" && isOwner && !isVendor) {
+      return NextResponse.json(
+        { error: "Impossible de modifier une réservation déjà retirée" },
+        { status: 400 }
+      )
     }
 
-    const delta = nextQuantity - existing.quantity
-    if (delta === 0) {
-      return NextResponse.json({
-        ok: true,
-        reservation: {
-          id: existing.id,
-          quantity: existing.quantity,
-          amount: existing.amount,
-          status: existing.status,
-        },
-      })
-    }
-
-    // Adjust stock on the linked availability. Neon-http has no transactions,
-    // so we use conditional updates and compensate on failure.
-    if (delta > 0) {
-      if (!existing.disponibiliteId) {
+    // Vendeur peut modifier collected, mais seulement quantity et amountType
+    if (currentStatus === "collected" && isVendor && !isOwner) {
+      // Vérifier qu'on ne touche qu'à quantity et amountType
+      const allowedFields = ["quantity", "amountType"]
+      const requestedFields = Object.keys(body)
+      const hasForbiddenFields = requestedFields.some(f => !allowedFields.includes(f))
+      if (hasForbiddenFields) {
         return NextResponse.json(
-          { error: "Stock indisponible pour modifier cette réservation" },
-          { status: 409 }
+          { error: "Sur une réservation récupérée, seul la quantité et le type de montant peuvent être modifiés" },
+          { status: 400 }
+        )
+      }
+    }
+
+    if (currentStatus === "cancelled") {
+      return NextResponse.json(
+        { error: "Impossible de modifier une réservation annulée" },
+        { status: 400 }
+      )
+    }
+
+    // Expirée : seul le vendeur peut réactiver
+    if (isExpired(res.expiresAt) && currentStatus === "confirmed" && isOwner && !isVendor) {
+      return NextResponse.json(
+        { error: "Cette réservation a expiré. Contactez le vendeur." },
+        { status: 400 }
+      )
+    }
+
+    // Préparer les mises à jour
+    const updates: Partial<typeof reservation.$inferInsert> = {
+      updatedAt: new Date(),
+    }
+
+    let stockDelta = 0
+
+    // Changement de quantité
+    if (body.quantity !== undefined && body.quantity !== res.quantity) {
+      const newQuantity = body.quantity
+      if (typeof newQuantity !== "number" || !Number.isInteger(newQuantity) || newQuantity < 1 || newQuantity > MAX_RESERVATION_QUANTITY) {
+        return NextResponse.json(
+          { error: `Quantité invalide (entre 1 et ${MAX_RESERVATION_QUANTITY})` },
+          { status: 400 }
         )
       }
 
-      const [stockUpdated] = await db
-        .update(disponibilite)
-        .set({
-          reservedQuantity: sql`${disponibilite.reservedQuantity} + ${delta}`,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(disponibilite.id, existing.disponibiliteId),
-            sql`${disponibilite.quantity} - ${disponibilite.reservedQuantity} >= ${delta}`
+      stockDelta = newQuantity - res.quantity
+
+      // Vérifier stock si augmentation
+      if (stockDelta > 0 && res.disponibiliteId) {
+        const [dispo] = await db
+          .select({
+            quantity: disponibilite.quantity,
+            reservedQuantity: disponibilite.reservedQuantity,
+          })
+          .from(disponibilite)
+          .where(eq(disponibilite.id, res.disponibiliteId))
+          .limit(1)
+
+        if (dispo && dispo.quantity !== null) {
+          const available = dispo.quantity - (dispo.reservedQuantity ?? 0)
+          if (available < stockDelta) {
+            return NextResponse.json(
+              { error: "Stock insuffisant pour augmenter la quantité" },
+              { status: 400 }
+            )
+          }
+        }
+      }
+
+      updates.quantity = newQuantity
+    }
+
+    // Changement de type de montant
+    if (body.amountType && body.amountType !== res.amountType) {
+      updates.amountType = body.amountType
+      const qty = body.quantity ?? res.quantity
+      const newAmount = calculateReservationAmount(qty)
+      if (newAmount !== null) {
+        updates.amount = newAmount
+      }
+    }
+
+    // Changement de statut (confirmed <-> cancelled seulement)
+    if (body.status && body.status !== currentStatus) {
+      if (body.status === "collected") {
+        return NextResponse.json(
+          { error: "Utilisez l'endpoint /collect pour marquer comme retirée" },
+          { status: 400 }
+        )
+      }
+      if (body.status === "cancelled") {
+        if (currentStatus === "collected") {
+          return NextResponse.json(
+            { error: "Impossible d'annuler une réservation déjà retirée" },
+            { status: 400 }
           )
-        )
-        .returning({ id: disponibilite.id })
-
-      if (!stockUpdated) {
-        return NextResponse.json(
-          { error: "Stock insuffisant pour augmenter la quantité réservée" },
-          { status: 409 }
-        )
+        }
+        updates.status = "cancelled"
+        updates.cancelledAt = new Date()
+      } else if (body.status === "confirmed" && currentStatus === "cancelled") {
+        // Réactiver (seulement vendeur)
+        if (!isVendor) {
+          return NextResponse.json(
+            { error: "Seul le vendeur peut réactiver une réservation annulée" },
+            { status: 403 }
+          )
+        }
+        updates.status = "confirmed"
+        updates.cancelledAt = null
       }
-    } else {
-      const decrease = Math.abs(delta)
-      if (existing.disponibiliteId) {
+    }
+
+    // Appliquer les mises à jour stock si quantité changée
+    if (stockDelta !== 0 && res.disponibiliteId) {
+      if (stockDelta > 0) {
+        const [stockUpdated] = await db
+          .update(disponibilite)
+          .set({
+            reservedQuantity: sql`${disponibilite.reservedQuantity} + ${stockDelta}`,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(disponibilite.id, res.disponibiliteId),
+              sql`${disponibilite.quantity} - ${disponibilite.reservedQuantity} >= ${stockDelta}`
+            )
+          )
+          .returning({ id: disponibilite.id })
+
+        if (!stockUpdated) {
+          return NextResponse.json(
+            { error: "Stock insuffisant pour augmenter la quantité réservée" },
+            { status: 409 }
+          )
+        }
+      } else {
+        // Diminution
+        const decrease = Math.abs(stockDelta)
         await db
           .update(disponibilite)
           .set({
             reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${decrease})`,
             updatedAt: new Date(),
           })
-          .where(eq(disponibilite.id, existing.disponibiliteId))
+          .where(eq(disponibilite.id, res.disponibiliteId))
       }
     }
 
+    // Mettre à jour la réservation
     const [updated] = await db
       .update(reservation)
-      .set({
-        quantity: nextQuantity,
-        amount,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(reservation.id, existing.id),
-          eq(reservation.userId, currentUser.id),
-          eq(reservation.status, "confirmed")
-        )
-      )
+      .set(updates)
+      .where(eq(reservation.id, id))
       .returning({
         id: reservation.id,
+        reservationCode: reservation.reservationCode,
+        status: reservation.status,
         quantity: reservation.quantity,
         amount: reservation.amount,
-        status: reservation.status,
-        reservationCode: reservation.reservationCode,
+        amountType: reservation.amountType,
+        updatedAt: reservation.updatedAt,
       })
 
     if (!updated) {
-      // Compensate stock if reservation update did not apply.
-      if (delta > 0 && existing.disponibiliteId) {
+      // Compensation stock si échec
+      if (stockDelta > 0 && res.disponibiliteId) {
         await db
           .update(disponibilite)
           .set({
-            reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${delta})`,
+            reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${stockDelta})`,
             updatedAt: new Date(),
           })
-          .where(eq(disponibilite.id, existing.disponibiliteId))
+          .where(eq(disponibilite.id, res.disponibiliteId))
           .catch(() => undefined)
       }
       return NextResponse.json(
@@ -185,30 +279,28 @@ export async function PATCH(req: NextRequest, context: ReservationRouteContext) 
       )
     }
 
+    // Notifications
     await createNotification({
-      userId: currentUser.id,
+      userId: res.userId,
       type: "reservation",
       title: "Réservation modifiée",
-      message: `Votre réservation ${existing.reservationCode} a été modifiée: ${nextQuantity} bouteille(s), ${amount.toLocaleString("fr-FR")} FCFA à régler au dépôt.`,
-      link: buildNotificationLink("reservation", existing.id, "client-reservations"),
+      message: `Votre réservation ${res.reservationCode} a été modifiée: ${updated.quantity} bouteille(s), ${updated.amount.toLocaleString("fr-FR")} FCFA à régler au dépôt.`,
+      link: buildNotificationLink("reservation", id, "client-reservations"),
     })
 
-    // Notify vendor owning the point.
-    const [vendorPoint] = await db
-      .select({ vendorId: pointDeVente.vendorId })
-      .from(pointDeVente)
-      .where(eq(pointDeVente.id, existing.pointId))
-      .limit(1)
-
-    if (vendorPoint?.vendorId) {
+    if (res.vendorId) {
       await createNotification({
-        userId: vendorPoint.vendorId,
+        userId: res.vendorId,
         type: "reservation",
-        title: "Réservation modifiée par le client",
-        message: `La réservation ${existing.reservationCode} a été modifiée: ${nextQuantity} bouteille(s), ${amount.toLocaleString("fr-FR")} FCFA.`,
-        link: buildNotificationLink("reservation", existing.id, "vendor-reservations"),
+        title: "Réservation modifiée",
+        message: `La réservation ${res.reservationCode} a été modifiée: ${updated.quantity} bouteille(s), ${updated.amount.toLocaleString("fr-FR")} FCFA.`,
+        link: buildNotificationLink("reservation", id, "vendor-reservations"),
       })
     }
+
+    // Invalider les caches
+    await invalidateOnReservationChange(res.userId, res.vendorId)
+    if (res.vendorId) await invalidateOnAvailabilityChange(res.vendorId)
 
     return NextResponse.json({ ok: true, reservation: updated })
   } catch (error) {
@@ -225,43 +317,102 @@ export async function DELETE(req: NextRequest, context: ReservationRouteContext)
     }
 
     const { id } = await context.params
-    if (!id) {
-      return NextResponse.json({ error: "ID de réservation requis" }, { status: 400 })
-    }
 
-    const existing = await getOwnedReservation(id, currentUser.id)
-    if (!existing) {
+    const res = await getReservationWithDetails(id)
+    if (!res) {
       return NextResponse.json({ error: "Réservation introuvable" }, { status: 404 })
     }
 
-    // Only cancelled reservations can be removed from the client's view.
-    // Active, collected or other history must not be unjustifiably erased.
-    if (existing.status !== "cancelled") {
+    const isOwner = res.userId === currentUser.id
+    const isVendor = res.vendorId === currentUser.id
+
+    // Vérifier rôle admin
+    const [currentUserFull] = await db
+      .select({ role: user.role })
+      .from(user)
+      .where(eq(user.id, currentUser.id))
+      .limit(1)
+    const isAdmin = currentUserFull?.role === "admin"
+
+    if (!isOwner && !isVendor && !isAdmin) {
       return NextResponse.json(
-        {
-          error:
-            "Seule une réservation annulée peut être supprimée. Les réservations actives ou collectées sont conservées.",
-        },
-        { status: 409 }
+        { error: "Non autorisé à supprimer cette réservation" },
+        { status: 403 }
       )
     }
 
-    const [deleted] = await db
-      .delete(reservation)
-      .where(
-        and(
-          eq(reservation.id, existing.id),
-          eq(reservation.userId, currentUser.id),
-          eq(reservation.status, "cancelled")
+    const currentStatus = res.status
+
+    // RÈGLES DE SUPPRESSION :
+    // - Admin : tout supprimer (y compris collected)
+    // - Vendeur : tout supprimer (y compris collected) - pour nettoyage/historique
+    // - Client : confirmed, cancelled, expired (PAS collected)
+
+    if (isOwner && !isVendor && !isAdmin) {
+      // Client ne peut PAS supprimer collected
+      if (currentStatus === "collected") {
+        return NextResponse.json(
+          { error: "Impossible de supprimer une réservation déjà retirée. Contactez le vendeur." },
+          { status: 400 }
         )
-      )
-      .returning({ id: reservation.id })
-
-    if (!deleted) {
-      return NextResponse.json({ error: "Réservation introuvable" }, { status: 404 })
+      }
+      // Client : confirmed (non expiré), cancelled, expired
+      if (!["confirmed", "cancelled", "expired"].includes(currentStatus)) {
+        return NextResponse.json(
+          { error: "Cette réservation ne peut pas être supprimée. Seules les réservations confirmées, annulées ou expirées peuvent l'être." },
+          { status: 400 }
+        )
+      }
     }
 
-    return NextResponse.json({ ok: true, id: deleted.id })
+    // Vendeur/Admin : peuvent tout supprimer, y compris collected
+    // Pas de restriction supplémentaire
+
+    // Si confirmed, libérer le stock
+    if (currentStatus === "confirmed" && res.disponibiliteId) {
+      await db
+        .update(disponibilite)
+        .set({
+          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${res.quantity})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(disponibilite.id, res.disponibiliteId))
+    }
+
+    // Hard delete
+    await db
+      .delete(reservation)
+      .where(eq(reservation.id, id))
+
+    // Notifier
+    if (isOwner) {
+      await createNotification({
+        userId: res.userId,
+        type: "reservation",
+        title: "Réservation supprimée",
+        message: `La réservation ${res.reservationCode} a été supprimée de votre historique.`,
+        link: buildNotificationLink("reservation", id, "client-reservations"),
+      })
+    }
+    if (res.vendorId && !isOwner) {
+      await createNotification({
+        userId: res.vendorId,
+        type: "reservation",
+        title: "Réservation supprimée",
+        message: `La réservation ${res.reservationCode} a été supprimée par ${isVendor ? "le vendeur" : isAdmin ? "un administrateur" : "le client"}.`,
+        link: buildNotificationLink("reservation", id, "vendor-reservations"),
+      })
+    }
+
+    // Invalider les caches
+    await invalidateOnReservationChange(res.userId, res.vendorId)
+    if (res.vendorId) await invalidateOnAvailabilityChange(res.vendorId)
+
+    return NextResponse.json({
+      ok: true,
+      message: "Réservation supprimée",
+      deletedCode: res.reservationCode,
+    })
   } catch (error) {
     console.error("Erreur suppression réservation:", error)
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })

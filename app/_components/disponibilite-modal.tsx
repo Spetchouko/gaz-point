@@ -47,7 +47,7 @@ import {
   type DisponibiliteServiceKey,
 } from "@/lib/disponibilite-view"
 import type { SearchResultItem } from "@/lib/search-service"
-import { calculateReservationAmount, RESERVATION_UNIT_AMOUNT } from "@/lib/reservation-amount"
+import { calculateReservationAmount, calculateDepotTotal, RESERVATION_UNIT_AMOUNT, RESERVATION_FEE_FLAT } from "@/lib/reservation-amount"
 import { copyReservationCode } from "@/lib/reservation-clipboard"
 import { cn } from "@/lib/utils"
 
@@ -81,10 +81,10 @@ function ServiceBadge({
   detail?: string | null
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-foreground">
-      <Icon className="size-3.5 shrink-0 text-primary" aria-hidden />
+    <span className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-medium text-white shadow-sm">
+      <Icon className="size-4 shrink-0" aria-hidden />
       {label}
-      {detail ? <span className="text-muted-foreground">· {detail}</span> : null}
+      {detail ? <span className="text-green-100">· {detail}</span> : null}
     </span>
   )
 }
@@ -116,8 +116,42 @@ export default function DisponibiliteModal({
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [reservation, setReservation] = useState<ClientReservationResult | null>(null)
   const [selectedServiceKeys, setSelectedServiceKeys] = useState<DisponibiliteServiceKey[]>([])
+  const [clientHasBottle, setClientHasBottle] = useState<"yes" | "no" | "wrong_brand" | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
   const [copyError, setCopyError] = useState<string | null>(null)
+
+  const view = useMemo(() => buildDisponibiliteView(item, detail), [item, detail])
+  const availableServices = useMemo(() => listDisponibiliteServices(view), [view])
+
+  // Déterminer quels services sont disponibles selon la situation du client
+  const availableExchange = availableServices.some((s) => s.key === "exchange")
+  const availableGasSale = availableServices.some((s) => s.key === "gasSale")
+  const availableDelivery = availableServices.some((s) => s.key === "delivery")
+
+  // Service principal sélectionné (exchange OU gasSale, pas les deux)
+  const mainService = selectedServiceKeys.find((k) => k === "exchange" || k === "gasSale") ?? null
+  const hasDelivery = selectedServiceKeys.includes("delivery")
+
+  const handleMainServiceChange = (serviceKey: "exchange" | "gasSale" | null) => {
+    setSelectedServiceKeys((current) => {
+      const filtered = current.filter((k) => k !== "exchange" && k !== "gasSale")
+      if (serviceKey) return [...filtered, serviceKey]
+      return filtered
+    })
+  }
+
+  const handleDeliveryToggle = () => {
+    setSelectedServiceKeys((current) =>
+      current.includes("delivery")
+        ? current.filter((k) => k !== "delivery")
+        : [...current, "delivery"]
+    )
+  }
+
+  // Réinitialiser la sélection de service quand la situation change
+  useEffect(() => {
+    setSelectedServiceKeys((current) => current.filter((k) => k === "delivery"))
+  }, [clientHasBottle])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -165,14 +199,76 @@ export default function DisponibiliteModal({
     }
   }, [item.disponibiliteId])
 
-  const view = useMemo(() => buildDisponibiliteView(item, detail), [item, detail])
-  const availableServices = useMemo(() => listDisponibiliteServices(view), [view])
   const callableHref = phoneHref(view.phone)
   const maxQuantity = normalizeReservationQuantity(
     MAX_RESERVATION_QUANTITY,
     view.availableQuantity
   )
   const reservationAmount = calculateReservationAmount(quantity) ?? RESERVATION_UNIT_AMOUNT
+
+  // Prix des services additionnels (payés au dépôt)
+  const deliveryFee = view.services.deliveryFeeLabel ? parseInt(view.services.deliveryFeeLabel.replace(/\D/g, "")) : 0
+  const exchangeFee = view.services.exchangeFeeLabel ? parseInt(view.services.exchangeFeeLabel.replace(/\D/g, "")) : 0
+  const gasSaleFee = view.services.gasSaleFeeLabel ? parseInt(view.services.gasSaleFeeLabel.replace(/\D/g, "")) : 0
+  const gasPrice = view.priceLabel ? parseInt(view.priceLabel.replace(/\D/g, "")) : 0
+
+  // Calcul du total à payer au dépôt selon les services sélectionnés
+  // Utilise la fonction centralisée calculateDepotTotal
+  const servicesTotal = useMemo(() => {
+    // Déterminer quel frais d'échange/vente s'applique selon le service principal
+    const applicableExchangeFee = mainService === "exchange" ? exchangeFee : 0
+    const applicableGasSaleFee = mainService === "gasSale" ? gasSaleFee : 0
+    const applicableDeliveryFee = hasDelivery ? deliveryFee : 0
+
+    const depotTotal = calculateDepotTotal({
+      gasPrice: gasPrice > 0 ? gasPrice : null,
+      quantity,
+      exchangeFee: applicableExchangeFee > 0 ? applicableExchangeFee : null,
+      gasSaleFee: applicableGasSaleFee > 0 ? applicableGasSaleFee : null,
+      deliveryFee: applicableDeliveryFee > 0 ? applicableDeliveryFee : null,
+    })
+
+    // Construire le breakdown pour l'affichage
+    const breakdown: { label: string; amount: number }[] = []
+    
+    // Prix du gaz
+    if (gasPrice > 0) {
+      if (mainService === "gasSale") {
+        breakdown.push({ label: `Bouteille de gaz (${view.format ?? ""}) × ${quantity}`, amount: gasPrice * quantity })
+      } else if (mainService === "exchange") {
+        breakdown.push({ label: `Échange bouteille (${view.format ?? ""})`, amount: gasPrice })
+      } else {
+        breakdown.push({ label: `Bouteille de gaz (${view.format ?? ""}) × ${quantity}`, amount: gasPrice * quantity })
+      }
+    }
+    
+    // Frais de réservation (500 FCFA forfaitaire) - TOUJOURS affiché
+    breakdown.push({ 
+      label: `Frais de réservation (${RESERVATION_FEE_FLAT.toLocaleString("fr-FR")} FCFA)`, 
+      amount: RESERVATION_FEE_FLAT 
+    })
+    
+    // Frais d'échange (PAR BOUTEILLE)
+    if (mainService === "exchange" && exchangeFee > 0) {
+      breakdown.push({ label: `Frais d'échange × ${quantity}`, amount: exchangeFee * quantity })
+    }
+    
+    // Frais de vente bouteille (PAR BOUTEILLE)
+    if (mainService === "gasSale" && gasSaleFee > 0) {
+      breakdown.push({ label: `Frais de vente bouteille × ${quantity}`, amount: gasSaleFee * quantity })
+    }
+    
+    // Livraison (PAR BOUTEILLE)
+    if (hasDelivery && deliveryFee > 0) {
+      breakdown.push({ label: `Livraison à domicile × ${quantity}`, amount: deliveryFee * quantity })
+    }
+
+    return { 
+      total: depotTotal ?? 0, 
+      breakdown 
+    }
+  }, [mainService, hasDelivery, quantity, gasPrice, exchangeFee, gasSaleFee, deliveryFee, view.format])
+
   const clientName = session?.user?.name?.trim() || "Non renseigné"
   const clientEmail = session?.user?.email?.trim() || "Non renseigné"
   const clientPhone = session?.user?.phoneNumber?.trim() || "Non renseigné"
@@ -186,8 +282,8 @@ export default function DisponibiliteModal({
       setSubmitError("Cette disponibilité n'est plus réservable.")
       return
     }
-    const calculatedAmount = calculateReservationAmount(quantity)
-    if (calculatedAmount === null || quantity > maxQuantity) {
+    // Validation: quantité valide et montant total au dépôt > 0
+    if (quantity < 1 || quantity > maxQuantity || servicesTotal.total <= 0) {
       setSubmitError(`Choisissez une quantité entre 1 et ${maxQuantity}.`)
       return
     }
@@ -224,6 +320,7 @@ export default function DisponibiliteModal({
     view.brand,
     view.format,
     view.isReservable,
+    servicesTotal.total,
   ])
 
   const handleCopyCode = async () => {
@@ -334,8 +431,8 @@ export default function DisponibiliteModal({
                 </DetailRow>
               </section>
 
-              <section className="space-y-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <section className="space-y-2 rounded-xl bg-green-50 p-4 border border-green-100">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-green-800">
                   Services disponibles à ce point de vente
                 </p>
                 {availableServices.length > 0 ? (
@@ -350,7 +447,7 @@ export default function DisponibiliteModal({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-green-700">
                     Aucun service complémentaire activé par ce dépôt.
                   </p>
                 )}
@@ -427,16 +524,7 @@ export default function DisponibiliteModal({
                 </p>
               )}
 
-              {view.isReservable ? (
-                <Button
-                  type="button"
-                  onClick={() => onStepChange("reservation")}
-                  className="h-11 w-full gap-2 text-sm font-semibold"
-                >
-                  <Package className="size-4" aria-hidden />
-                  Réserver cette bouteille
-                </Button>
-              ) : (
+              {view.isReservable ? null : (
                 <p className="text-xs text-muted-foreground">
                   Cette disponibilité n&apos;est plus réservable.
                 </p>
@@ -486,53 +574,180 @@ export default function DisponibiliteModal({
                   </div>
                 </div>
                 {view.priceLabel && (
-                  <p className="text-xs text-muted-foreground">
-                    Prix de la bouteille au dépôt : {view.priceLabel}
-                  </p>
+                  <div className="mt-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-primary">Prix de la bouteille au dépôt</span>
+                      <span className="text-lg font-bold text-primary">{view.priceLabel}</span>
+                    </div>
+                    <p className="text-[10px] text-primary/70 mt-1">
+                      Payé directement au vendeur lors du retrait
+                    </p>
+                  </div>
                 )}
               </section>
 
               {availableServices.length > 0 && (
-                <section className="space-y-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <section className="space-y-4 rounded-xl bg-green-50 p-4 border border-green-100">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-green-800">
                     Services disponibles à ce point de vente
                   </p>
-                  <div className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-2">
-                    {availableServices.map((service) => {
-                      const Icon = SERVICE_ICONS[service.key]
-                      return (
-                        <label
-                          key={service.key}
-                          className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedServiceKeys.includes(service.key)}
-                            onChange={() =>
-                              setSelectedServiceKeys((current) =>
-                                current.includes(service.key)
-                                  ? current.filter((key) => key !== service.key)
-                                  : [...current, service.key]
-                              )
-                            }
-                            className="size-4 shrink-0 accent-primary"
-                          />
-                          <Icon className="size-3.5 shrink-0 text-primary" aria-hidden />
-                          <span className="min-w-0 font-medium text-foreground">
-                            {service.label}
-                          </span>
-                          {service.detail ? (
-                            <span className="ml-auto shrink-0 text-muted-foreground">
-                              {service.detail}
+
+                  {/* 1. Livraison - toujours disponible si le point la propose */}
+                  {availableDelivery && (
+                    <label className="flex items-center gap-3 rounded-lg bg-white border border-green-200 px-3 py-3 shadow-sm hover:bg-green-50 transition-colors cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hasDelivery}
+                        onChange={handleDeliveryToggle}
+                        className="size-4 shrink-0 accent-green-600"
+                      />
+                      <Truck className="size-5 shrink-0 text-green-600" aria-hidden />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between">
+                          <p className="font-medium text-green-900">Livraison à domicile</p>
+                          {view.services.deliveryFeeLabel && (
+                            <span className="text-sm font-semibold text-green-700 whitespace-nowrap ml-2">
+                              {view.services.deliveryFeeLabel}
                             </span>
-                          ) : null}
+                          )}
+                        </div>
+                        <p className="text-xs text-green-700">Le dépôt vous livre la bouteille chez vous</p>
+                      </div>
+                    </label>
+                  )}
+
+                  {/* 2. Choix de la situation du client (détermine Exchange vs Gas Sale) */}
+                  {(availableExchange || availableGasSale) && (
+                    <div className="space-y-3">
+                      <p className="text-xs font-medium text-green-800">
+                        Pour choisir entre Échange et Vente bouteille, précisez votre situation :
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label className={cn(
+                          "flex items-center gap-2 rounded-lg border-2 px-3 py-2.5 text-sm cursor-pointer transition-colors",
+                          clientHasBottle === "yes"
+                            ? "border-green-500 bg-green-50"
+                            : "border-green-200 hover:bg-green-50"
+                        )}>
+                          <input
+                            type="radio"
+                            name="client-bottle-situation"
+                            checked={clientHasBottle === "yes"}
+                            onChange={() => setClientHasBottle("yes")}
+                            className="size-4 accent-green-600"
+                          />
+                          <span className="font-medium text-green-900">J'ai déjà une bouteille</span>
                         </label>
-                      )
-                    })}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Sélectionnez ou validez ces services auprès du dépôt. Le prix est
-                    discuté ou payé au dépôt.
+                        <label className={cn(
+                          "flex items-center gap-2 rounded-lg border-2 px-3 py-2.5 text-sm cursor-pointer transition-colors",
+                          clientHasBottle === "wrong_brand"
+                            ? "border-green-500 bg-green-50"
+                            : "border-green-200 hover:bg-green-50"
+                        )}>
+                          <input
+                            type="radio"
+                            name="client-bottle-situation"
+                            checked={clientHasBottle === "wrong_brand"}
+                            onChange={() => setClientHasBottle("wrong_brand")}
+                            className="size-4 accent-green-600"
+                          />
+                          <span className="font-medium text-green-900">J'ai une bouteille mais pas la bonne marque</span>
+                        </label>
+                        <label className={cn(
+                          "flex items-center gap-2 rounded-lg border-2 px-3 py-2.5 text-sm cursor-pointer transition-colors",
+                          clientHasBottle === "no"
+                            ? "border-green-500 bg-green-50"
+                            : "border-green-200 hover:bg-green-50"
+                        )}>
+                          <input
+                            type="radio"
+                            name="client-bottle-situation"
+                            checked={clientHasBottle === "no"}
+                            onChange={() => setClientHasBottle("no")}
+                            className="size-4 accent-green-600"
+                          />
+                          <span className="font-medium text-green-900">Je n'ai pas de bouteille</span>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3. Service principal selon la situation */}
+                  {(availableExchange || availableGasSale) && clientHasBottle && (
+                    <div className="space-y-2">
+                      {clientHasBottle === "wrong_brand" && availableExchange && (
+                        <label className="flex items-center gap-3 rounded-lg bg-white border-2 border-green-500 px-3 py-3 shadow-sm cursor-pointer">
+                          <input
+                            type="radio"
+                            name="main-service"
+                            checked={mainService === "exchange"}
+                            onChange={() => handleMainServiceChange("exchange")}
+                            className="size-4 accent-green-600"
+                          />
+                          <RotateCcw className="size-5 shrink-0 text-green-600" aria-hidden />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between">
+                              <p className="font-medium text-green-900">Échange de bouteille</p>
+                              {view.services.exchangeFeeLabel && (
+                                <span className="text-sm font-semibold text-green-700 whitespace-nowrap ml-2">
+                                  Frais : {view.services.exchangeFeeLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-green-700">
+                              Échangez votre bouteille vide contre la marque disponible ici
+                            </p>
+                          </div>
+                        </label>
+                      )}
+
+                      {clientHasBottle === "no" && availableGasSale && (
+                        <label className="flex items-center gap-3 rounded-lg bg-white border-2 border-green-500 px-3 py-3 shadow-sm cursor-pointer">
+                          <input
+                            type="radio"
+                            name="main-service"
+                            checked={mainService === "gasSale"}
+                            onChange={() => handleMainServiceChange("gasSale")}
+                            className="size-4 accent-green-600"
+                          />
+                          <Package className="size-5 shrink-0 text-green-600" aria-hidden />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between">
+                              <p className="font-medium text-green-900">Vente bouteille de gaz chargée</p>
+                              {view.services.gasSaleFeeLabel && (
+                                <span className="text-sm font-semibold text-green-700 whitespace-nowrap ml-2">
+                                  Frais : {view.services.gasSaleFeeLabel}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-green-700">
+                              Achetez une bouteille pleine (consigne + gaz) au dépôt
+                            </p>
+                          </div>
+                        </label>
+                      )}
+
+                      {(clientHasBottle === "yes" || clientHasBottle === "wrong_brand") && !availableExchange && (
+                        <p className="text-xs text-green-700 italic">
+                          L'échange n'est pas disponible à ce dépôt.
+                        </p>
+                      )}
+
+                      {clientHasBottle === "no" && !availableGasSale && (
+                        <p className="text-xs text-green-700 italic">
+                          La vente de bouteille chargée n'est pas disponible à ce dépôt.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-green-700">
+                    {mainService
+                      ? `Service principal : ${mainService === "exchange" ? "Échange" : "Vente bouteille"} ${hasDelivery ? "+ Livraison" : ""}`
+                      : hasDelivery
+                      ? "Service : Livraison uniquement"
+                      : "Sélectionnez votre situation pour voir les services disponibles"}
+                    Le prix est discuté ou payé au dépôt.
                   </p>
                 </section>
               )}
@@ -562,17 +777,42 @@ export default function DisponibiliteModal({
                 </p>
               </section>
 
-              <section className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-4">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Montant à payer au dépôt</span>
-                  <span className="font-semibold text-foreground">
-                    {formatPrice(reservationAmount)}
-                  </span>
+              <section className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+                {/* Résumé détaillé des prix */}
+                <div className="space-y-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    Détail des montants à payer au dépôt
+                  </p>
+                  
+                  {servicesTotal.breakdown.length > 0 ? (
+                    <div className="space-y-1.5 text-sm">
+                      {servicesTotal.breakdown.map((item, index) => (
+                        <div key={index} className="flex items-center justify-between gap-2 py-1.5 px-2 rounded bg-white/50 border border-primary/10">
+                          <span className="text-foreground truncate">{item.label}</span>
+                          <span className="font-medium text-foreground whitespace-nowrap ml-2">
+                            {formatPrice(item.amount)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground text-center py-2">
+                      Les prix seront confirmés auprès du dépôt
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-between border-t border-primary/20 pt-2 text-base font-semibold">
+                    <span className="text-foreground">Total à payer au dépôt</span>
+                    <span className="text-primary">
+                      {formatPrice(servicesTotal.total)}
+                    </span>
+                  </div>
                 </div>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Le paiement s&apos;effectue directement auprès du vendeur, au dépôt,
-                  après présentation de votre numéro de réservation généré sur
-                  GazPoints. Aucun paiement n&apos;est effectué sur la plateforme.
+
+                <p className="text-[10px] leading-relaxed text-muted-foreground text-center">
+                  Le paiement au dépôt s&apos;effectue directement auprès du vendeur après 
+                  présentation de votre numéro de réservation GazPoints. 
+                  Les frais de réservation (500 FCFA forfaitaire) sont inclus dans le total ci-dessus.
                 </p>
               </section>
 

@@ -16,7 +16,7 @@ import {
   buildNotificationLink,
   createNotification,
 } from "@/lib/notifications"
-import { calculateReservationAmount } from "@/lib/reservation-amount"
+import { calculateReservationAmount, calculateDepotTotal } from "@/lib/reservation-amount"
 import { serverCache, cacheKeys, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
 const RESERVATION_EXPIRY_MINUTES = 1440 // 24 heures
@@ -109,13 +109,16 @@ export async function POST(req: NextRequest) {
       )
     }
     const quantity = rawQuantity
-    const amount = calculateReservationAmount(quantity)
-    if (amount === null) {
-      return NextResponse.json(
-        { error: "Impossible de calculer le montant à régler au dépôt" },
-        { status: 400 }
-      )
-    }
+    // Frais de réservation (plateforme) = 0 car les 500 FCFA sont inclus dans le montant du dépôt
+    const amount = 0
+    // Calculer le montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
+    const depotTotal = calculateDepotTotal({
+      gasPrice,
+      quantity,
+      exchangeFee: point.exchangeFee ?? null,
+      gasSaleFee: point.gasSaleFee ?? null,
+      deliveryFee: point.deliveryFee ?? null,
+    })
 
     const dispoColumns = {
       id: disponibilite.id,
@@ -126,6 +129,7 @@ export async function POST(req: NextRequest) {
       format: disponibilite.format,
       status: disponibilite.status,
       expiresAt: disponibilite.expiresAt,
+      price: disponibilite.price, // Prix du gaz sur la disponibilité
     }
 
     let targetDisponibiliteId: string
@@ -265,6 +269,9 @@ export async function POST(req: NextRequest) {
         name: pointDeVente.name,
         district: pointDeVente.district,
         vendorId: pointDeVente.vendorId,
+        deliveryFee: pointDeVente.deliveryFee,
+        exchangeFee: pointDeVente.exchangeFee,
+        gasSaleFee: pointDeVente.gasSaleFee,
       })
       .from(pointDeVente)
       .where(eq(pointDeVente.id, targetPointId))
@@ -275,6 +282,17 @@ export async function POST(req: NextRequest) {
         { error: "Point de vente introuvable" },
         { status: 404 }
       )
+    }
+
+    // Récupérer le prix du gaz depuis la disponibilité sélectionnée
+    let gasPrice: number | null = null
+    if (disponibiliteId) {
+      const [dispo] = await db
+        .select({ price: disponibilite.price })
+        .from(disponibilite)
+        .where(eq(disponibilite.id, targetDisponibiliteId))
+        .limit(1)
+      gasPrice = dispo?.price ?? null
     }
 
     // Génération du code de réservation au format GP + DDMMYY + 2 lettres du dépôt
@@ -354,7 +372,7 @@ export async function POST(req: NextRequest) {
       userId: currentUser.id,
       type: "reservation",
       title: "Réservation enregistrée",
-      message: `Votre réservation ${reservationCode} est enregistrée. Montant à payer au dépôt : ${amount} FCFA.`,
+      message: `Votre réservation ${reservationCode} est enregistrée. Montant total à payer au dépôt : ${depotTotal ?? "à confirmer"} FCFA (incluant frais de réservation 500 FCFA forfaitaire).`,
       link: buildNotificationLink("reservation", reservationId, "client-reservations"),
     })
 
@@ -362,7 +380,7 @@ export async function POST(req: NextRequest) {
       userId: point.vendorId,
       type: "reservation",
       title: "Nouvelle réservation",
-      message: `Réservation ${reservationCode} — ${quantity} bouteille${quantity > 1 ? "s" : ""} — montant à régler au dépôt : ${amount} FCFA.`,
+      message: `Réservation ${reservationCode} — ${quantity} bouteille${quantity > 1 ? "s" : ""} — À payer au dépôt : ${depotTotal ?? "à confirmer"} FCFA.`,
       link: buildNotificationLink("reservation", reservationId, "vendor-reservations"),
     })
 
@@ -377,7 +395,8 @@ export async function POST(req: NextRequest) {
         code: reservationCode,
         status: "confirmed",
         expiresAt: expiresAt.toISOString(),
-        amount,
+        amount, // Frais de réservation plateforme (0 - inclus dans le montant du dépôt)
+        depotAmount: depotTotal, // Montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
         amountType,
         brand,
         format,

@@ -47,6 +47,7 @@ export type SearchResponse = {
   pageSize: number
   totalPages: number
   disponibiliteIds: string[]
+  usedFallback?: boolean
 }
 
 export class SearchError extends Error {

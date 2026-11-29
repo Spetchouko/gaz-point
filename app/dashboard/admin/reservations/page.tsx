@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Search, Calendar, AlertCircle, ArrowLeft, Package, Truck, User, Clock } from "lucide-react"
+import { Search, Calendar, AlertCircle, ArrowLeft, Package, Truck, User, Clock, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -123,6 +123,28 @@ export default function AdminReservationsPage() {
       toast.success("Réservation mise à jour avec succès")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur lors de la modification")
+    } finally {
+      setSaving((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  const deleteReservation = async (id: string, code: string) => {
+    if (!confirm(`Supprimer définitivement la réservation ${code} ? Cette action est irréversible.`)) return
+    setSaving((prev) => new Set([...prev, id]))
+    try {
+      const res = await fetch(`/api/reservation/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      })
+      if (!res.ok) throw new Error("Échec de la suppression")
+      setReservations((prev) => prev.filter((r) => r.id !== id))
+      toast.success(`Réservation ${code} supprimée`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur lors de la suppression")
     } finally {
       setSaving((prev) => {
         const next = new Set(prev)
@@ -280,21 +302,32 @@ export default function AdminReservationsPage() {
                         {formatDate(r.reservedAt)}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <Select
-                          value={r.status}
-                          onValueChange={(value) => updateStatus(r.id, value)}
-                          disabled={saving.has(r.id)}
-                        >
-                          <SelectTrigger className="w-[130px]">
-                            <SelectValue placeholder={statusLabel(r.status)} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="pending">En attente</SelectItem>
-                            <SelectItem value="confirmed">Confirmée</SelectItem>
-                            <SelectItem value="collected">Récupérée</SelectItem>
-                            <SelectItem value="cancelled">Annulée</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        <div className="flex items-center justify-end gap-2">
+                          <Select
+                            value={r.status}
+                            onValueChange={(value) => updateStatus(r.id, value)}
+                            disabled={saving.has(r.id)}
+                          >
+                            <SelectTrigger className="w-[130px]">
+                              <SelectValue placeholder={statusLabel(r.status)} />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="pending">En attente</SelectItem>
+                              <SelectItem value="confirmed">Confirmée</SelectItem>
+                              <SelectItem value="collected">Récupérée</SelectItem>
+                              <SelectItem value="cancelled">Annulée</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <Button
+                            size="xs"
+                            variant="destructive"
+                            disabled={saving.has(r.id)}
+                            onClick={() => deleteReservation(r.id, r.reservationCode)}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden />
+                            Supprimer
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))

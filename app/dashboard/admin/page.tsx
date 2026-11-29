@@ -45,6 +45,7 @@ import {
   Tooltip,
 } from "recharts";
 import { AdminPageHeader, AdminStatCard, AdminCard, AdminBadge } from "@/app/_components/dashboard/admin";
+import { HealthStatus } from "@/app/_components/dashboard/admin/HealthStatus";
 
 interface OverviewStats {
   users: {
@@ -433,34 +434,7 @@ export default function AdminOverviewPage() {
         </AdminCard>
 
         {/* Santé du système */}
-        <AdminCard title="Santé du système" icon={<Shield className="size-5" />}>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground truncate">Utilisateurs actifs</span>
-              <span className="font-semibold ml-2 whitespace-nowrap">
-                {u.active} / {u.total}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground truncate">Vendeurs actifs</span>
-              <span className="font-semibold ml-2 whitespace-nowrap">
-                {u.vendors} / {u.total}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground truncate">Points de vente actifs</span>
-              <span className="font-semibold ml-2 whitespace-nowrap">
-                {p.active} / {p.total}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground truncate">Dernière actualisation</span>
-              <span className="font-semibold ml-2 whitespace-nowrap">
-                {new Date().toLocaleTimeString("fr-FR")}
-              </span>
-            </div>
-          </div>
-        </AdminCard>
+        <HealthStatus />
 
         {/* Activité récente */}
         <AdminCard title="Activité récente" icon={<Activity className="size-5" />}>

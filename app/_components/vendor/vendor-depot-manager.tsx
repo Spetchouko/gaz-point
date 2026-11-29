@@ -534,7 +534,7 @@ export function VendorDepotManager({
                           onChange={(e) =>
                             setForm((prev) => ({ ...prev, deliveryFee: e.target.value }))
                           }
-                          placeholder="Ex: 1000"
+                          placeholder="Ex: 500"
                           disabled={saving}
                           className="h-11"
                         />

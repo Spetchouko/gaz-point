@@ -10,6 +10,245 @@ import type { SQL } from "drizzle-orm"
 
 const SEARCH_CACHE_TTL_MS = 5_000 // 5 secondes max : les disponibilités doivent être fraîches
 
+/**
+ * Détermine si la recherche est "large" (aucun critère de filtre marque/format)
+ * Dans ce cas, on veut afficher tous les points actifs même sans disponibilité.
+ */
+function isBroadSearch(brand: string | null, format: string | null, zone: string | null): boolean {
+  return !brand && !format && !zone
+}
+
+/**
+ * Récupère les points de vente avec fallback sur les services (échange/vente)
+ * quand aucune disponibilité n'est trouvée.
+ */
+async function fetchPointsWithFallback(
+  pointConditions: SQL[],
+  brand: string | null,
+  format: string | null,
+  page: number,
+  pageSize: number,
+  offset: number,
+  hasGeolocation: boolean,
+  userLat: number | null,
+  userLng: number | null
+) {
+  // 1. D'abord, récupérer TOUS les points actifs correspondants (sans limite pour le comptage)
+  const allPoints = await db
+    .select({
+      id: pointDeVente.id,
+      name: pointDeVente.name,
+      district: pointDeVente.district,
+      address: pointDeVente.address,
+      phone: pointDeVente.phone,
+      brands: pointDeVente.brands,
+      formats: pointDeVente.formats,
+      deliveryEnabled: pointDeVente.deliveryEnabled,
+      deliveryFee: pointDeVente.deliveryFee,
+      exchangeEnabled: pointDeVente.exchangeEnabled,
+      gasSaleEnabled: pointDeVente.gasSaleEnabled,
+    })
+    .from(pointDeVente)
+    .where(and(...pointConditions))
+
+  if (allPoints.length === 0) {
+    return { points: [], totalCount: 0, totalPages: 0, usedFallback: false }
+  }
+
+  const pointIds = allPoints.map((p) => p.id)
+  const pointById = new Map(allPoints.map((p) => [p.id, p]))
+
+  // 2. Construire les conditions pour les disponibilités
+  const dispoConditions = [inArray(disponibilite.pointId, pointIds)]
+
+  if (brand) {
+    dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
+  }
+  if (format) {
+    dispoConditions.push(eq(disponibilite.format, format))
+  }
+
+  // Toujours filtrer par status "disponible" et non expiré
+  dispoConditions.push(eq(disponibilite.status, "disponible"))
+  const notExpired: SQL | undefined = or(isNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
+  if (notExpired) dispoConditions.push(notExpired)
+
+  // 3. Compter le total de disponibilités pour la pagination
+  const totalCountResult = await db
+    .select({ count: count() })
+    .from(disponibilite)
+    .where(and(...dispoConditions))
+  const totalCount = Number(totalCountResult[0]?.count ?? 0)
+
+  // 4. Récupérer les disponibilités paginées
+  const reports = await db
+    .select({
+      id: disponibilite.id,
+      pointId: disponibilite.pointId,
+      status: disponibilite.status,
+      note: disponibilite.note,
+      quantity: disponibilite.quantity,
+      price: disponibilite.price,
+      format: disponibilite.format,
+      brand: disponibilite.brand,
+      expiresAt: disponibilite.expiresAt,
+      createdAt: disponibilite.createdAt,
+      reportedByName: disponibilite.reportedByName,
+      source: disponibilite.source,
+      delivery: disponibilite.delivery,
+      exchange: disponibilite.exchange,
+      gasSale: disponibilite.gasSale,
+    })
+    .from(disponibilite)
+    .where(and(...dispoConditions))
+    .orderBy(desc(disponibilite.createdAt))
+    .limit(pageSize)
+    .offset(offset)
+
+  const now = new Date()
+  const resultsWithDispo = []
+  const pointsWithDispo = new Set<string>()
+
+  for (const report of reports) {
+    const point = pointById.get(report.pointId)
+    if (!point) continue
+
+    if (brand && !gasBrandMatches(report.brand, brand)) continue
+    if (format && (report.format ?? "").toLowerCase() !== format.toLowerCase()) continue
+
+    const expired = report.expiresAt != null && new Date(report.expiresAt).getTime() < now.getTime()
+    if (expired) continue
+
+    const status = "disponible"
+    pointsWithDispo.add(report.pointId)
+
+    resultsWithDispo.push({
+      id: report.id,
+      name: point.name,
+      district: point.district,
+      address: point.address,
+      phone: point.phone,
+      brands: point.brands,
+      formats: point.formats,
+      status,
+      note: report.note ?? null,
+      quantity: report.quantity ?? null,
+      price: report.price ?? null,
+      format: report.format ?? null,
+      brand: report.brand ?? null,
+      expiresAt: report.expiresAt ?? null,
+      updatedAt: report.createdAt ?? null,
+      updatedBy: report.reportedByName ?? null,
+      source: report.source ?? null,
+      stale: isStale(report.createdAt),
+      expired,
+      disponibiliteId: report.id,
+      hasDelivery: Boolean(point.deliveryEnabled || report.delivery),
+      hasExchange: Boolean(point.exchangeEnabled || report.exchange),
+      hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
+      deliveryFee: point.deliveryEnabled ? point.deliveryFee : report.price ?? null,
+      distanceKm: null,
+    })
+  }
+
+  // 5. Si recherche large (aucun critère) ET qu'on a des points sans dispo,
+  // les ajouter au résultat (sans info de dispo spécifique)
+  let results = [...resultsWithDispo]
+  let usedFallback = false
+
+  if (isBroadSearch(brand, format, null)) {
+    // Recherche large : ajouter les points sans dispo
+    const pointsWithoutDispo = allPoints.filter((p) => !pointsWithDispo.has(p.id))
+    for (const point of pointsWithoutDispo) {
+      results.push({
+        id: point.id,
+        name: point.name,
+        district: point.district,
+        address: point.address,
+        phone: point.phone,
+        brands: point.brands,
+        formats: point.formats,
+        status: null,
+        note: null,
+        quantity: null,
+        price: null,
+        format: null,
+        brand: null,
+        expiresAt: null,
+        updatedAt: null,
+        updatedBy: null,
+        source: null,
+        stale: false,
+        expired: false,
+        disponibiliteId: "",
+        hasDelivery: Boolean(point.deliveryEnabled),
+        hasExchange: Boolean(point.exchangeEnabled),
+        hasGasSale: Boolean(point.gasSaleEnabled),
+        deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
+        distanceKm: null,
+      })
+    }
+  } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
+    // 6. Fallback : recherche avec critères mais aucune dispo trouvée
+    // Afficher les points qui ont au moins un service (échange OU vente)
+    const fallbackPoints = allPoints.filter(
+      (p) => p.exchangeEnabled || p.gasSaleEnabled
+    )
+    if (fallbackPoints.length > 0) {
+      usedFallback = true
+      results = fallbackPoints.map((point) => ({
+        id: point.id,
+        name: point.name,
+        district: point.district,
+        address: point.address,
+        phone: point.phone,
+        brands: point.brands,
+        formats: point.formats,
+        status: null,
+        note: "Aucune disponibilité pour vos critères — services disponibles : " +
+          (point.exchangeEnabled ? "Échange de bouteille" : "") +
+          (point.exchangeEnabled && point.gasSaleEnabled ? " / " : "") +
+          (point.gasSaleEnabled ? "Vente bouteille chargée" : ""),
+        quantity: null,
+        price: null,
+        format: null,
+        brand: null,
+        expiresAt: null,
+        updatedAt: null,
+        updatedBy: null,
+        source: null,
+        stale: false,
+        expired: false,
+        disponibiliteId: "",
+        hasDelivery: Boolean(point.deliveryEnabled),
+        hasExchange: Boolean(point.exchangeEnabled),
+        hasGasSale: Boolean(point.gasSaleEnabled),
+        deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
+        distanceKm: null,
+      }))
+    }
+  }
+
+  // Trier par distance si géolocalisation
+  const hasDistances = results.some((r) => r.distanceKm != null)
+  if (hasGeolocation && hasDistances) {
+    results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity))
+  }
+
+  // Pour la pagination : si on a utilisé le fallback, le totalCount = nombre de points fallback
+  // Sinon, totalCount = nombre de dispo (pour la pagination standard)
+  const effectiveTotalCount = usedFallback ? results.length : totalCount
+  const effectiveTotalPages = Math.ceil(effectiveTotalCount / pageSize)
+
+  return {
+    points: allPoints,
+    results,
+    totalCount: effectiveTotalCount,
+    totalPages: effectiveTotalPages,
+    usedFallback,
+  }
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const brand = searchParams.get("brand")?.trim() || null
@@ -75,138 +314,17 @@ export async function GET(request: NextRequest) {
       if (zoneCondition) pointConditions.push(zoneCondition)
     }
 
-    // Fetch ALL matching points (no hardcoded LIMIT)
-    const points = await db
-      .select({
-        id: pointDeVente.id,
-        name: pointDeVente.name,
-        district: pointDeVente.district,
-        address: pointDeVente.address,
-        phone: pointDeVente.phone,
-        brands: pointDeVente.brands,
-        formats: pointDeVente.formats,
-        deliveryEnabled: pointDeVente.deliveryEnabled,
-        deliveryFee: pointDeVente.deliveryFee,
-        exchangeEnabled: pointDeVente.exchangeEnabled,
-        gasSaleEnabled: pointDeVente.gasSaleEnabled,
-      })
-      .from(pointDeVente)
-      .where(and(...pointConditions))
-
-    if (points.length === 0) {
-      await recordSearchHistory(0)
-      return NextResponse.json({ results: [], count: 0, totalCount: 0, page, pageSize, totalPages: 0, disponibiliteIds: [] })
-    }
-
-    const pointIds = points.map((p) => p.id)
-    const pointById = new Map(points.map((p) => [p.id, p]))
-
-    // Build conditions for disponibilite query
-    const dispoConditions = [inArray(disponibilite.pointId, pointIds)]
-
-    // Push brand filter to SQL if possible (exact match on normalized brand)
-    if (brand) {
-      dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
-    }
-
-    // Push format filter to SQL
-    if (format) {
-      dispoConditions.push(eq(disponibilite.format, format))
-    }
-
-    // By default, only fetch "disponible" status and non-expired availabilities
-    dispoConditions.push(eq(disponibilite.status, "disponible"))
-    // Non-expired: either no expiresAt set, or expiresAt is in the future
-    const notExpired: SQL | undefined = or(isNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
-    if (notExpired) dispoConditions.push(notExpired)
-
-    // Get total count for pagination (without offset/limit)
-    const totalCountResult = await db
-      .select({ count: count() })
-      .from(disponibilite)
-      .where(and(...dispoConditions))
-    const totalCount = Number(totalCountResult[0]?.count ?? 0)
-
-    // Fetch paginated results
-    const reports = await db
-      .select({
-        id: disponibilite.id,
-        pointId: disponibilite.pointId,
-        status: disponibilite.status,
-        note: disponibilite.note,
-        quantity: disponibilite.quantity,
-        price: disponibilite.price,
-        format: disponibilite.format,
-        brand: disponibilite.brand,
-        expiresAt: disponibilite.expiresAt,
-        createdAt: disponibilite.createdAt,
-        reportedByName: disponibilite.reportedByName,
-        source: disponibilite.source,
-        delivery: disponibilite.delivery,
-        exchange: disponibilite.exchange,
-        gasSale: disponibilite.gasSale,
-      })
-      .from(disponibilite)
-      .where(and(...dispoConditions))
-      .orderBy(desc(disponibilite.createdAt))
-      .limit(pageSize)
-      .offset(offset)
-
-    const now = new Date()
-    const results = []
-
-    for (const report of reports) {
-      const point = pointById.get(report.pointId)
-      if (!point) continue
-
-      // Additional brand filtering in JS for gasBrandMatches logic (fuzzy matching)
-      if (brand && !gasBrandMatches(report.brand, brand)) continue
-
-      // Additional format filtering in JS (case-insensitive)
-      if (format && (report.format ?? "").toLowerCase() !== format.toLowerCase()) continue
-
-      const expired = report.expiresAt != null && new Date(report.expiresAt).getTime() < now.getTime()
-
-      // Skip expired results (should not happen due to SQL filter, but defensive)
-      if (expired) continue
-
-      // Status is "disponible" since we filter for it in SQL
-      const status = "disponible"
-
-      results.push({
-        id: report.id,
-        name: point.name,
-        district: point.district,
-        address: point.address,
-        phone: point.phone,
-        brands: point.brands,
-        formats: point.formats,
-        status,
-        note: report.note ?? null,
-        quantity: report.quantity ?? null,
-        price: report.price ?? null,
-        format: report.format ?? null,
-        brand: report.brand ?? null,
-        expiresAt: report.expiresAt ?? null,
-        updatedAt: report.createdAt ?? null,
-        updatedBy: report.reportedByName ?? null,
-        source: report.source ?? null,
-        stale: isStale(report.createdAt),
-        expired,
-        disponibiliteId: report.id,
-        hasDelivery: Boolean(point.deliveryEnabled || report.delivery),
-        hasExchange: Boolean(point.exchangeEnabled || report.exchange),
-        hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
-        deliveryFee: point.deliveryEnabled ? point.deliveryFee : report.price ?? null,
-        distanceKm: null,
-      })
-    }
-
-    // Sort by distance if geolocation available (currently all null, placeholder for future)
-    const hasDistances = results.some((r) => r.distanceKm != null)
-    if (hasGeolocation && hasDistances) {
-      results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity))
-    }
+    const { results, totalCount, totalPages, usedFallback } = await fetchPointsWithFallback(
+      pointConditions,
+      brand,
+      format,
+      page,
+      pageSize,
+      offset,
+      hasGeolocation,
+      userLat,
+      userLng
+    )
 
     await recordSearchHistory(results.length)
 
@@ -216,8 +334,12 @@ export async function GET(request: NextRequest) {
       totalCount,
       page,
       pageSize,
-      totalPages: Math.ceil(totalCount / pageSize),
-      disponibiliteIds: results.map((r) => r.disponibiliteId).filter((id): id is string => Boolean(id)),
+      totalPages,
+      disponibiliteIds: results
+        .filter((r) => r.disponibiliteId)
+        .map((r) => r.disponibiliteId)
+        .filter((id): id is string => Boolean(id)),
+      usedFallback,
     }
 
     // Cache pour 5 secondes (TTL court pour la fraîcheur des disponibilités)

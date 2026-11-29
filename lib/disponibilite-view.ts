@@ -36,7 +36,9 @@ export type DisponibiliteApiData = {
     deliveryEnabled: boolean
     deliveryFee: number | null
     exchangeEnabled: boolean
+    exchangeFee: number | null
     gasSaleEnabled: boolean
+    gasSaleFee: number | null
   }
 }
 
@@ -47,6 +49,8 @@ export type DisponibiliteService = {
   gasSale: boolean
   delivery: boolean
   deliveryFeeLabel: string | null
+  exchangeFeeLabel: string | null
+  gasSaleFeeLabel: string | null
 }
 
 export type DisponibiliteServiceOption = {
@@ -111,6 +115,8 @@ export function buildDisponibiliteView(
   const exchangeEnabled = point?.exchangeEnabled ?? dispo?.exchange ?? item.hasExchange
   const gasSaleEnabled = point?.gasSaleEnabled ?? dispo?.gasSale ?? item.hasGasSale
   const deliveryFee = point?.deliveryFee ?? item.deliveryFee
+  const exchangeFee = point?.exchangeFee ?? null
+  const gasSaleFee = point?.gasSaleFee ?? null
 
   const localisation = [point?.district ?? item.district, point?.address ?? item.address]
     .filter((part) => Boolean(part && part.trim()))
@@ -125,6 +131,12 @@ export function buildDisponibiliteView(
   if (price != null) conditions.push(`Prix affiché : ${formatPrice(price)}`)
   if (deliveryEnabled && deliveryFee != null) {
     conditions.push(`Livraison : ${formatPrice(deliveryFee)}`)
+  }
+  if (exchangeEnabled && exchangeFee != null) {
+    conditions.push(`Échange : ${formatPrice(exchangeFee)}`)
+  }
+  if (gasSaleEnabled && gasSaleFee != null) {
+    conditions.push(`Vente bouteille : ${formatPrice(gasSaleFee)}`)
   }
   const expiresAtLabel = readDateLabel(dispo?.expiresAt ?? item.expiresAt)
   if (expiresAtLabel) conditions.push(`Valable jusqu'au : ${expiresAtLabel}`)
@@ -158,6 +170,8 @@ export function buildDisponibiliteView(
       gasSale: gasSaleEnabled,
       delivery: deliveryEnabled,
       deliveryFeeLabel: deliveryEnabled && deliveryFee != null ? formatPrice(deliveryFee) : null,
+      exchangeFeeLabel: exchangeEnabled && exchangeFee != null ? formatPrice(exchangeFee) : null,
+      gasSaleFeeLabel: gasSaleEnabled && gasSaleFee != null ? formatPrice(gasSaleFee) : null,
     },
     conditions,
   }
@@ -180,10 +194,18 @@ export function listDisponibiliteServices(
     })
   }
   if (view.services.exchange) {
-    services.push({ key: "exchange", label: "Échange de bouteille", detail: null })
+    services.push({
+      key: "exchange",
+      label: "Échange de bouteille",
+      detail: view.services.exchangeFeeLabel,
+    })
   }
   if (view.services.gasSale) {
-    services.push({ key: "gasSale", label: "Vente de bouteille de gaz", detail: null })
+    services.push({
+      key: "gasSale",
+      label: "Vente de bouteille de gaz",
+      detail: view.services.gasSaleFeeLabel,
+    })
   }
 
   return services

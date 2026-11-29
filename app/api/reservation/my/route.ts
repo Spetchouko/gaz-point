@@ -1,11 +1,72 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, pointDeVente } from "@/db/schema"
-import { eq, desc, and, count, lt } from "drizzle-orm"
+import { reservation, pointDeVente, disponibilite } from "@/db/schema"
+import { eq, desc, and, count, lt, ilike, gte } from "drizzle-orm"
 import { getCurrentUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
 import { generateReservationQRCode } from "@/lib/qrcode"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
+import { calculateDepotTotal } from "@/lib/reservation-amount"
+
+function buildReservationWhere(userId: string, params: URLSearchParams) {
+  const conditions = [eq(reservation.userId, userId)]
+
+  // Status filter
+  const status = params.get("status")
+  const now = new Date()
+  if (status === "expired") {
+    conditions.push(
+      and(
+        eq(reservation.status, "confirmed"),
+        lt(reservation.expiresAt, now)
+      )!
+    )
+  } else if (status && status !== "all") {
+    conditions.push(eq(reservation.status, status))
+  }
+
+  // Date filter
+  const dateFilter = params.get("dateFilter")
+  if (dateFilter && dateFilter !== "all") {
+    let startDate: Date
+    const now = new Date()
+    switch (dateFilter) {
+      case "today":
+        startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        break
+      case "week":
+        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+        break
+      case "month":
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1)
+        break
+      case "year":
+        startDate = new Date(now.getFullYear(), 0, 1)
+        break
+      default:
+        startDate = null
+    }
+    if (startDate) {
+      conditions.push(gte(reservation.reservedAt, startDate))
+    }
+  }
+
+  // Search query filter
+  const searchQuery = params.get("searchQuery")?.trim()
+  if (searchQuery) {
+    conditions.push(
+      ilike(reservation.reservationCode, `%${searchQuery}%`)
+    )
+  }
+
+  // Specific reservation ID
+  const reservationId = params.get("reservation")
+  if (reservationId) {
+    conditions.push(eq(reservation.id, reservationId))
+  }
+
+  return and(...conditions)
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,8 +75,6 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
     }
     const { searchParams } = new URL(req.url)
-    const status = searchParams.get("status")
-    const reservationId = searchParams.get("reservation")
     const page = Math.max(
       1,
       Number.parseInt(searchParams.get("page") ?? "1", 10) || 1
@@ -28,8 +87,11 @@ export async function GET(req: NextRequest) {
       )
     )
 
-    // Cache key per user + filters
-    const cacheKey = cacheKeys.userReservations(currentUser.id, page, pageSize)
+    // Build where clause with all filters
+    const where = buildReservationWhere(currentUser.id, searchParams)
+
+    // Cache key per user + filters (include filters in cache key)
+    const cacheKey = cacheKeys.userReservations(currentUser.id, page, pageSize, searchParams.toString())
 
     // Try cache (short TTL for user data freshness)
     const cached = serverCache.get<any>(cacheKey)
@@ -37,21 +99,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ...cached, cached: true })
     }
 
-    const now = new Date()
-    const conditions = [eq(reservation.userId, currentUser.id)]
-    if (status === "expired") {
-      conditions.push(
-        and(
-          eq(reservation.status, "confirmed"),
-          lt(reservation.expiresAt, now)
-        )!
-      )
-    } else if (status) {
-      conditions.push(eq(reservation.status, status))
-    }
-    if (reservationId) {
-      conditions.push(eq(reservation.id, reservationId))
-    }
+    const conditions = [where]
 
     const totalResult = await db
       .select({ count: count() })
@@ -67,6 +115,7 @@ export async function GET(req: NextRequest) {
         clientPhone: reservation.clientPhone,
         vendorId: reservation.vendorId,
         pointId: reservation.pointId,
+        disponibiliteId: reservation.disponibiliteId,
         brand: reservation.brand,
         format: reservation.format,
         quantity: reservation.quantity,
@@ -82,9 +131,15 @@ export async function GET(req: NextRequest) {
         pointDistrict: pointDeVente.district,
         pointAddress: pointDeVente.address,
         pointPhone: pointDeVente.phone,
+        // Pour calculer depotAmount
+        dispoPrice: disponibilite.price,
+        pointDeliveryFee: pointDeVente.deliveryFee,
+        pointExchangeFee: pointDeVente.exchangeFee,
+        pointGasSaleFee: pointDeVente.gasSaleFee,
       })
       .from(reservation)
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+      .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
       .where(conditions.length > 1 ? and(...conditions)! : conditions[0]!)
       .limit(Math.max(pageSize, 1))
       .offset((page - 1) * pageSize)
@@ -100,11 +155,21 @@ export async function GET(req: NextRequest) {
           ? await generateReservationQRCode(r.reservationCode)
           : undefined
 
+        // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
+        const depotAmount = calculateDepotTotal({
+          gasPrice: r.dispoPrice,
+          quantity: r.quantity,
+          exchangeFee: r.pointExchangeFee ?? null,
+          gasSaleFee: r.pointGasSaleFee ?? null,
+          deliveryFee: r.pointDeliveryFee ?? null,
+        })
+
         return {
           ...r,
           status: effectiveStatus,
           isExpired,
           qrCode,
+          depotAmount,
           reservedAtFormatted: formatDateTime(r.reservedAt),
           collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
           cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,

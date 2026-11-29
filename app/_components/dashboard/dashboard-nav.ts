@@ -45,11 +45,6 @@ export const CLIENT_NAV_ITEMS: DashboardNavItem[] = [
     icon: LayoutDashboard,
   },
   {
-    href: "/dashboard/profil",
-    label: "Mon profil",
-    icon: User,
-  },
-  {
     href: "/dashboard/recherches",
     label: "Mes recherches",
     icon: Search,
@@ -73,6 +68,11 @@ export const CLIENT_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/avis",
     label: "Donner mon avis",
     icon: MessageSquare,
+  },
+  {
+    href: "/dashboard/profil",
+    label: "Mon profil",
+    icon: User,
   },
   {
     href: "/dashboard/parametres",

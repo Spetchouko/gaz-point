@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic"
 
-import { Suspense, useEffect, useMemo, useState } from "react"
+import { Suspense, useEffect, useMemo, useState, useCallback } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import {
@@ -19,6 +19,9 @@ import {
   RefreshCw,
   Trash2,
   X,
+  Check,
+  Square,
+  Minus,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -58,6 +61,7 @@ import {
   RESERVATION_UNIT_AMOUNT,
   calculateReservationAmount,
 } from "@/lib/reservation-amount"
+import { cn } from "@/lib/utils"
 
 interface Reservation {
   id: string
@@ -67,6 +71,7 @@ interface Reservation {
   format: string
   quantity: number
   amount: number
+  depotAmount: number | null
   amountType: "reservation" | "consigne" | "mixed"
   paymentStatus: string
   reservedAt: string
@@ -138,15 +143,23 @@ function isExpired(res: Reservation) {
 }
 
 function canModify(res: Reservation) {
-  return res.status === "confirmed" && !isExpired(res)
+  // Client : confirmed non expiré
+  // Vendeur : confirmed, collected (quantité, amountType)
+  return (res.status === "confirmed" && !isExpired(res)) || res.status === "collected"
 }
 
 function canCancel(res: Reservation) {
+  // Client : confirmed non expiré
+  // Vendeur : confirmed
   return res.status === "confirmed" && !isExpired(res)
 }
 
 function canDelete(res: Reservation) {
-  return res.status === "cancelled"
+  // Cette fonction est pour le client
+  // Client : confirmed, cancelled, expired (PAS collected)
+  // Vendeur/Admin : géré côté serveur, UI admin séparée
+  if (res.status === "collected") return false
+  return ["confirmed", "cancelled", "expired"].includes(res.status)
 }
 
 function ReservationsPageContent() {
@@ -164,12 +177,20 @@ function ReservationsPageContent() {
   const [total, setTotal] = useState(0)
   const [exporting, setExporting] = useState(false)
 
+  // Selection state for bulk delete
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [selectAll, setSelectAll] = useState(false)
+  const [deleting, setDeleting] = useState<Set<string>>(new Set())
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+
   const [detailReservation, setDetailReservation] = useState<Reservation | null>(null)
   const [editReservation, setEditReservation] = useState<Reservation | null>(null)
   const [editQuantity, setEditQuantity] = useState(1)
+  const [editAmountType, setEditAmountType] = useState<"reservation" | "consigne" | "mixed">("reservation")
   const [actionBusyId, setActionBusyId] = useState<string | null>(null)
   const [confirmCancel, setConfirmCancel] = useState<Reservation | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Reservation | null>(null)
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState<{ open: boolean; count: number; mode: "bulk" | "all" }>({ open: false, count: 0, mode: "bulk" })
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -183,7 +204,10 @@ function ReservationsPageContent() {
 
   useEffect(() => {
     setPage(1)
-  }, [filterStatus, selectedReservationId])
+  }, [filterStatus, dateFilter, selectedReservationId])
+
+  // State for date filter
+  const [dateFilter, setDateFilter] = useState<"all" | "today" | "week" | "month" | "year">("all")
 
   useEffect(() => {
     const controller = new AbortController()
@@ -197,6 +221,8 @@ function ReservationsPageContent() {
           params.set("reservation", selectedReservationId)
         } else {
           if (filterStatus !== "all") params.set("status", filterStatus)
+          if (dateFilter !== "all") params.set("dateFilter", dateFilter)
+          if (searchQuery.trim()) params.set("searchQuery", searchQuery.trim())
           params.set("page", String(page))
           params.set("pageSize", "10")
         }
@@ -222,7 +248,7 @@ function ReservationsPageContent() {
 
     void load()
     return () => controller.abort()
-  }, [filterStatus, loadAttempt, page, selectedReservationId])
+  }, [filterStatus, dateFilter, searchQuery, loadAttempt, page, selectedReservationId])
 
   const filteredReservations = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -244,13 +270,76 @@ function ReservationsPageContent() {
 
   const refresh = () => setLoadAttempt((v) => v + 1)
 
+  // Selection handlers
+  const toggleSelection = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  const toggleSelectAll = useCallback(() => {
+    if (selectAll) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(filteredReservations.map((r) => r.id)))
+    }
+    setSelectAll(!selectAll)
+  }, [selectAll, filteredReservations])
+
+  // Reset selection when filters/page change
+  useEffect(() => {
+    setSelectedIds(new Set())
+    setSelectAll(false)
+  }, [filterStatus, dateFilter, page, searchQuery])
+
+  const handleBulkDelete = useCallback(async (mode: "bulk" | "all", ids?: string[]) => {
+    setBulkDeleting(true)
+    try {
+      const endpoint = mode === "all" ? "/api/reservation/bulk-delete" : "/api/reservation/bulk-delete"
+      const body = { ids: ids ?? [], all: mode === "all" }
+
+      await requestJson<{ ok: boolean; message: string }>(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+
+      toast.success(mode === "all" ? "Toutes les réservations éligibles ont été supprimées" : `${ids?.length ?? 0} réservation(s) supprimée(s)`)
+      setSelectedIds(new Set())
+      setSelectAll(false)
+      refresh()
+    } catch (requestError) {
+      toast.error(
+        requestError instanceof Error
+          ? requestError.message
+          : "Erreur lors de la suppression en masse"
+      )
+    } finally {
+      setBulkDeleting(false)
+    }
+  }, [])
+
+  const openBulkDeleteConfirm = (mode: "bulk" | "all", count: number) => {
+    setConfirmBulkDelete({ open: true, count, mode })
+  }
+
+  const handleConfirmBulkDelete = async () => {
+    if (confirmBulkDelete.mode === "bulk" && selectedIds.size === 0) return
+    await handleBulkDelete(confirmBulkDelete.mode, confirmBulkDelete.mode === "bulk" ? Array.from(selectedIds) : undefined)
+    setConfirmBulkDelete({ open: false, count: 0, mode: "bulk" })
+  }
+
   const handleCancel = async (res: Reservation) => {
     setActionBusyId(res.id)
     try {
-      await requestJson<{ ok: boolean }>("/api/reservation/cancel", {
-        method: "POST",
+      // Utilise le nouveau endpoint PATCH pour annuler
+      await requestJson<{ ok: boolean }>(`/api/reservation/${res.id}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reservationId: res.id }),
+        body: JSON.stringify({ status: "cancelled" }),
       })
       toast.success(`Réservation ${res.reservationCode} annulée`)
       setConfirmCancel(null)
@@ -277,16 +366,17 @@ function ReservationsPageContent() {
     try {
       const data = await requestJson<{
         ok: boolean
-        reservation: { quantity: number; amount: number }
+        reservation: { quantity: number; amount: number; amountType: string }
       }>(`/api/reservation/${editReservation.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quantity: qty }),
+        body: JSON.stringify({ quantity: qty, amountType: editAmountType }),
       })
       toast.success(
         `Réservation ${editReservation.reservationCode} modifiée: ${data.reservation.quantity} bouteille(s), ${formatAmount(data.reservation.amount)}`
       )
       setEditReservation(null)
+      setEditAmountType("reservation")
       refresh()
     } catch (requestError) {
       toast.error(
@@ -396,7 +486,9 @@ function ReservationsPageContent() {
     }
   }
 
-  const editAmount = calculateReservationAmount(editQuantity)
+  const editAmount = editReservation?.depotAmount 
+  ? Math.round(editReservation.depotAmount * (editQuantity / editReservation.quantity))
+  : calculateReservationAmount(editQuantity)
 
   return (
     <div className="space-y-6">
@@ -468,6 +560,21 @@ function ReservationsPageContent() {
               </SelectContent>
             </Select>
             <Select
+              value={dateFilter}
+              onValueChange={(value) => setDateFilter(value as "all" | "today" | "week" | "month" | "year")}
+            >
+              <SelectTrigger className="w-full sm:w-[160px]">
+                <SelectValue placeholder="Toute la période" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Toute la période</SelectItem>
+                <SelectItem value="today">Aujourd'hui</SelectItem>
+                <SelectItem value="week">Cette semaine</SelectItem>
+                <SelectItem value="month">Ce mois</SelectItem>
+                <SelectItem value="year">Cette année</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
               value={sortBy}
               onValueChange={(value) => {
                 if (value === "date_desc" || value === "date_asc") setSortBy(value)
@@ -490,7 +597,52 @@ function ReservationsPageContent() {
               <Download className="size-4 mr-2" />
               {exporting ? "Export…" : "Exporter"}
             </Button>
-          </div>
+            {(searchQuery.trim() || filterStatus !== "all" || dateFilter !== "all") && (
+              <Button variant="ghost" size="sm" onClick={() => { setSearchQuery(""); setFilterStatus("all"); setDateFilter("all"); }}>
+                <X className="size-3.5 mr-1.5" />
+                Effacer les filtres
+              </Button>
+            )}
+            {filteredReservations.length > 0 && (
+              <div className="flex items-center gap-2 ml-auto">
+                {/* Select All Checkbox */}
+                <label className="flex items-center gap-2 cursor-pointer text-sm">
+                  <input
+                    type="checkbox"
+                    checked={selectAll && filteredReservations.length > 0}
+                    onChange={() => toggleSelectAll()}
+                    className="size-4 rounded border-border text-primary focus:ring-primary"
+                    aria-label={selectAll ? "Tout désélectionner" : "Tout sélectionner"}
+                  />
+                  <span className="text-muted-foreground">
+                    {selectAll ? "Tout désélectionner" : "Tout sélectionner"} ({filteredReservations.length})
+                  </span>
+                </label>
+                {(selectedIds.size > 0) && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setConfirmBulkDelete({ open: true, count: selectedIds.size, mode: "bulk" })}
+                      disabled={selectedIds.size === 0 || bulkDeleting}
+                    >
+                      <Trash2 className="size-3.5 mr-1.5" />
+                      Supprimer la sélection ({selectedIds.size})
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setConfirmBulkDelete({ open: true, count: total, mode: "all" })}
+                      disabled={bulkDeleting}
+                    >
+                      <Trash2 className="size-3.5 mr-1.5" />
+                      Tout supprimer (éligibles)
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+            </div>
         </CardContent>
       </Card>
 
@@ -529,45 +681,68 @@ function ReservationsPageContent() {
             <div className="space-y-3">
               {filteredReservations.map((res) => {
                 const status = getStatusConfig(res.status)
-                const busy = actionBusyId === res.id
+                const busy = actionBusyId === res.id || deleting.has(res.id)
+                const isSelected = selectedIds.has(res.id)
                 return (
                   <Card
                     key={res.id}
-                    className="border border-border shadow-sm rounded-lg transition-all hover:shadow-md hover:border-primary/50"
+                    className={cn(
+                      "border border-border shadow-sm rounded-lg transition-all hover:shadow-md hover:border-primary/50",
+                      isSelected && "ring-2 ring-primary ring-offset-2 bg-primary/5"
+                    )}
+                    onClick={(e) => {
+                      // Allow click on checkbox to not trigger card selection
+                      if (e.target instanceof HTMLInputElement) return
+                      if (e.target instanceof HTMLButtonElement) return
+                      if (e.target.closest('button')) return
+                      toggleSelection(res.id)
+                    }}
                   >
                     <CardContent className="pt-4">
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                         <div className="flex items-start gap-4 min-w-0 flex-1">
-                          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                            <Package className="size-6" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <p className="font-medium text-foreground truncate">
-                                {res.brand} {res.format}
+                          <label className="flex items-center gap-3 cursor-pointer flex-shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={(e) => {
+                                e.stopPropagation()
+                                toggleSelection(res.id)
+                              }}
+                              className="size-4 rounded border-border text-primary focus:ring-primary"
+                              aria-label={`Sélectionner la réservation ${res.reservationCode}`}
+                            />
+                            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                              <Package className="size-6" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-medium text-foreground truncate">
+                                  {res.brand} {res.format}
+                                </p>
+                                <Badge variant={status.variant}>{status.label}</Badge>
+                              </div>
+                              <p className="text-sm text-muted-foreground truncate">
+                                {res.pointName} — {res.pointDistrict}
                               </p>
-                              <Badge variant={status.variant}>{status.label}</Badge>
+                              <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
+                                <p>Code : <span className="font-medium text-foreground">{res.reservationCode}</span></p>
+                                <p>Quantité : <span className="font-medium text-foreground">{res.quantity}</span></p>
+                                <p>Montant total à payer au dépôt : <span className="font-medium text-foreground">{res.depotAmount != null ? formatAmount(res.depotAmount) : formatAmount(res.amount)}</span></p>
+                                <p>Réservée : {formatDateTime(res.reservedAt)}</p>
+                                {res.expiresAt && <p>Expire : {formatDateTime(res.expiresAt)}</p>}
+                                {res.collectedAt && <p className="text-green-600">Récupérée : {formatDateTime(res.collectedAt)}</p>}
+                                {res.cancelledAt && <p className="text-red-600">Annulée : {formatDateTime(res.cancelledAt)}</p>}
+                              </div>
                             </div>
-                            <p className="text-sm text-muted-foreground truncate">
-                              {res.pointName} — {res.pointDistrict}
-                            </p>
-                            <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                              <p>Code : <span className="font-medium text-foreground">{res.reservationCode}</span></p>
-                              <p>Quantité : <span className="font-medium text-foreground">{res.quantity}</span></p>
-                              <p>Montant à régler au dépôt : <span className="font-medium text-foreground">{formatAmount(res.amount)}</span></p>
-                              <p>Réservée : {formatDateTime(res.reservedAt)}</p>
-                              {res.expiresAt && <p>Expire : {formatDateTime(res.expiresAt)}</p>}
-                              {res.collectedAt && <p className="text-green-600">Récupérée : {formatDateTime(res.collectedAt)}</p>}
-                              {res.cancelledAt && <p className="text-red-600">Annulée : {formatDateTime(res.cancelledAt)}</p>}
-                            </div>
-                          </div>
+                          </label>
                         </div>
 
                         <div className="flex flex-wrap gap-2 lg:justify-end lg:max-w-[320px]">
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setDetailReservation(res)}
+                            onClick={(e) => { e.stopPropagation(); setDetailReservation(res) }}
                           >
                             <Eye className="size-3 mr-1" /> Consulter
                           </Button>
@@ -578,6 +753,7 @@ function ReservationsPageContent() {
                               onClick={() => {
                                 setEditReservation(res)
                                 setEditQuantity(res.quantity)
+                                setEditAmountType(res.amountType)
                               }}
                               disabled={busy}
                             >
@@ -657,10 +833,10 @@ function ReservationsPageContent() {
               <DetailRow label="Numéro" value={detailReservation.reservationCode} />
               <DetailRow label="Statut" value={getReservationStatusLabel(detailReservation.status)} />
               <DetailRow label="Point de vente" value={detailReservation.pointName} />
-              <DetailRow label="Vendeur / district" value={`${detailReservation.pointDistrict}${detailReservation.pointCity ? `, ${detailReservation.pointCity}` : ""}`} />
+              <DetailRow label="Vendeur / district" value={detailReservation.pointDistrict + (detailReservation.pointCity ? `, ${detailReservation.pointCity}` : "")} />
               <DetailRow label="Marque / format" value={`${detailReservation.brand} ${detailReservation.format}`} />
               <DetailRow label="Quantité réservée" value={String(detailReservation.quantity)} />
-              <DetailRow label="Montant à régler au dépôt" value={formatAmount(detailReservation.amount)} />
+              <DetailRow label="Montant total à payer au dépôt" value={detailReservation.depotAmount != null ? formatAmount(detailReservation.depotAmount) : formatAmount(detailReservation.amount)} />
               <DetailRow label="Date de réservation" value={formatDateTime(detailReservation.reservedAt)} />
               <DetailRow label="Expiration" value={formatDateTime(detailReservation.expiresAt)} />
               <DetailRow label="Collectée le" value={formatDateTime(detailReservation.collectedAt)} />
@@ -677,13 +853,18 @@ function ReservationsPageContent() {
 
       <Dialog
         open={!!editReservation}
-        onOpenChange={(open) => !open && setEditReservation(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditReservation(null)
+            setEditAmountType("reservation")
+          }
+        }}
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Modifier la réservation</DialogTitle>
             <DialogDescription>
-              Vous pouvez modifier la quantité si la réservation est confirmée et non expirée. Le montant à régler au dépôt sera recalculé automatiquement.
+              Vous pouvez modifier la quantité. Le montant total à payer au dépôt (incluant frais de réservation 500 FCFA forfaitaire) sera recalculé.
             </DialogDescription>
           </DialogHeader>
           {editReservation && (
@@ -705,13 +886,13 @@ function ReservationsPageContent() {
                 />
               </label>
               <p className="text-sm text-muted-foreground">
-                Montant à régler au dépôt: <span className="font-medium text-foreground">{editAmount === null ? "—" : formatAmount(editAmount)}</span>
-                <span className="block text-xs">({RESERVATION_UNIT_AMOUNT.toLocaleString("fr-FR")} FCFA par bouteille)</span>
+                Montant total à payer au dépôt: <span className="font-medium text-foreground">{editAmount === null ? "—" : formatAmount(editAmount)}</span>
+                <span className="block text-xs">(incluant frais de réservation 500 FCFA forfaitaire)</span>
               </p>
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditReservation(null)} disabled={!!actionBusyId}>
+            <Button variant="outline" onClick={() => { setEditReservation(null); setEditAmountType("reservation"); }} disabled={!!actionBusyId}>
               Annuler
             </Button>
             <Button
@@ -752,8 +933,12 @@ function ReservationsPageContent() {
             <AlertDialogTitle>Supprimer la réservation ?</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDelete
-                ? `La réservation annulée ${confirmDelete.reservationCode} sera supprimée de votre liste. Cette action est réservée aux réservations annulées et n'efface pas les réservations actives ou collectées.`
+                ? `La réservation ${confirmDelete.reservationCode} (${confirmDelete.status === "cancelled" ? "annulée" : confirmDelete.status === "confirmed" ? "confirmée" : "expirée"}) sera supprimée définitivement de votre historique. Cette action est irréversible.`
                 : ""}
+              <p className="mt-2 text-xs text-muted-foreground">
+                Note : Les réservations déjà récupérées (statut "Récupérée") ne peuvent pas être supprimées par le client.
+                Contactez le vendeur si nécessaire.
+              </p>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -763,7 +948,33 @@ function ReservationsPageContent() {
               disabled={!!actionBusyId}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {actionBusyId ? "Suppression…" : "Supprimer"}
+              {actionBusyId ? "Suppression…" : "Supprimer définitivement"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Delete Confirmation Dialog */}
+      <AlertDialog open={confirmBulkDelete.open} onOpenChange={(open) => !open && setConfirmBulkDelete({ open: false, count: 0, mode: "bulk" })}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmBulkDelete.mode === "all" ? "Supprimer toutes les réservations éligibles ?" : `Supprimer ${confirmBulkDelete.count} réservation(s) ?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmBulkDelete.mode === "all"
+                ? "Cette action supprimera définitivement TOUTES vos réservations éligibles (confirmées, annulées, expirées). Les réservations récupérées ne seront pas affectées. Cette action est irréversible."
+                : `Cette action supprimera ${confirmBulkDelete.count} réservation(s) sélectionnée(s) éligible(s) (confirmées, annulées, expirées). Les réservations récupérées ne seront pas affectées. Cette action est irréversible.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkDeleting}>Retour</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmBulkDelete}
+              disabled={bulkDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {bulkDeleting ? "Suppression…" : "Confirmer la suppression"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

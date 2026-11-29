@@ -6,6 +6,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
   AlertCircle,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   LocateFixed,
   LogIn,
   MapPin,
@@ -27,6 +29,7 @@ import {
   searchService,
   type SearchCriteria,
   type SearchResultItem,
+  type SearchResponse,
 } from "@/lib/search-service"
 import {
   CLOSED_OVERLAY,
@@ -299,6 +302,18 @@ export function ResultatsRecherchePublique() {
   const [attempt, setAttempt] = useState(0)
   const [overlay, setOverlay] = useState<DisponibiliteOverlayState>(CLOSED_OVERLAY)
   const [, startTransition] = useTransition()
+  const [pagination, setPagination] = useState<{
+    page: number
+    pageSize: number
+    totalCount: number
+    totalPages: number
+    usedFallback?: boolean
+  }>({
+    page: 1,
+    pageSize: 50,
+    totalCount: 0,
+    totalPages: 0,
+  })
 
   const requestKey = useMemo(
     () => JSON.stringify([brand, format, zone, userLat, userLng, attempt, refresh]),
@@ -315,7 +330,7 @@ export function ResultatsRecherchePublique() {
 
     searchService
       .searchPublic(criteria, { refresh })
-      .then((response) => {
+      .then((response: SearchResponse) => {
         if (cancelled) return
         const resultsWithDistance = response.results.map((item) => {
           if (item.distanceKm != null) return item
@@ -324,6 +339,13 @@ export function ResultatsRecherchePublique() {
         setResults(resultsWithDistance)
         setFetchState(resultsWithDistance.length > 0 ? "results" : "empty")
         setSettledRequestKey(requestKey)
+        setPagination({
+          page: response.page,
+          pageSize: response.pageSize,
+          totalCount: response.totalCount,
+          totalPages: response.totalPages,
+          usedFallback: response.usedFallback,
+        })
         trackEvent({
           eventType: "search_results_viewed",
           path: "/recherche-publique",
@@ -399,6 +421,21 @@ export function ResultatsRecherchePublique() {
       })
     },
     [criteria, router]
+  )
+
+  const handlePageChange = useCallback(
+    (newPage: number) => {
+      if (newPage < 1 || newPage > pagination.totalPages) return
+      const targetPath = "/recherche-publique"
+      const nextUrl = `${targetPath}?${new URLSearchParams({
+        ...Object.fromEntries(new URLSearchParams(window.location.search)),
+        page: String(newPage),
+      })}`
+      startTransition(() => {
+        router.replace(nextUrl, { scroll: false })
+      })
+    },
+    [pagination.totalPages, router]
   )
 
   // Une seule fenêtre superposée : l'état partagé porte la disponibilité
@@ -490,9 +527,21 @@ export function ResultatsRecherchePublique() {
 
         {state === "results" && (
           <>
-            <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-              Vos résultats de recherche
-            </h1>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+              <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+                Vos résultats de recherche
+              </h1>
+              {pagination.totalCount > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {pagination.totalCount} point{pagination.totalCount > 1 ? "s" : ""} trouvé{pagination.totalCount > 1 ? "s" : ""}
+                  {pagination.usedFallback && (
+                    <span className="ml-2 px-2 py-0.5 text-xs bg-amber-100 text-amber-800 rounded-full">
+                      Affichage des points avec services (échange/vente)
+                    </span>
+                  )}
+                </p>
+              )}
+            </div>
             <div className="resultats-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-4 xl:gap-4">
               {results.map((point) => (
                 <ResultatRechercheCard
@@ -510,6 +559,32 @@ export function ResultatsRecherchePublique() {
                 />
               ))}
             </div>
+            {/* Pagination */}
+            {pagination.totalPages > 1 && (
+              <div className="mt-6 flex items-center justify-center gap-2 px-4 py-4 border-t border-border">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(pagination.page - 1)}
+                  disabled={pagination.page <= 1}
+                >
+                  <ChevronLeft className="size-4 mr-1" aria-hidden />
+                  Précédent
+                </Button>
+                <span className="text-sm text-muted-foreground px-4">
+                  Page {pagination.page} / {pagination.totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handlePageChange(pagination.page + 1)}
+                  disabled={pagination.page >= pagination.totalPages}
+                >
+                  Suivant
+                  <ChevronRight className="size-4 ml-1" aria-hidden />
+                </Button>
+              </div>
+            )}
           </>
         )}
       </section>

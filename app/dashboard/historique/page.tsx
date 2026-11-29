@@ -2,18 +2,24 @@
 
 export const dynamic = "force-dynamic";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Download,
   MapPin,
   Package,
   RefreshCw,
   Search,
-  ChevronLeft,
-  ChevronRight,
+  Trash2,
+  Check,
+  Square,
+  Minus,
+  Filter,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,6 +44,16 @@ import {
 } from "@/lib/client-dashboard";
 import { buildCsv, downloadCsv } from "@/lib/csv-export";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface SearchHistoryItem {
   id: string;
@@ -80,11 +96,28 @@ type ReservationHistoryResponse = {
   pagination?: HistoryPagination;
 };
 
+const STATUS_OPTIONS = [
+  { value: "all", label: "Tous les statuts" },
+  { value: "confirmed", label: "Confirmées" },
+  { value: "collected", label: "Récupérées" },
+  { value: "cancelled", label: "Annulées" },
+  { value: "expired", label: "Expirées" },
+  { value: "pending", label: "En attente" },
+] as const;
+
 export default function HistoriquePage() {
   const [activeTab, setActiveTab] = useState<"searches" | "reservations">("searches");
   const [searchQuery, setSearchQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<HistoryDateFilter>("all");
+  const [statusFilter, setStatusFilter] = useState("all");
 
+  // Selection state
+  const [selectedSearchIds, setSelectedSearchIds] = useState<Set<string>>(new Set());
+  const [selectedReservationIds, setSelectedReservationIds] = useState<Set<string>>(new Set());
+  const [selectAllSearches, setSelectAllSearches] = useState(false);
+  const [selectAllReservations, setSelectAllReservations] = useState(false);
+
+  // Data state
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>([]);
   const [reservationHistory, setReservationHistory] = useState<ReservationHistoryItem[]>([]);
   const [searchPage, setSearchPage] = useState(1);
@@ -101,10 +134,22 @@ export default function HistoriquePage() {
     pageSize: 20,
     totalPages: 0,
   });
+
+  // Loading states
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+
+  // Confirmation dialogs
+  const [confirmDelete, setConfirmDelete] = useState<{
+    open: boolean;
+    type: "searches" | "reservations";
+    mode: "bulk" | "single" | "all";
+    count: number;
+    ids?: string[];
+  }>({ open: false, type: "searches", mode: "bulk", count: 0 });
 
   const formatDateShort = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("fr-FR", {
@@ -114,105 +159,172 @@ export default function HistoriquePage() {
     });
   };
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let cancelled = false;
+  // Build API URL with current filters
+  const buildApiUrl = useCallback((
+    type: "searches" | "reservations",
+    page: number,
+    pageSize = 20
+  ) => {
+    const params = new URLSearchParams();
+    params.set("page", String(page));
+    params.set("pageSize", String(pageSize));
+    params.set("dateFilter", dateFilter);
+    if (searchQuery.trim()) params.set("searchQuery", searchQuery.trim());
+    if (type === "reservations" && statusFilter !== "all") params.set("status", statusFilter);
+    return `/api/historique/${type}?${params.toString()}`;
+  }, [dateFilter, searchQuery, statusFilter]);
 
-    async function loadHistory() {
-      setLoading(true);
-      setError(null);
+  // Load history with server-side filtering
+  const loadHistory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
 
-      try {
-        const [searchData, reservationData] = await Promise.all([
-          requestJson<SearchHistoryResponse>(
-            `/api/historique/searches?page=${searchPage}&pageSize=20`,
-            {
-              headers: { Accept: "application/json" },
-              cache: "no-store",
-              signal: controller.signal,
-            }
-          ),
-          requestJson<ReservationHistoryResponse>(
-            `/api/historique/reservations?page=${reservationPage}&pageSize=20`,
-            {
-              headers: { Accept: "application/json" },
-              cache: "no-store",
-              signal: controller.signal,
-            }
-          ),
-        ]);
+    try {
+      const [searchData, reservationData] = await Promise.all([
+        requestJson<SearchHistoryResponse>(buildApiUrl("searches", searchPage), {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        }),
+        requestJson<ReservationHistoryResponse>(buildApiUrl("reservations", reservationPage), {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        }),
+      ]);
 
-        if (cancelled) return;
+      setSearchHistory(Array.isArray(searchData.searches) ? searchData.searches : []);
+      setReservationHistory(
+        Array.isArray(reservationData.reservations) ? reservationData.reservations : []
+      );
+      if (searchData.pagination) setSearchPagination(searchData.pagination);
+      if (reservationData.pagination) setReservationPagination(reservationData.pagination);
 
-        setSearchHistory(
-          Array.isArray(searchData.searches) ? searchData.searches : []
-        );
-        setReservationHistory(
-          Array.isArray(reservationData.reservations)
-            ? reservationData.reservations
-            : []
-        );
-        if (searchData.pagination) setSearchPagination(searchData.pagination);
-        if (reservationData.pagination) {
-          setReservationPagination(reservationData.pagination);
-        }
-      } catch (requestError) {
-        if (cancelled) return;
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Impossible de charger l'historique. Réessayez."
-        );
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      // Clear selection when data changes
+      setSelectedSearchIds(new Set());
+      setSelectedReservationIds(new Set());
+      setSelectAllSearches(false);
+      setSelectAllReservations(false);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Impossible de charger l'historique. Réessayez."
+      );
+    } finally {
+      setLoading(false);
     }
+  }, [buildApiUrl, searchPage, reservationPage]);
 
-    void loadHistory();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [loadAttempt, searchPage, reservationPage]);
+  // Trigger reload when filters change
+  useEffect(() => {
+    setSearchPage(1);
+    setReservationPage(1);
+    setLoadAttempt((v) => v + 1);
+  }, [dateFilter, searchQuery, statusFilter, activeTab]);
 
-  const filteredSearches = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+  useEffect(() => {
+    loadHistory();
+  }, [loadAttempt, searchPage, reservationPage, activeTab]);
 
-    return searchHistory.filter((item) => {
-      const matchesQuery =
-        !query ||
-        item.brand?.toLowerCase().includes(query) ||
-        item.format?.toLowerCase().includes(query) ||
-        item.zone?.toLowerCase().includes(query);
-
-      return (
-        matchesQuery &&
-        isInHistoryDateRange(item.searchedAt, dateFilter)
-      );
+  // Selection handlers
+  const toggleSearchSelection = (id: string) => {
+    setSelectedSearchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
-  }, [dateFilter, searchHistory, searchQuery]);
+  };
 
-  const filteredReservations = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    return reservationHistory.filter((item) => {
-      const matchesQuery =
-        !query ||
-        item.reservationCode.toLowerCase().includes(query) ||
-        item.brand.toLowerCase().includes(query) ||
-        item.format.toLowerCase().includes(query) ||
-        item.pointName.toLowerCase().includes(query) ||
-        item.pointDistrict.toLowerCase().includes(query);
-
-      return (
-        matchesQuery &&
-        isInHistoryDateRange(item.reservedAt, dateFilter)
-      );
+  const toggleReservationSelection = (id: string) => {
+    setSelectedReservationIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
-  }, [dateFilter, reservationHistory, searchQuery]);
+  };
 
-  const hasActiveFilters = searchQuery.trim().length > 0 || dateFilter !== "all";
+  const toggleSelectAllSearches = () => {
+    if (selectAllSearches) {
+      setSelectedSearchIds(new Set());
+    } else {
+      setSelectedSearchIds(new Set(searchHistory.map((s) => s.id)));
+    }
+    setSelectAllSearches(!selectAllSearches);
+  };
 
+  const toggleSelectAllReservations = () => {
+    if (selectAllReservations) {
+      setSelectedReservationIds(new Set());
+    } else {
+      setSelectedReservationIds(new Set(reservationHistory.map((r) => r.id)));
+    }
+    setSelectAllReservations(!selectAllReservations);
+  };
+
+  // Delete handlers
+  const handleDelete = async (type: "searches" | "reservations", mode: "bulk" | "all", ids?: string[]) => {
+    setDeleting((prev) => {
+      const next = new Set(prev);
+      if (ids) ids.forEach((id) => next.add(id));
+      else next.add("all");
+      return next;
+    });
+
+    try {
+      const endpoint = type === "searches" ? "/api/historique/searches" : "/api/historique/reservations";
+      const body = mode === "all" ? { all: true } : { ids: ids ?? [] };
+
+      await requestJson<{ ok: boolean; message: string }>(endpoint, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      toast.success(mode === "all" ? "Tout l'historique a été supprimé" : `${ids?.length ?? 0} élément(s) supprimé(s)`);
+
+      // Reload data
+      setLoadAttempt((v) => v + 1);
+      setSelectedSearchIds(new Set());
+      setSelectedReservationIds(new Set());
+      setSelectAllSearches(false);
+      setSelectAllReservations(false);
+    } catch (requestError) {
+      toast.error(
+        requestError instanceof Error
+          ? requestError.message
+          : "Erreur lors de la suppression"
+      );
+    } finally {
+      setDeleting((prev) => {
+        const next = new Set(prev);
+        if (ids) ids.forEach((id) => next.delete(id));
+        else next.delete("all");
+        return next;
+      });
+      setConfirmDelete({ open: false, type: "searches", mode: "bulk", count: 0 });
+    }
+  };
+
+  const openDeleteConfirm = (
+    type: "searches" | "reservations",
+    mode: "bulk" | "single" | "all",
+    count: number,
+    ids?: string[]
+  ) => {
+    setConfirmDelete({ open: true, type, mode, count, ids });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!confirmDelete.ids && confirmDelete.mode !== "all") return;
+    handleDelete(
+      confirmDelete.type,
+      confirmDelete.mode,
+      confirmDelete.ids
+    );
+  };
+
+  // Export handlers
   const fetchAllHistory = async () => {
     const exportPageSize = 100;
     const searchItems: SearchHistoryItem[] = [];
@@ -229,7 +341,7 @@ export default function HistoriquePage() {
       if (!searchDone) {
         requests.push(
           requestJson<SearchHistoryResponse>(
-            `/api/historique/searches?page=${searchPageNumber}&pageSize=${exportPageSize}`,
+            `/api/historique/searches?page=${searchPageNumber}&pageSize=${exportPageSize}&dateFilter=${dateFilter}${searchQuery ? `&searchQuery=${encodeURIComponent(searchQuery)}` : ""}`,
             { headers: { Accept: "application/json" }, cache: "no-store" }
           )
         );
@@ -237,7 +349,7 @@ export default function HistoriquePage() {
       if (!reservationDone) {
         requests.push(
           requestJson<ReservationHistoryResponse>(
-            `/api/historique/reservations?page=${reservationPageNumber}&pageSize=${exportPageSize}`,
+            `/api/historique/reservations?page=${reservationPageNumber}&pageSize=${exportPageSize}&dateFilter=${dateFilter}${searchQuery ? `&searchQuery=${encodeURIComponent(searchQuery)}` : ""}${statusFilter !== "all" ? `&status=${statusFilter}` : ""}`,
             { headers: { Accept: "application/json" }, cache: "no-store" }
           )
         );
@@ -306,7 +418,8 @@ export default function HistoriquePage() {
           item.format.toLowerCase().includes(query) ||
           item.pointName.toLowerCase().includes(query) ||
           item.pointDistrict.toLowerCase().includes(query);
-        return matchesQuery && isInHistoryDateRange(item.reservedAt, dateFilter);
+        const matchesStatus = statusFilter === "all" || item.status === statusFilter;
+        return matchesQuery && matchesStatus && isInHistoryDateRange(item.reservedAt, dateFilter);
       });
       const csv = buildCsv(
         [
@@ -354,7 +467,45 @@ export default function HistoriquePage() {
   const clearFilters = () => {
     setSearchQuery("");
     setDateFilter("all");
+    setStatusFilter("all");
   };
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    dateFilter !== "all" ||
+    (activeTab === "reservations" && statusFilter !== "all");
+
+  // Client-side filtering (fallback for data already loaded)
+  const filteredSearches = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return searchHistory.filter((item) => {
+      const matchesQuery =
+        !query ||
+        item.brand?.toLowerCase().includes(query) ||
+        item.format?.toLowerCase().includes(query) ||
+        item.zone?.toLowerCase().includes(query);
+      return matchesQuery && isInHistoryDateRange(item.searchedAt, dateFilter);
+    });
+  }, [dateFilter, searchHistory, searchQuery]);
+
+  const filteredReservations = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return reservationHistory.filter((item) => {
+      const matchesQuery =
+        !query ||
+        item.reservationCode.toLowerCase().includes(query) ||
+        item.brand.toLowerCase().includes(query) ||
+        item.format.toLowerCase().includes(query) ||
+        item.pointName.toLowerCase().includes(query) ||
+        item.pointDistrict.toLowerCase().includes(query);
+      const matchesStatus = statusFilter === "all" || item.status === statusFilter;
+      return matchesQuery && matchesStatus && isInHistoryDateRange(item.reservedAt, dateFilter);
+    });
+  }, [dateFilter, reservationHistory, searchQuery, statusFilter]);
+
+  const isSearchDeleting = (id: string) => deleting.has(id);
+  const isReservationDeleting = (id: string) => deleting.has(id);
+  const isBulkDeleting = deleting.has("all");
 
   return (
     <div className="space-y-6">
@@ -390,7 +541,13 @@ export default function HistoriquePage() {
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setSelectedSearchIds(new Set());
+                setSelectedReservationIds(new Set());
+                setSelectAllSearches(false);
+                setSelectAllReservations(false);
+              }}
               className={cn(
                 "flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors border-b-2 -mb-px",
                 activeTab === tab.id
@@ -405,6 +562,7 @@ export default function HistoriquePage() {
         </nav>
       </div>
 
+      {/* Filters Bar */}
       <Card className="border border-border shadow-sm rounded-lg">
         <CardContent className="pt-6">
           <div className="flex flex-col sm:flex-row gap-4">
@@ -426,26 +584,46 @@ export default function HistoriquePage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Toute la période</SelectItem>
-                <SelectItem value="today">Aujourd&apos;hui</SelectItem>
+                <SelectItem value="today">Aujourd'hui</SelectItem>
                 <SelectItem value="week">Cette semaine</SelectItem>
                 <SelectItem value="month">Ce mois</SelectItem>
                 <SelectItem value="year">Cette année</SelectItem>
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void handleExport()}
-              disabled={
-                exporting ||
-                (activeTab === "searches"
-                  ? filteredSearches.length === 0
-                  : filteredReservations.length === 0)
-              }
-            >
-              <Download className="size-4 mr-2" />
-              {exporting ? "Export…" : "Exporter"}
-            </Button>
+            {activeTab === "reservations" && (
+              <Select
+                value={statusFilter}
+                onValueChange={(value) => setStatusFilter(value)}
+              >
+                <SelectTrigger className="w-full sm:w-[160px]">
+                  <SelectValue placeholder="Tous les statuts" />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <div className="flex items-center gap-2">
+              {hasActiveFilters && (
+                <Button variant="ghost" size="sm" onClick={clearFilters}>
+                  <X className="size-3.5 mr-1.5" />
+                  Effacer
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleExport()}
+                disabled={exporting || (activeTab === "searches" ? filteredSearches.length === 0 : filteredReservations.length === 0)}
+              >
+                <Download className="size-4 mr-2" />
+                {exporting ? "Export…" : "Exporter"}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -479,11 +657,54 @@ export default function HistoriquePage() {
         </Card>
       )}
 
+      {/* SEARCHES TAB */}
       {!loading && !error && activeTab === "searches" && (
         <section aria-labelledby="search-history-heading">
-          <h2 id="search-history-heading" className="sr-only">
-            Historique des recherches
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 id="search-history-heading" className="text-lg font-semibold">
+              Historique des recherches ({searchPagination.total})
+            </h2>
+            <div className="flex items-center gap-2">
+              {/* Select All Checkbox */}
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectAllSearches && filteredSearches.length > 0}
+                  onChange={toggleSelectAllSearches}
+                  className="size-4 rounded border-border text-primary focus:ring-primary"
+                  aria-label={selectAllSearches ? "Tout désélectionner" : "Tout sélectionner"}
+                />
+                <span className="text-sm text-muted-foreground">
+                  {selectAllSearches ? "Tout désélectionner" : "Tout sélectionner"} ({filteredSearches.length})
+                </span>
+              </label>
+              {(selectedSearchIds.size > 0 || isBulkDeleting) && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => openDeleteConfirm("searches", "bulk", selectedSearchIds.size, Array.from(selectedSearchIds))}
+                    disabled={selectedSearchIds.size === 0 || isBulkDeleting}
+                  >
+                    <Trash2 className="size-3.5 mr-1.5" />
+                    Supprimer la sélection ({selectedSearchIds.size})
+                  </Button>
+                  {searchPagination.total > 0 && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => openDeleteConfirm("searches", "all", searchPagination.total)}
+                      disabled={isBulkDeleting}
+                    >
+                      <Trash2 className="size-3.5 mr-1.5" />
+                      Tout supprimer
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
           {filteredSearches.length === 0 ? (
             <Card className="border border-border shadow-sm rounded-lg">
               <CardContent className="py-12 text-center">
@@ -506,91 +727,139 @@ export default function HistoriquePage() {
               </CardContent>
             </Card>
           ) : (
-            <ol className="space-y-3">
-              {filteredSearches.map((item) => (
-                <li key={item.id} className="relative pl-5">
-                  <span
-                    className="absolute left-0 top-6 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-primary ring-4 ring-primary/10"
-                    aria-hidden
-                  />
-                  <Link
-                    href={buildSearchHistoryHref(item)}
-                    className="group block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
-                  >
+            <>
+              <ol className="space-y-3">
+                {filteredSearches.map((item) => (
+                  <li key={item.id} className="relative pl-5">
+                    <span
+                      className="absolute left-0 top-6 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-primary ring-4 ring-primary/10"
+                      aria-hidden
+                    />
                     <Card className="border border-border shadow-sm rounded-lg transition-all hover:shadow-md hover:border-primary/50">
                       <CardContent className="pt-4">
                         <div className="flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-4 min-w-0 flex-1">
-                            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                              <Search className="size-5" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-medium text-foreground truncate">
-                                  {item.brand || "Marque non précisée"}{" "}
-                                  {item.format ? `— ${item.format}` : "— Format non précisé"}
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <label className="flex items-center gap-3 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={selectedSearchIds.has(item.id)}
+                                onChange={() => toggleSearchSelection(item.id)}
+                                className="size-4 rounded border-border text-primary focus:ring-primary"
+                                aria-label={`Sélectionner la recherche ${item.id}`}
+                              />
+                              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                <Search className="size-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-medium text-foreground truncate">
+                                    {item.brand || "Marque non précisée"}{" "}
+                                    {item.format ? `— ${item.format}` : "— Format non précisé"}
+                                  </p>
+                                </div>
+                                <p className="text-sm text-muted-foreground flex items-center gap-1.5 truncate">
+                                  <MapPin className="size-3.5 shrink-0" />{" "}
+                                  {item.zone || "Zone non précisée"}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {item.resultsCount} résultat{item.resultsCount > 1 ? "s" : ""} trouvé{item.resultsCount > 1 ? "s" : ""}
                                 </p>
                               </div>
-                              <p className="text-sm text-muted-foreground flex items-center gap-1.5 truncate">
-                                <MapPin className="size-3.5 shrink-0" />{" "}
-                                {item.zone || "Zone non précisée"}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {item.resultsCount} résultat
-                                {item.resultsCount > 1 ? "s" : ""} trouvé
-                                {item.resultsCount > 1 ? "s" : ""}
-                              </p>
-                            </div>
+                            </label>
                           </div>
-                          <div className="flex flex-col items-end gap-1 shrink-0">
-                            <p className="text-xs text-muted-foreground">
-                              {formatDateShort(item.searchedAt)}
-                            </p>
-                            <span className="inline-flex items-center px-2 py-1 text-sm font-medium text-primary group-hover:bg-primary group-hover:text-primary-foreground rounded-md">
+                          <div className="flex flex-col items-end gap-2 shrink-0">
+                            <p className="text-xs text-muted-foreground">{formatDateShort(item.searchedAt)}</p>
+                            <Link
+                              href={buildSearchHistoryHref(item)}
+                              className="inline-flex items-center px-2 py-1 text-sm font-medium text-primary group-hover:bg-primary group-hover:text-primary-foreground rounded-md"
+                            >
                               <Search className="mr-1 size-3" /> Refaire
-                            </span>
+                            </Link>
                           </div>
                         </div>
                       </CardContent>
                     </Card>
-                  </Link>
-                </li>
-              ))}
-            </ol>
-          )}
-          {searchPagination.totalPages > 1 && (
-            <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
-              <p className="text-sm text-muted-foreground">
-                Page {searchPagination.page} sur {searchPagination.totalPages} · {searchPagination.total} recherche{searchPagination.total > 1 ? "s" : ""}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSearchPage((current) => Math.max(1, current - 1))}
-                  disabled={searchPage <= 1 || loading}
-                >
-                  <ChevronLeft className="size-4" /> Précédent
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSearchPage((current) => Math.min(searchPagination.totalPages, current + 1))}
-                  disabled={searchPage >= searchPagination.totalPages || loading}
-                >
-                  Suivant <ChevronRight className="size-4" />
-                </Button>
-              </div>
-            </div>
+                  </li>
+                ))}
+              </ol>
+
+              {searchPagination.totalPages > 1 && (
+                <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
+                  <p className="text-sm text-muted-foreground">
+                    Page {searchPagination.page} sur {searchPagination.totalPages} · {searchPagination.total} recherche{searchPagination.total > 1 ? "s" : ""}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSearchPage((current) => Math.max(1, current - 1))}
+                      disabled={searchPage <= 1 || loading}
+                    >
+                      <ChevronLeft className="size-4" /> Précédent
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSearchPage((current) => Math.min(searchPagination.totalPages, current + 1))}
+                      disabled={searchPage >= searchPagination.totalPages || loading}
+                    >
+                      Suivant <ChevronRight className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
 
+      {/* RESERVATIONS TAB */}
       {!loading && !error && activeTab === "reservations" && (
         <section aria-labelledby="reservation-history-heading">
-          <h2 id="reservation-history-heading" className="sr-only">
-            Historique des réservations
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 id="reservation-history-heading" className="text-lg font-semibold">
+              Historique des réservations ({reservationPagination.total})
+            </h2>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectAllReservations && filteredReservations.length > 0}
+                  onChange={toggleSelectAllReservations}
+                  className="size-4 rounded border-border text-primary focus:ring-primary"
+                  aria-label={selectAllReservations ? "Tout désélectionner" : "Tout sélectionner"}
+                />
+                <span className="text-sm text-muted-foreground">
+                  {selectAllReservations ? "Tout désélectionner" : "Tout sélectionner"} ({filteredReservations.length})
+                </span>
+              </label>
+              {(selectedReservationIds.size > 0 || isBulkDeleting) && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => openDeleteConfirm("reservations", "bulk", selectedReservationIds.size, Array.from(selectedReservationIds))}
+                    disabled={selectedReservationIds.size === 0 || isBulkDeleting}
+                  >
+                    <Trash2 className="size-3.5 mr-1.5" />
+                    Supprimer la sélection ({selectedReservationIds.size})
+                  </Button>
+                  {reservationPagination.total > 0 && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => openDeleteConfirm("reservations", "all", reservationPagination.total)}
+                      disabled={isBulkDeleting}
+                    >
+                      <Trash2 className="size-3.5 mr-1.5" />
+                      Tout supprimer (terminées)
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
           {filteredReservations.length === 0 ? (
             <Card className="border border-border shadow-sm rounded-lg">
               <CardContent className="py-12 text-center">
@@ -602,7 +871,7 @@ export default function HistoriquePage() {
                 </h3>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {hasActiveFilters
-                    ? "Modifiez la recherche ou la période sélectionnée."
+                    ? "Modifiez la recherche, le statut ou la période sélectionnée."
                     : "Vos réservations apparaîtront ici."}
                 </p>
                 {hasActiveFilters && (
@@ -613,47 +882,49 @@ export default function HistoriquePage() {
               </CardContent>
             </Card>
           ) : (
-            <ol className="space-y-3">
-              {filteredReservations.map((reservation) => (
-                <li key={reservation.id} className="relative pl-5">
-                  <span
-                    className="absolute left-0 top-6 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-primary ring-4 ring-primary/10"
-                    aria-hidden
-                  />
-                  <Link
-                    href={buildReservationHistoryHref(reservation.id)}
-                    className="group block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
-                  >
+            <>
+              <ol className="space-y-3">
+                {filteredReservations.map((reservation) => (
+                  <li key={reservation.id} className="relative pl-5">
+                    <span
+                      className="absolute left-0 top-6 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-primary ring-4 ring-primary/10"
+                      aria-hidden
+                    />
                     <Card className="border border-border shadow-sm rounded-lg transition-all hover:shadow-md hover:border-primary/50">
                       <CardContent className="pt-4">
                         <div className="flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-4 min-w-0 flex-1">
-                            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                              <Package className="size-6" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-medium text-foreground truncate">
-                                  {reservation.brand} {reservation.format}
-                                </p>
-                                {reservation.amountType === "consigne" && (
-                                  <Badge variant="secondary" className="text-xs">
-                                    Consigne
-                                  </Badge>
-                                )}
-                                {reservation.amountType === "mixed" && (
-                                  <Badge variant="outline" className="text-xs">
-                                    Mixte
-                                  </Badge>
-                                )}
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <label className="flex items-center gap-3 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={selectedReservationIds.has(reservation.id)}
+                                onChange={() => toggleReservationSelection(reservation.id)}
+                                className="size-4 rounded border-border text-primary focus:ring-primary"
+                                aria-label={`Sélectionner la réservation ${reservation.reservationCode}`}
+                              />
+                              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                                <Package className="size-6" />
                               </div>
-                              <p className="text-sm text-muted-foreground truncate">
-                                {reservation.pointName} — {reservation.pointDistrict}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                Code : {reservation.reservationCode}
-                              </p>
-                            </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-medium text-foreground truncate">
+                                    {reservation.brand} {reservation.format}
+                                  </p>
+                                  {reservation.amountType === "consigne" && (
+                                    <Badge variant="secondary" className="text-xs">Consigne</Badge>
+                                  )}
+                                  {reservation.amountType === "mixed" && (
+                                    <Badge variant="outline" className="text-xs">Mixte</Badge>
+                                  )}
+                                </div>
+                                <p className="text-sm text-muted-foreground truncate">
+                                  {reservation.pointName} — {reservation.pointDistrict}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  Code : {reservation.reservationCode}
+                                </p>
+                              </div>
+                            </label>
                           </div>
                           <div className="flex flex-col items-end gap-2 shrink-0">
                             <Badge
@@ -684,38 +955,73 @@ export default function HistoriquePage() {
                         </div>
                       </CardContent>
                     </Card>
-                  </Link>
-                </li>
-              ))}
-            </ol>
-          )}
-          {reservationPagination.totalPages > 1 && (
-            <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
-              <p className="text-sm text-muted-foreground">
-                Page {reservationPagination.page} sur {reservationPagination.totalPages} · {reservationPagination.total} réservation{reservationPagination.total > 1 ? "s" : ""}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setReservationPage((current) => Math.max(1, current - 1))}
-                  disabled={reservationPage <= 1 || loading}
-                >
-                  <ChevronLeft className="size-4" /> Précédent
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setReservationPage((current) => Math.min(reservationPagination.totalPages, current + 1))}
-                  disabled={reservationPage >= reservationPagination.totalPages || loading}
-                >
-                  Suivant <ChevronRight className="size-4" />
-                </Button>
-              </div>
-            </div>
+                  </li>
+                ))}
+              </ol>
+
+              {reservationPagination.totalPages > 1 && (
+                <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-border pt-4 sm:flex-row">
+                  <p className="text-sm text-muted-foreground">
+                    Page {reservationPagination.page} sur {reservationPagination.totalPages} · {reservationPagination.total} réservation{reservationPagination.total > 1 ? "s" : ""}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReservationPage((current) => Math.max(1, current - 1))}
+                      disabled={reservationPage <= 1 || loading}
+                    >
+                      <ChevronLeft className="size-4" /> Précédent
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReservationPage((current) => Math.min(reservationPagination.totalPages, current + 1))}
+                      disabled={reservationPage >= reservationPagination.totalPages || loading}
+                    >
+                      Suivant <ChevronRight className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
+
+      {/* Confirmation Dialog */}
+      <AlertDialog open={confirmDelete.open} onOpenChange={(open) => !open && setConfirmDelete({ open: false, type: "searches", mode: "bulk", count: 0 })}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmDelete.mode === "all"
+                ? "Supprimer tout l'historique ?"
+                : `Supprimer ${confirmDelete.count} élément(s) ?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDelete.type === "searches"
+                ? confirmDelete.mode === "all"
+                  ? "Cette action supprimera définitivement TOUTES vos recherches. Cette action est irréversible."
+                  : `Cette action supprimera ${confirmDelete.count} recherche(s) sélectionnée(s). Cette action est irréversible.`
+                : confirmDelete.mode === "all"
+                  ? "Cette action supprimera définitivement TOUTES vos réservations terminées (récupérées, annulées, expirées). Les réservations en cours ne seront pas affectées. Cette action est irréversible."
+                  : `Cette action supprimera ${confirmDelete.count} réservation(s) terminée(s) sélectionnée(s). Cette action est irréversible.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting.has("all") || (confirmDelete.ids && confirmDelete.ids.some((id) => deleting.has(id)))}>
+              Annuler
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={deleting.has("all") || (confirmDelete.ids && confirmDelete.ids.some((id) => deleting.has(id)))}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleting.has("all") || (confirmDelete.ids && confirmDelete.ids.some((id) => deleting.has(id))) ? "Suppression…" : "Confirmer la suppression"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
