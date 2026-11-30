@@ -4,7 +4,11 @@ import Link from "next/link"
 import { Package, MapPin, Edit, Plus, Store } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { VendorEmptyState } from "@/app/_components/vendor/vendor-ui"
+import {
+  VendorEmptyState,
+  VendorPageHeader,
+  VendorSectionCard,
+} from "@/app/_components/vendor/vendor-ui"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 
 interface DepotPointsPageProps {

@@ -9,7 +9,8 @@ import {
   DASHBOARD_PERMISSION_KEYS,
   useDashboardSession,
 } from "@/lib/auth-session";
-import type { DashboardUser, SessionUser } from "@/lib/auth-session";
+import type { DashboardUser } from "@/lib/auth-session";
+import type { SessionUser } from "@/lib/session";
 
 interface AdminClientLayoutProps {
   sessionUser: SessionUser;

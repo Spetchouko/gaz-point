@@ -27,6 +27,7 @@ export async function DELETE(
         disponibiliteId: reservation.disponibiliteId,
         quantity: reservation.quantity,
         status: reservation.status,
+        reservedAt: reservation.reservedAt,
         reservationCode: reservation.reservationCode,
         pointName: pointDeVente.name,
       })

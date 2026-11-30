@@ -265,7 +265,7 @@ export default function HistoriquePage() {
   };
 
   // Delete handlers
-  const handleDelete = async (type: "searches" | "reservations", mode: "bulk" | "all", ids?: string[]) => {
+  const handleDelete = async (type: "searches" | "reservations", mode: "bulk" | "single" | "all", ids?: string[]) => {
     setDeleting((prev) => {
       const next = new Set(prev);
       if (ids) ids.forEach((id) => next.add(id));
@@ -595,7 +595,7 @@ export default function HistoriquePage() {
             {activeTab === "reservations" && (
               <Select
                 value={statusFilter}
-                onValueChange={(value) => setStatusFilter(value)}
+                onValueChange={(value) => setStatusFilter(value ?? "")}
               >
                 <SelectTrigger className="w-full sm:w-[160px]">
                   <SelectValue placeholder="Tous les statuts" />

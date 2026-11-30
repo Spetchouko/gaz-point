@@ -169,7 +169,12 @@ export default function CollaborateurOverviewPage() {
           throw new Error("Impossible de récupérer les permissions")
         }
         const permData = await permRes.json()
-        const permissions = new Set(permData.permissions || [])
+        const rawPermissions: unknown = permData.permissions
+        const permissions = new Set<string>(
+          Array.isArray(rawPermissions)
+            ? rawPermissions.map((permission) => String(permission))
+            : []
+        )
         setUserRole(permData.role || "")
         setUserPermissions(permissions)
 

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import Link from "next/link"
-import { Search, User, Plus, Shield, AlertCircle, ArrowLeft, ChevronDown, ChevronUp } from "lucide-react"
+import { Search, User, Plus, Shield, AlertCircle, ArrowLeft, ChevronDown, ChevronUp, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -94,7 +94,7 @@ const createCollaboratorSchema = z.object({
   phoneNumber: z.string().optional().nullable(),
   password: z.string().min(8, "Le mot de passe doit contenir au moins 8 caractères"),
   permissions: z.array(z.string()).min(1, "Au moins une permission est requise"),
-  isActive: z.boolean().default(true),
+  isActive: z.boolean(),
 })
 
 type CreateCollaboratorForm = z.infer<typeof createCollaboratorSchema>
@@ -342,12 +342,14 @@ export default function AdminCollaborateursPage() {
           </p>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="size-4 mr-2" />
-              Nouveau collaborateur
-            </Button>
-          </DialogTrigger>
+          <DialogTrigger
+            render={
+              <Button>
+                <Plus className="size-4 mr-2" />
+                Nouveau collaborateur
+              </Button>
+            }
+          />
           <DialogContent className="sm:max-w-2xl">
             <DialogHeader>
               <DialogTitle>Créer un collaborateur</DialogTitle>
@@ -416,6 +418,7 @@ export default function AdminCollaborateursPage() {
                           type="tel"
                           placeholder="+237 6XX XX XX XX"
                           {...field}
+                          value={field.value ?? ""}
                           disabled={formLoading}
                         />
                       </FormControl>
@@ -540,7 +543,8 @@ export default function AdminCollaborateursPage() {
                   >
                     Annuler
                   </Button>
-                  <Button type="submit" disabled={formLoading} loading={formLoading}>
+                  <Button type="submit" disabled={formLoading}>
+                    {formLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : null}
                     {formLoading ? "Création..." : "Créer le collaborateur"}
                   </Button>
                 </DialogFooter>
@@ -605,7 +609,7 @@ export default function AdminCollaborateursPage() {
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -635,7 +639,7 @@ export default function AdminCollaborateursPage() {
               <tbody>
                 {collaborators.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="py-8 text-center text-muted-foreground">
+                    <td colSpan={8} className="py-8 text-center text-muted-foreground">
                       Aucun collaborateur trouvé
                     </td>
                   </tr>

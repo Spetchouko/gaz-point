@@ -226,7 +226,7 @@ export function DashboardHistoryPage({ role }: { role: Role }) {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input placeholder="Rechercher par référence, type, statut…" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-10" />
             </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value ?? "all")}>
               <SelectTrigger className="w-full sm:w-[200px]"><SelectValue placeholder="Tous les statuts" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Tous les statuts</SelectItem>

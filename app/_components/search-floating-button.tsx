@@ -38,7 +38,7 @@ export function FloatingSearchButton() {
       }
     } else {
       // Navigue vers la landing page avec l'ancre de recherche, sans scroll automatique
-      router.push(`/?#${SCROLL_SECTION_ID}`, undefined, { scroll: false })
+      router.push(`/?#${SCROLL_SECTION_ID}`, { scroll: false })
     }
   }
 

@@ -1,10 +1,10 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { BarChart3, Users, Store, Package, Calendar, MapPin, Shield, Truck } from "lucide-react";
+import { BarChart3, Users, Store, Package, Calendar, MapPin, Shield, Truck, type LucideIcon } from "lucide-react";
 
 // Skeleton card component
-function SkeletonCard({ icon }: { icon: React.ComponentType }) {
+function SkeletonCard({ icon: Icon }: { icon: LucideIcon }) {
   return (
     <div className="p-4 flex flex-col items-center rounded-xl bg-muted/30 animate-pulse/20">
       <div className="w-full h-6 bg-border rounded-md mb-3 animate-pulse" />

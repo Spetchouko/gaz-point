@@ -25,6 +25,7 @@ export type PubliciteBannerData = {
   location: string | null
   phone: string | null
   linkUrl: string | null
+  slot: string
   startAt: Date | string | null
   endAt: Date | string | null
   status: string
@@ -33,12 +34,12 @@ export type PubliciteBannerData = {
   displayOrder: number
   mode: PubliciteMode
   // Champs pour mode "composed"
-  textAlign?: "left" | "center" | "right"
-  textColor?: string
-  backgroundOverlay?: string
-  imageFit?: "cover" | "contain"
-  titlePosition?: "top-left" | "top-center" | "top-right" | "center-left" | "center" | "center-right" | "bottom-left" | "bottom-center" | "bottom-right"
-  descriptionPosition?: "top-left" | "top-center" | "top-right" | "center-left" | "center" | "center-right" | "bottom-left" | "bottom-center" | "bottom-right"
+  textAlign?: "left" | "center" | "right" | null
+  textColor?: string | null
+  backgroundOverlay?: string | null
+  imageFit?: "cover" | "contain" | null
+  titlePosition?: string | null
+  descriptionPosition?: string | null
 }
 
 const DEFAULT_DURATION = 8000

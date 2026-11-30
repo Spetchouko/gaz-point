@@ -227,7 +227,7 @@ export default function AdminReservationsPage() {
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -258,7 +258,7 @@ export default function AdminReservationsPage() {
               <tbody>
                 {filteredReservations.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="py-8 text-center text-muted-foreground">
+                    <td colSpan={7} className="py-8 text-center text-muted-foreground">
                       Aucune réservation trouvée
                     </td>
                   </tr>
@@ -311,7 +311,7 @@ export default function AdminReservationsPage() {
                         <div className="flex items-center justify-end gap-2">
                           <Select
                             value={r.status}
-                            onValueChange={(value) => updateStatus(r.id, value)}
+                            onValueChange={(value) => updateStatus(r.id, value ?? r.status)}
                             disabled={saving.has(r.id)}
                           >
                             <SelectTrigger className="w-[130px]">

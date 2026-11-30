@@ -29,7 +29,7 @@ function buildReservationWhere(userId: string, params: URLSearchParams) {
   // Date filter
   const dateFilter = params.get("dateFilter")
   if (dateFilter && dateFilter !== "all") {
-    let startDate: Date
+    let startDate: Date | null = null
     switch (dateFilter) {
       case "today":
         startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())

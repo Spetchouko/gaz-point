@@ -215,7 +215,7 @@ export default function AdminUsersPage() {
                 ...u,
                 name: values.name,
                 email: values.email,
-                phoneNumber: values.phoneNumber,
+                phoneNumber: values.phoneNumber ?? null,
                 role: values.role,
                 isActive: values.isActive,
               }
@@ -550,7 +550,7 @@ export default function AdminUsersPage() {
                   <FormItem>
                     <FormLabel>Numéro de téléphone</FormLabel>
                     <FormControl>
-                      <Input type="tel" {...field} placeholder="+237 ..." />
+                      <Input type="tel" {...field} value={field.value ?? ""} placeholder="+237 ..." />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -586,7 +586,7 @@ export default function AdminUsersPage() {
                   <FormItem>
                     <FormLabel>Compte actif</FormLabel>
                     <FormControl>
-                      <input type="checkbox" {...field} className="accent-primary" />
+                      <input type="checkbox" {...field} value={undefined} className="accent-primary" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

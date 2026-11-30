@@ -2,13 +2,15 @@
 
 import * as React from "react"
 import {
+  Controller,
   FormProvider,
-  useForm as useFormOrig,
+  useForm,
   useFormContext,
-  type UseFormReturn,
+  type Control,
+  type ControllerRenderProps,
+  type FieldPath,
+  type FieldValues,
 } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import * as zod from "zod"
 import * as LabelPrimitive from "@radix-ui/react-label"
 
 const Label = React.forwardRef<
@@ -22,93 +24,50 @@ Label.displayName = "Label"
 /** Contexte indiquant le nom du champ en cours de rendu (défini par FormField). */
 const CurrentFieldContext = React.createContext<string | undefined>(undefined)
 
-type FormProps<T extends zod.ZodTypeAny = any> = {
-  schema?: T
-  defaultValues?: zod.infer<T>
-  onSubmit?: (values: zod.infer<T>) => void | Promise<void>
-  children: React.ReactNode
-}
+/** FormProvider standard : reçoit directement le retour de useForm(). */
+export const Form = FormProvider
 
-export function Form<T extends zod.ZodTypeAny = any>({
-  schema,
-  defaultValues,
-  onSubmit,
-  children,
-}: FormProps<T>) {
-  const methods = useFormOrig<zod.infer<T>>({
-    defaultValues,
-    resolver: schema ? zodResolver(schema) : undefined,
-  })
-
-  // Respecte les règles des Hooks : useForm est appelé au top-level.
-  // On synchronise defaultValues lorsqu'elles changent via useEffect,
-  // jamais dans un useMemo ni de manière conditionnelle.
-  React.useEffect(() => {
-    if (defaultValues) {
-      methods.reset(defaultValues, { keepDirtyValues: false })
-    }
-  }, [defaultValues, methods])
-
-  const handleSubmit = React.useCallback(
-    async (data: any) => {
-      if (onSubmit) {
-        return onSubmit(data)
-      }
-    },
-    [onSubmit]
-  )
-
-  return (
-    <FormProvider {...methods} onSubmit={handleSubmit}>
-      {children}
-    </FormProvider>
-  )
-}
-
-type FormFieldProps<T extends any = any, TFieldName extends string = string> = {
-  name: TFieldName
+type FormFieldProps<
+  TFieldValues extends FieldValues = FieldValues,
+  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>,
+> = {
+  control?: Control<TFieldValues>
+  name: TName
   render: (props: {
-    field: {
-      value: any
-      onValueChange: (value: any) => void
-      onChange: (e: any) => void
-      checked: boolean
+    field: ControllerRenderProps<TFieldValues, TName> & { checked: boolean | undefined }
+    formState: {
+      errors: ReturnType<typeof useFormContext>["formState"]["errors"]
+      isSubmitting: boolean
     }
-    formState: { errors: Record<string, any>; isSubmitting: boolean }
   }) => React.ReactNode
 }
 
-export function FormField<T extends any = any, TFieldName extends string = string>({
-  name,
-  render,
-}: FormFieldProps<T, TFieldName>) {
-  const methods = useFormContext()
-  const fieldState = methods.getFieldState(name as string)
-  const { value } = methods.watch(name as string)
-
-  const onValueChange = (val: any) => {
-    methods.setValue(name as string, val)
-  }
-
-  const onChange = (e: any) => {
-    methods.setValue(name as string, e.target?.value ?? e)
-  }
+export function FormField<
+  TFieldValues extends FieldValues = FieldValues,
+  TName extends FieldPath<TFieldValues> = FieldPath<TFieldValues>,
+>({ control, name, render }: FormFieldProps<TFieldValues, TName>) {
+  const methods = useFormContext<TFieldValues>()
+  const effectiveControl = control ?? methods.control
 
   return (
-    <CurrentFieldContext.Provider value={String(name)}>
-      {render({
-        field: {
-          value,
-          onValueChange,
-          onChange,
-          checked: typeof value === "boolean" ? !!value : false,
-        },
-        formState: {
-          errors: methods.formState.errors,
-          isSubmitting: methods.formState.isSubmitting,
-        },
-      })}
-    </CurrentFieldContext.Provider>
+    <Controller
+      control={effectiveControl}
+      name={name}
+      render={({ field, formState }) => (
+        <CurrentFieldContext.Provider value={String(name)}>
+          {render({
+            field: {
+              ...field,
+              checked: typeof field.value === "boolean" ? field.value : undefined,
+            },
+            formState: {
+              errors: formState.errors,
+              isSubmitting: formState.isSubmitting,
+            },
+          })}
+        </CurrentFieldContext.Provider>
+      )}
+    />
   )
 }
 
@@ -157,5 +116,11 @@ export const FormMessage = React.forwardRef<
 })
 FormMessage.displayName = "FormMessage"
 
-export { useForm as useForm }
-export type { UseFormReturn }
+export { useForm }
+export type {
+  Control,
+  ControllerRenderProps,
+  FieldPath,
+  FieldValues,
+  UseFormReturn,
+} from "react-hook-form"

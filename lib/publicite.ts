@@ -32,6 +32,7 @@ export type PubliciteBannerData = {
   location: string | null
   phone: string | null
   linkUrl: string | null
+  slot: string
   startAt: Date | string | null
   endAt: Date | string | null
   status: string
@@ -261,7 +262,7 @@ export const getCachedPublicitesForBothSlots = getCachedPublicitesForBothSlotsIm
  */
 export async function invalidatePubliciteCache(): Promise<void> {
   const { revalidateTag } = await import("next/cache")
-  revalidateTag(PUBLICITE_CACHE_TAG)
+  revalidateTag(PUBLICITE_CACHE_TAG, "max")
 }
 
 /**

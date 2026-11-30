@@ -701,7 +701,7 @@ function ReservationsPageContent() {
                       // Allow click on checkbox to not trigger card selection
                       if (e.target instanceof HTMLInputElement) return
                       if (e.target instanceof HTMLButtonElement) return
-                      if (e.target.closest('button')) return
+                      if (e.target instanceof HTMLElement && e.target.closest('button')) return
                       toggleSelection(res.id)
                     }}
                   >

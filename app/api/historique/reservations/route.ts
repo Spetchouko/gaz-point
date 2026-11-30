@@ -11,7 +11,7 @@ function buildReservationWhere(userId: string, params: URLSearchParams) {
   const dateFilter = params.get("dateFilter");
   if (dateFilter && dateFilter !== "all") {
     const now = new Date();
-    let startDate: Date;
+    let startDate: Date | null = null;
     switch (dateFilter) {
       case "today":
         startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());

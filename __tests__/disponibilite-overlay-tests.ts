@@ -99,7 +99,9 @@ function makeDetail(
       deliveryEnabled: true,
       deliveryFee: 500,
       exchangeEnabled: true,
+      exchangeFee: null,
       gasSaleEnabled: false,
+      gasSaleFee: null,
       ...pointOverrides,
     },
   }
@@ -210,7 +212,7 @@ expectEq(
 )
 expectEq(
   "aucun service fictif de consigne",
-  listDisponibiliteServices(servicesOnView).some((service) => service.key === "consigne"),
+  listDisponibiliteServices(servicesOnView).some((service) => (service.key as string) === "consigne"),
   false
 )
 

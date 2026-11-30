@@ -346,12 +346,18 @@ export default function AdminPublicitePage() {
   };
 
   const imageUrl = (img: string | null) => {
-    if (!img) return null;
-    return img.startsWith("data:") || img.startsWith("http") ? img : null;
+    if (!img) return undefined;
+    return img.startsWith("data:") || img.startsWith("http") ? img : undefined;
   };
 
   // Contenu des modales
-  const getDialogConfig = () => {
+  type DialogVariant = "destructive" | "default" | "outline";
+  const getDialogConfig = (): {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    confirmVariant: DialogVariant;
+  } => {
     if (!selectedItem) return { title: "", description: "", confirmLabel: "", confirmVariant: "default" as const };
     
     switch (dialogAction) {
@@ -439,7 +445,7 @@ export default function AdminPublicitePage() {
                 disabled={loading}
               />
             </div>
-            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }} disabled={loading}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }} disabled={loading}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -452,7 +458,7 @@ export default function AdminPublicitePage() {
                 <SelectItem value="suspended">Suspendue</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={filterSlot} onValueChange={(value) => { setFilterSlot(value); setPage(1) }} disabled={loading}>
+            <Select value={filterSlot} onValueChange={(value) => { setFilterSlot(value ?? "all"); setPage(1) }} disabled={loading}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les emplacements" />
               </SelectTrigger>
@@ -484,7 +490,7 @@ export default function AdminPublicitePage() {
                   ))
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="py-8 text-center text-muted-foreground">
+                    <td colSpan={7} className="py-8 text-center text-muted-foreground">
                       Aucune annonce trouvée
                     </td>
                   </tr>

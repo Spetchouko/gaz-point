@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Search, Store, AlertCircle, ArrowLeft, CheckCircle2, Clock, Package, Truck, Trash2, Edit2, ShieldCheck, ShieldAlert } from "lucide-react"
+import { Search, Store, AlertCircle, ArrowLeft, CheckCircle2, Clock, Package, Truck, Trash2, Edit2, ShieldCheck, ShieldAlert, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -236,7 +236,7 @@ export default function AdminVendeursPage() {
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -265,7 +265,7 @@ export default function AdminVendeursPage() {
               <tbody>
                 {filteredVendors.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="py-8 text-center text-muted-foreground">
+                    <td colSpan={7} className="py-8 text-center text-muted-foreground">
                       Aucun vendeur trouvé
                     </td>
                   </tr>

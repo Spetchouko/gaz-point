@@ -1,9 +1,8 @@
-import type { SitemapUrl, SitemapParams } from "next"
-import { Locale } from "next-i18next"
+import type { MetadataRoute } from "next"
 
 const baseUrl = "https://www.gazpoints.com"
 
-const staticUrls: SitemapUrl[] = [
+const staticUrls: MetadataRoute.Sitemap = [
   {
     url: baseUrl,
     changeFrequency: "daily" as const,
@@ -57,7 +56,7 @@ const staticUrls: SitemapUrl[] = [
 ]
 
 // Generate URLs for public pages
-function generatePublicUrls(): SitemapUrl[] {
+function generatePublicUrls(): MetadataRoute.Sitemap {
   const pages = [
     "/a-propos",
     "/services",
@@ -78,6 +77,6 @@ function generatePublicUrls(): SitemapUrl[] {
 }
 
 // Generate sitemap with both static and generated URLs
-export default function sitemap(): SitemapUrl[] {
+export default function sitemap(): MetadataRoute.Sitemap {
   return [...staticUrls, ...generatePublicUrls()]
 }

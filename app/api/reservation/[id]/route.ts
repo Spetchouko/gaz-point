@@ -182,7 +182,7 @@ export async function PATCH(req: NextRequest, context: ReservationRouteContext) 
 
     // Changement de statut (confirmed <-> cancelled seulement)
     if (body.status && body.status !== currentStatus) {
-      if (body.status === "collected") {
+      if ((body.status as string) === "collected") {
         return NextResponse.json(
           { error: "Utilisez l'endpoint /collect pour marquer comme retirée" },
           { status: 400 }

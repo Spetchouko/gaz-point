@@ -14,7 +14,7 @@ function getErrorMessage(error: unknown): string {
   return "Une erreur inattendue est survenue."
 }
 
-export default function Error({ error, retry }: ErrorPageProps) {
+export default function ErrorPage({ error, retry }: ErrorPageProps) {
   useEffect(() => {
     console.error("Application error:", error)
   }, [error])

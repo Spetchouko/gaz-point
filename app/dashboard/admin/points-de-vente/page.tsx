@@ -47,13 +47,13 @@ const pointSchema = z.object({
   district: z.string().min(1, "Le district est requis"),
   address: z.string().min(1, "L'adresse est requise"),
   phone: z.string().nullable().optional(),
-  brands: z.array(z.string()).default([]),
-  formats: z.array(z.string()).default([]),
-  deliveryEnabled: z.boolean().default(false),
-  deliveryFee: z.coerce.number().default(0),
-  exchangeEnabled: z.boolean().default(false),
-  gasSaleEnabled: z.boolean().default(false),
-  isActive: z.boolean().default(true),
+  brands: z.array(z.string()),
+  formats: z.array(z.string()),
+  deliveryEnabled: z.boolean(),
+  deliveryFee: z.number(),
+  exchangeEnabled: z.boolean(),
+  gasSaleEnabled: z.boolean(),
+  isActive: z.boolean(),
   vendorId: z.string().nullable().optional(),
 });
 
@@ -371,7 +371,7 @@ export default function AdminPointsDeVentePage() {
               className="pl-12 admin-input"
             />
           </div>
-          <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
+          <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
             <SelectTrigger className="w-full">
               <SelectValue placeholder="Tous les statuts" />
             </SelectTrigger>
@@ -452,7 +452,7 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Téléphone</FormLabel>
                       <FormControl>
-                        <Input type="tel" {...field} placeholder="+237 ..." className="admin-input" />
+                        <Input type="tel" {...field} value={field.value ?? ""} placeholder="+237 ..." className="admin-input" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -517,7 +517,7 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Livraison à domicile</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-green-600" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-green-600" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -530,7 +530,12 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Frais de livraison (FCFA)</FormLabel>
                       <FormControl>
-                        <Input type="number" {...field} className="admin-input" />
+                        <Input
+                          type="number"
+                          {...field}
+                          onChange={(event) => field.onChange(event.target.value === "" ? 0 : event.target.valueAsNumber)}
+                          className="admin-input"
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -543,7 +548,7 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Échange de bouteille</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-green-600" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-green-600" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -556,7 +561,7 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Vente de bouteille chargée</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-green-600" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-green-600" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -572,7 +577,7 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Vendeur associé</FormLabel>
                       <FormControl>
-                        <Select {...field} onValueChange={field.onChange}>
+                        <Select {...field} value={field.value ?? ""} onValueChange={(value) => field.onChange(value || null)}>
                           <SelectTrigger className="w-full">
                             <SelectValue placeholder="Aucun vendeur associé" />
                           </SelectTrigger>
@@ -592,7 +597,7 @@ export default function AdminPointsDeVentePage() {
                     <FormItem>
                       <FormLabel>Dépôt actif</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-green-600" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-green-600" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

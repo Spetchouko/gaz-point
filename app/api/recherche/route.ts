@@ -13,6 +13,34 @@ import {
 import { serverCache, cacheKeys } from "@/lib/server-cache"
 import type { SQL } from "drizzle-orm"
 
+type SearchResult = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  brands: string[] | null
+  formats: string[] | null
+  status: string | null
+  note: string | null
+  quantity: number | null
+  price: number | null
+  format: string | null
+  brand: string | null
+  expiresAt: Date | null
+  updatedAt: Date | null
+  updatedBy: string | null
+  source: string | null
+  stale: boolean
+  expired: boolean
+  disponibiliteId: string
+  hasDelivery: boolean
+  hasExchange: boolean
+  hasGasSale: boolean
+  deliveryFee: number | null
+  distanceKm: number | null
+}
+
 /**
  * Détermine si la recherche est "large" (aucun critère de filtre marque/format/zone)
  * Dans ce cas, on veut afficher tous les points actifs même sans disponibilité.
@@ -56,7 +84,7 @@ async function fetchPointsWithFallback(
     .where(pointConditions.length > 0 ? and(...pointConditions) : undefined)
 
   if (allPoints.length === 0) {
-    return { points: [], totalCount: 0, totalPages: 0, usedFallback: false }
+    return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
   }
 
   const pointIds = allPoints.map((p) => p.id)
@@ -78,13 +106,14 @@ async function fetchPointsWithFallback(
     isNull(disponibilite.expiresAt),
     gt(disponibilite.expiresAt, new Date())
   )
-  dispoConditions.push(notExpired)
+  if (notExpired) dispoConditions.push(notExpired)
 
   // 3. Compter le total de disponibilités pour la pagination
+  const dispoWhere = and(...dispoConditions)
   const totalCountResult = await db
     .select({ count: count() })
     .from(disponibilite)
-    .where(and(...dispoConditions))
+    .where(dispoWhere!)
   const totalCount = Number(totalCountResult[0]?.count ?? 0)
 
   // 4. Récupérer les disponibilités paginées
@@ -107,13 +136,13 @@ async function fetchPointsWithFallback(
       gasSale: disponibilite.gasSale,
     })
     .from(disponibilite)
-    .where(and(...dispoConditions))
+    .where(dispoWhere!)
     .orderBy(desc(disponibilite.createdAt))
     .limit(pageSize)
     .offset(offset)
 
   const now = new Date()
-  const resultsWithDispo = []
+  const resultsWithDispo: SearchResult[] = []
   const pointsWithDispo = new Set<string>()
 
   for (const report of reports) {
@@ -160,7 +189,7 @@ async function fetchPointsWithFallback(
 
   // 5. Si recherche large (aucun critère) ET qu'on a des points sans dispo,
   // les ajouter au résultat (sans info de dispo spécifique)
-  let results = [...resultsWithDispo]
+  let results: SearchResult[] = [...resultsWithDispo]
   let usedFallback = false
 
   if (isBroadSearch(brand, format, zone)) {
@@ -318,13 +347,12 @@ export async function GET(request: NextRequest) {
     // Build conditions for pointDeVente query
     const pointConditions: SQL[] = []
     if (zone) {
-      pointConditions.push(
-        or(
-          ilike(pointDeVente.district, `%${zone}%`),
-          ilike(pointDeVente.address, `%${zone}%`),
-          ilike(pointDeVente.name, `%${zone}%`)
-        )
+      const zoneCondition = or(
+        ilike(pointDeVente.district, `%${zone}%`),
+        ilike(pointDeVente.address, `%${zone}%`),
+        ilike(pointDeVente.name, `%${zone}%`)
       )
+      if (zoneCondition) pointConditions.push(zoneCondition)
     }
 
     const { results, totalCount, totalPages, usedFallback } = await fetchPointsWithFallback(

@@ -13,7 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AdminPageHeader } from "@/app/_components/dashboard/admin";
-import { PubliciteForm } from "../../PubliciteForm";
+import { PubliciteForm, type PubliciteFormValues } from "../../PubliciteForm";
 import { toast } from "sonner";
 
 interface PubliciteItem {
@@ -33,6 +33,7 @@ interface PubliciteItem {
   duration: number | null;
   priority: number;
   displayOrder: number;
+  mode: "composed" | "full_banner";
   createdAt: string;
   updatedAt: string;
 }
@@ -75,7 +76,7 @@ export default function AdminPubliciteModifierPage() {
     };
   }, [id]);
 
-  const handleEditSubmit = async (values: any) => {
+  const handleEditSubmit = async (values: PubliciteFormValues) => {
     setIsSubmitting(true);
     try {
       const res = await fetch(`/api/admin/publicite/${id}`, {

@@ -170,7 +170,7 @@ export async function PATCH(
 
     // Changement de statut (seulement confirmed <-> cancelled, pas collected)
     if (body.status && body.status !== currentStatus) {
-      if (body.status === "collected") {
+      if ((body.status as string) === "collected") {
         return NextResponse.json(
           { error: "Utilisez l'endpoint /collect pour marquer comme retirée" },
           { status: 400 }

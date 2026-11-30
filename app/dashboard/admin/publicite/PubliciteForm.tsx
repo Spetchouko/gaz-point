@@ -47,6 +47,7 @@ import {
   PUBLICITE_ACCEPTED_MIME,
   PUBLICITE_ACCEPT_ATTRIBUTE,
   formatBytes,
+  isPubliciteStatus,
 } from "@/lib/publicite-config";
 
 const slotLabels: Record<string, string> = {
@@ -62,59 +63,82 @@ const statusLabels: Record<string, string> = {
   suspended: "Suspendue",
 };
 
-// Schémas pour les deux modes
-const fullBannerSchema = z.object({
-  campaignName: z.string().min(1, "Le nom de la campagne est requis").max(60),
-  image: z.string().optional().or(z.literal("")),
-  linkUrl: z.string().optional().or(z.literal("")),
-  slot: z.string(),
-  status: z.enum(["draft", "scheduled", "active", "expired", "suspended"]),
-  startAt: z.string().optional().or(z.literal("")),
-  endAt: z.string().optional().or(z.literal("")),
-  duration: z.number().int().min(5).max(30).optional().nullable(),
-  priority: z.number().int().min(0).max(100).optional().nullable(),
-  displayOrder: z.number().int().min(0).max(1000).optional().nullable(),
-  mode: z.literal("full_banner"),
-});
+// Schéma unique : les deux modes partagent les mêmes champs, seules les
+// règles de requête diffèrent (campaignName en full_banner, title en composed).
+const positionSchema = z.enum([
+  "top-left", "top-center", "top-right",
+  "center-left", "center", "center-right",
+  "bottom-left", "bottom-center", "bottom-right"
+]);
+type PositionValue = z.infer<typeof positionSchema>;
 
-const composedSchema = z.object({
-  title: z.string().min(1, "Le titre est requis").max(60),
-  description: z.string().max(160).optional().or(z.literal("")),
-  image: z.string().optional().or(z.literal("")),
-  linkUrl: z.string().optional().or(z.literal("")),
+const publiciteFormSchema = z.object({
+  campaignName: z.string().max(60).optional(),
+  title: z.string().max(60).optional(),
+  description: z.string().max(160).optional(),
+  image: z.string().optional(),
+  linkUrl: z.string().optional(),
   slot: z.string(),
   status: z.enum(["draft", "scheduled", "active", "expired", "suspended"]),
-  startAt: z.string().optional().or(z.literal("")),
-  endAt: z.string().optional().or(z.literal("")),
+  startAt: z.string().optional(),
+  endAt: z.string().optional(),
   duration: z.number().int().min(5).max(30).optional().nullable(),
   priority: z.number().int().min(0).max(100).optional().nullable(),
   displayOrder: z.number().int().min(0).max(1000).optional().nullable(),
-  mode: z.literal("composed"),
+  mode: z.enum(["composed", "full_banner"]),
   // Champs de style pour mode composed
   textAlign: z.enum(["left", "center", "right"]).optional(),
   textColor: z.string().optional(),
   backgroundOverlay: z.string().optional(),
   imageFit: z.enum(["cover", "contain"]).optional(),
-  titlePosition: z.enum([
-    "top-left", "top-center", "top-right",
-    "center-left", "center", "center-right",
-    "bottom-left", "bottom-center", "bottom-right"
-  ]).optional(),
-  descriptionPosition: z.enum([
-    "top-left", "top-center", "top-right",
-    "center-left", "center", "center-right",
-    "bottom-left", "bottom-center", "bottom-right"
-  ]).optional(),
+  titlePosition: positionSchema.optional(),
+  descriptionPosition: positionSchema.optional(),
+}).superRefine((values, ctx) => {
+  if (values.mode === "full_banner" && !values.campaignName?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["campaignName"],
+      message: "Le nom de la campagne est requis",
+    });
+  }
+  if (values.mode === "composed" && !values.title?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["title"],
+      message: "Le titre est requis",
+    });
+  }
 });
 
-type FullBannerFormValues = z.infer<typeof fullBannerSchema>;
-type ComposedFormValues = z.infer<typeof composedSchema>;
-type AnyFormValues = FullBannerFormValues | ComposedFormValues;
+export type PubliciteFormValues = z.infer<typeof publiciteFormSchema>;
+
+type PubliciteFormInitialData = {
+  id?: string;
+  campaignName?: string | null;
+  title?: string | null;
+  description?: string | null;
+  image?: string | null;
+  linkUrl?: string | null;
+  slot?: string;
+  status?: string;
+  startAt?: string | null;
+  endAt?: string | null;
+  duration?: number | null;
+  priority?: number | null;
+  displayOrder?: number | null;
+  mode?: PubliciteMode | null;
+  textAlign?: "left" | "center" | "right" | null;
+  textColor?: string | null;
+  backgroundOverlay?: string | null;
+  imageFit?: "cover" | "contain" | null;
+  titlePosition?: PositionValue | null;
+  descriptionPosition?: PositionValue | null;
+};
 
 interface PubliciteFormProps {
-  initialData?: Partial<AnyFormValues> | null;
+  initialData?: PubliciteFormInitialData | null;
   isEditing?: boolean;
-  onSubmit: (values: AnyFormValues) => Promise<void>;
+  onSubmit: (values: PubliciteFormValues) => Promise<void>;
   onCancel: () => void;
   isSubmitting?: boolean;
 }
@@ -182,52 +206,34 @@ export function PubliciteForm({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropZoneRef = useRef<HTMLDivElement>(null);
 
-  // Formulaires séparés pour chaque mode
-  const fullBannerForm = useForm<FullBannerFormValues>({
-    resolver: zodResolver(fullBannerSchema),
+  const form = useForm<PubliciteFormValues>({
+    resolver: zodResolver(publiciteFormSchema),
     defaultValues: {
-      campaignName: "",
-      image: "",
-      linkUrl: "",
-      slot: "home_hero",
-      status: "draft",
-      startAt: "",
-      endAt: "",
-      duration: 8,
-      priority: 0,
-      displayOrder: 0,
-      mode: "full_banner",
-      ...(mode === "full_banner" ? initialData : {}),
+      campaignName: initialData?.campaignName ?? "",
+      title: initialData?.title ?? "",
+      description: initialData?.description ?? "",
+      image: initialData?.image ?? "",
+      linkUrl: initialData?.linkUrl ?? "",
+      slot: initialData?.slot || "home_hero",
+      status:
+        initialData?.status && isPubliciteStatus(initialData.status)
+          ? initialData.status
+          : "draft",
+      startAt: initialData?.startAt ?? "",
+      endAt: initialData?.endAt ?? "",
+      duration: initialData?.duration ?? 8,
+      priority: initialData?.priority ?? 0,
+      displayOrder: initialData?.displayOrder ?? 0,
+      mode: mode ?? initialData?.mode ?? "composed",
+      textAlign: initialData?.textAlign ?? "left",
+      textColor: initialData?.textColor ?? "#FFFFFF",
+      backgroundOverlay: initialData?.backgroundOverlay ?? "rgba(0,0,0,0.3)",
+      imageFit: initialData?.imageFit ?? "cover",
+      titlePosition: initialData?.titlePosition ?? "top-left",
+      descriptionPosition: initialData?.descriptionPosition ?? "bottom-left",
     },
   });
 
-  const composedForm = useForm<ComposedFormValues>({
-    resolver: zodResolver(composedSchema),
-    defaultValues: {
-      title: "",
-      description: "",
-      image: "",
-      linkUrl: "",
-      slot: "home_hero",
-      status: "draft",
-      startAt: "",
-      endAt: "",
-      duration: 8,
-      priority: 0,
-      displayOrder: 0,
-      mode: "composed",
-      textAlign: "left",
-      textColor: "#FFFFFF",
-      backgroundOverlay: "rgba(0,0,0,0.3)",
-      imageFit: "cover",
-      titlePosition: "top-left",
-      descriptionPosition: "bottom-left",
-      ...(mode === "composed" ? initialData : {}),
-    },
-  });
-
-  // Sélectionner le formulaire actif
-  const form = mode === "full_banner" ? fullBannerForm : composedForm;
   const watchedImage = form.watch("image");
 
   // Initialize image preview from initialData
@@ -285,6 +291,7 @@ export function PubliciteForm({
       location: null,
       phone: null,
       linkUrl: watchedValues.linkUrl || null,
+      slot: values.slot,
       startAt: watchedValues.startAt || null,
       endAt: watchedValues.endAt || null,
       status: watchedValues.status || "draft",
@@ -335,9 +342,35 @@ export function PubliciteForm({
     if (activeStep > 0) setActiveStep((s) => s - 1);
   };
 
-  const handleFormSubmit = async (values: AnyFormValues) => {
-    // Ensure mode is included in the submitted values
-    const valuesWithMode = { ...values, mode };
+  const handleFormSubmit = async (values: PubliciteFormValues) => {
+    // Le formulaire est unique, mais chaque mode n'envoie que ses propres champs.
+    const selectedMode = mode ?? values.mode;
+    const shared = {
+      image: values.image,
+      linkUrl: values.linkUrl,
+      slot: values.slot,
+      status: values.status,
+      startAt: values.startAt,
+      endAt: values.endAt,
+      duration: values.duration,
+      priority: values.priority,
+      displayOrder: values.displayOrder,
+      mode: selectedMode,
+    };
+    const valuesWithMode: PubliciteFormValues =
+      selectedMode === "full_banner"
+        ? { ...shared, campaignName: values.campaignName }
+        : {
+            ...shared,
+            title: values.title,
+            description: values.description,
+            textAlign: values.textAlign,
+            textColor: values.textColor,
+            backgroundOverlay: values.backgroundOverlay,
+            imageFit: values.imageFit,
+            titlePosition: values.titlePosition,
+            descriptionPosition: values.descriptionPosition,
+          };
     if (uploadedFile) {
       try {
         const dataUrl = await fileToDataUrl(uploadedFile);
@@ -426,8 +459,8 @@ export function PubliciteForm({
   const isLastStep = activeStep === steps.length - 1;
 
   // Illustrations SVG pour les cartes de choix de mode
-  const FullBannerIllustration = () => (
-    <svg viewBox="0 0 300 160" className="w-full h-auto" role="img" aria-label="Exemple de bannière publicitaire finie">
+  const FullBannerIllustration = ({ className }: { className?: string }) => (
+    <svg viewBox="0 0 300 160" className={cn("w-full h-auto", className)} role="img" aria-label="Exemple de bannière publicitaire finie">
       <defs>
         <linearGradient id="bannerBg" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#1e3a5f" />
@@ -471,8 +504,8 @@ export function PubliciteForm({
     </svg>
   );
 
-  const ComposedAdIllustration = () => (
-    <svg viewBox="0 0 300 160" className="w-full h-auto" role="img" aria-label="Exemple de publicité composée en cours de création">
+  const ComposedAdIllustration = ({ className }: { className?: string }) => (
+    <svg viewBox="0 0 300 160" className={cn("w-full h-auto", className)} role="img" aria-label="Exemple de publicité composée en cours de création">
       <defs>
         <linearGradient id="composedBg" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#f8fafc" />
@@ -548,17 +581,19 @@ export function PubliciteForm({
               <Input
                 id="campaignName"
                 placeholder="Ex: Promo été 2025 - Bannière complète"
-                {...fullBannerForm.register("campaignName")}
+                {...form.register("campaignName")}
                 className="mt-1"
               />
-              {fullBannerForm.formState.errors.campaignName && (
-                <p className="text-sm text-destructive mt-1">{fullBannerForm.formState.errors.campaignName.message}</p>
+              {form.formState.errors.campaignName && (
+                <p className="text-sm text-destructive mt-1">{form.formState.errors.campaignName.message}</p>
               )}
             </div>
             <div>
               <Label>Image de la bannière *</Label>
               <div className="mt-2">
-                <Tabs value={imageTab} onValueChange={setImageTab} className="w-full">
+                <Tabs value={imageTab} onValueChange={(value) => {
+                    if (value === "upload" || value === "url") setImageTab(value);
+                  }} className="w-full">
                   <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="upload">
                       <Upload className="size-4 mr-2" /> Importer une image
@@ -671,7 +706,7 @@ export function PubliciteForm({
                       <Input
                         id="imageUrl"
                         placeholder="https://example.com/banniere.jpg"
-                        value={watchedImage}
+                        value={watchedImage ?? ""}
                         onChange={(e) => handleUrlChange(e.target.value)}
                         className="mt-1"
                         disabled={isSubmitting}
@@ -713,7 +748,7 @@ export function PubliciteForm({
               <Input
                 id="linkUrl"
                 placeholder="https://..."
-                {...fullBannerForm.register("linkUrl")}
+                {...form.register("linkUrl")}
                 className="mt-1"
               />
             </div>
@@ -725,7 +760,7 @@ export function PubliciteForm({
           <div className="space-y-4">
             <div>
               <Label htmlFor="slot">Emplacement *</Label>
-              <Select onValueChange={fullBannerForm.setValue("slot")} defaultValue={fullBannerForm.getValues("slot")}>
+              <Select onValueChange={(value) => { if (value) form.setValue("slot", value); }} defaultValue={form.getValues("slot")}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner un emplacement" />
                 </SelectTrigger>
@@ -737,7 +772,7 @@ export function PubliciteForm({
             </div>
             <div>
               <Label htmlFor="status">Statut *</Label>
-              <Select onValueChange={fullBannerForm.setValue("status")} defaultValue={fullBannerForm.getValues("status")}>
+              <Select onValueChange={(value) => { if (value && isPubliciteStatus(value)) form.setValue("status", value); }} defaultValue={form.getValues("status")}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner un statut" />
                 </SelectTrigger>
@@ -761,7 +796,7 @@ export function PubliciteForm({
               <Input
                 id="startAt"
                 type="datetime-local"
-                {...fullBannerForm.register("startAt")}
+                {...form.register("startAt")}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Laisser vide pour diffusion immédiate</p>
@@ -771,7 +806,7 @@ export function PubliciteForm({
               <Input
                 id="endAt"
                 type="datetime-local"
-                {...fullBannerForm.register("endAt")}
+                {...form.register("endAt")}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Laisser vide pour sans limite</p>
@@ -784,7 +819,7 @@ export function PubliciteForm({
                 min={5}
                 max={30}
                 step={1}
-                {...fullBannerForm.register("duration", { valueAsNumber: true })}
+                {...form.register("duration", { valueAsNumber: true })}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Entre 5 et 30 secondes (défaut: 8)</p>
@@ -797,7 +832,7 @@ export function PubliciteForm({
                 min={0}
                 max={100}
                 step={1}
-                {...fullBannerForm.register("priority", { valueAsNumber: true })}
+                {...form.register("priority", { valueAsNumber: true })}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Plus la priorité est haute, plus la pub est diffusée souvent (0–100)</p>
@@ -810,7 +845,7 @@ export function PubliciteForm({
                 min={0}
                 max={1000}
                 step={1}
-                {...fullBannerForm.register("displayOrder", { valueAsNumber: true })}
+                {...form.register("displayOrder", { valueAsNumber: true })}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Ordre manuel de diffusion (0–1000)</p>
@@ -833,11 +868,11 @@ export function PubliciteForm({
               <Input
                 id="title"
                 placeholder="Ex: Promo gaz 12,5 kg"
-                {...composedForm.register("title")}
+                {...form.register("title")}
                 className="mt-1"
               />
-              {composedForm.formState.errors.title && (
-                <p className="text-sm text-destructive mt-1">{composedForm.formState.errors.title.message}</p>
+              {form.formState.errors.title && (
+                <p className="text-sm text-destructive mt-1">{form.formState.errors.title.message}</p>
               )}
             </div>
             <div>
@@ -845,7 +880,7 @@ export function PubliciteForm({
               <Input
                 id="description"
                 placeholder="Détails de l'offre..."
-                {...composedForm.register("description")}
+                {...form.register("description")}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Max 160 caractères</p>
@@ -853,7 +888,9 @@ export function PubliciteForm({
             <div>
               <Label>Image de la publicité *</Label>
               <div className="mt-2">
-                <Tabs value={imageTab} onValueChange={setImageTab} className="w-full">
+                <Tabs value={imageTab} onValueChange={(value) => {
+                    if (value === "upload" || value === "url") setImageTab(value);
+                  }} className="w-full">
                   <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="upload">
                       <Upload className="size-4 mr-2" /> Importer une image
@@ -966,7 +1003,7 @@ export function PubliciteForm({
                       <Input
                         id="imageUrl"
                         placeholder="https://example.com/image.jpg"
-                        value={watchedImage}
+                        value={watchedImage ?? ""}
                         onChange={(e) => handleUrlChange(e.target.value)}
                         className="mt-1"
                         disabled={isSubmitting}
@@ -1008,7 +1045,7 @@ export function PubliciteForm({
               <Input
                 id="linkUrl"
                 placeholder="https://..."
-                {...composedForm.register("linkUrl")}
+                {...form.register("linkUrl")}
                 className="mt-1"
               />
             </div>
@@ -1024,9 +1061,9 @@ export function PubliciteForm({
                 {textAlignOptions.map((opt) => (
                   <Button
                     type="button"
-                    variant={composedForm.watch("textAlign") === opt.value ? "default" : "outline"}
+                    variant={form.watch("textAlign") === opt.value ? "default" : "outline"}
                     className="flex flex-col items-center gap-1 py-3"
-                    onClick={() => composedForm.setValue("textAlign", opt.value)}
+                    onClick={() => form.setValue("textAlign", opt.value)}
                   >
                     <opt.icon className="size-5" />
                     <span className="text-xs">{opt.label}</span>
@@ -1041,13 +1078,13 @@ export function PubliciteForm({
                 <Input
                   id="textColor"
                   type="color"
-                  {...composedForm.register("textColor")}
+                  {...form.register("textColor")}
                   className="h-10 w-10 rounded-lg border border-border cursor-pointer"
                 />
                 <Input
                   id="textColorText"
                   type="text"
-                  value={composedForm.watch("textColor") || "#FFFFFF"}
+                  value={form.watch("textColor") || "#FFFFFF"}
                   onChange={(e) => handleColorChange(e.target.value)}
                   className="flex-1 mt-1 font-mono text-sm"
                   placeholder="#FFFFFF"
@@ -1061,14 +1098,14 @@ export function PubliciteForm({
                 <Input
                   id="backgroundOverlay"
                   type="color"
-                  value={composedForm.watch("backgroundOverlay") || "rgba(0,0,0,0.3)"}
+                  value={form.watch("backgroundOverlay") || "rgba(0,0,0,0.3)"}
                   onChange={(e) => handleOverlayChange(e.target.value)}
                   className="h-10 w-10 rounded-lg border border-border cursor-pointer"
                 />
                 <Input
                   id="backgroundOverlayText"
                   type="text"
-                  value={composedForm.watch("backgroundOverlay") || "rgba(0,0,0,0.3)"}
+                  value={form.watch("backgroundOverlay") || "rgba(0,0,0,0.3)"}
                   onChange={(e) => handleOverlayChange(e.target.value)}
                   className="flex-1 mt-1 font-mono text-sm"
                   placeholder="rgba(0,0,0,0.3)"
@@ -1080,8 +1117,8 @@ export function PubliciteForm({
             <div>
               <Label htmlFor="imageFit">Ajustement de l'image</Label>
               <Select
-                onValueChange={composedForm.setValue("imageFit")}
-                defaultValue={composedForm.getValues("imageFit") || "cover"}
+                onValueChange={(value) => { if (value === "cover" || value === "contain") form.setValue("imageFit", value); }}
+                defaultValue={form.getValues("imageFit") || "cover"}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner" />
@@ -1105,9 +1142,9 @@ export function PubliciteForm({
                 {positionOptions.map((opt) => (
                   <Button
                     type="button"
-                    variant={composedForm.watch("titlePosition") === opt.value ? "default" : "outline"}
+                    variant={form.watch("titlePosition") === opt.value ? "default" : "outline"}
                     className="flex flex-col items-center gap-1 py-3"
-                    onClick={() => composedForm.setValue("titlePosition", opt.value)}
+                    onClick={() => form.setValue("titlePosition", opt.value)}
                   >
                     <span className="text-2xl">{opt.icon}</span>
                     <span className="text-xs">{opt.label}</span>
@@ -1122,9 +1159,9 @@ export function PubliciteForm({
                 {positionOptions.map((opt) => (
                   <Button
                     type="button"
-                    variant={composedForm.watch("descriptionPosition") === opt.value ? "default" : "outline"}
+                    variant={form.watch("descriptionPosition") === opt.value ? "default" : "outline"}
                     className="flex flex-col items-center gap-1 py-3"
-                    onClick={() => composedForm.setValue("descriptionPosition", opt.value)}
+                    onClick={() => form.setValue("descriptionPosition", opt.value)}
                   >
                     <span className="text-2xl">{opt.icon}</span>
                     <span className="text-xs">{opt.label}</span>
@@ -1136,8 +1173,8 @@ export function PubliciteForm({
             <div>
               <Label htmlFor="imageFit">Ajustement de l'image de fond</Label>
               <Select
-                onValueChange={composedForm.setValue("imageFit")}
-                defaultValue={composedForm.getValues("imageFit") || "cover"}
+                onValueChange={(value) => { if (value === "cover" || value === "contain") form.setValue("imageFit", value); }}
+                defaultValue={form.getValues("imageFit") || "cover"}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner" />
@@ -1162,7 +1199,7 @@ export function PubliciteForm({
           <div className="space-y-4">
             <div>
               <Label htmlFor="slot">Emplacement *</Label>
-              <Select onValueChange={composedForm.setValue("slot")} defaultValue={composedForm.getValues("slot")}>
+              <Select onValueChange={(value) => { if (value) form.setValue("slot", value); }} defaultValue={form.getValues("slot")}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner un emplacement" />
                 </SelectTrigger>
@@ -1174,7 +1211,7 @@ export function PubliciteForm({
             </div>
             <div>
               <Label htmlFor="status">Statut *</Label>
-              <Select onValueChange={composedForm.setValue("status")} defaultValue={composedForm.getValues("status")}>
+              <Select onValueChange={(value) => { if (value && isPubliciteStatus(value)) form.setValue("status", value); }} defaultValue={form.getValues("status")}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner un statut" />
                 </SelectTrigger>
@@ -1198,7 +1235,7 @@ export function PubliciteForm({
               <Input
                 id="startAt"
                 type="datetime-local"
-                {...composedForm.register("startAt")}
+                {...form.register("startAt")}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Laisser vide pour diffusion immédiate</p>
@@ -1208,7 +1245,7 @@ export function PubliciteForm({
               <Input
                 id="endAt"
                 type="datetime-local"
-                {...composedForm.register("endAt")}
+                {...form.register("endAt")}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Laisser vide pour sans limite</p>
@@ -1221,7 +1258,7 @@ export function PubliciteForm({
                 min={5}
                 max={30}
                 step={1}
-                {...composedForm.register("duration", { valueAsNumber: true })}
+                {...form.register("duration", { valueAsNumber: true })}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Entre 5 et 30 secondes (défaut: 8)</p>
@@ -1234,7 +1271,7 @@ export function PubliciteForm({
                 min={0}
                 max={100}
                 step={1}
-                {...composedForm.register("priority", { valueAsNumber: true })}
+                {...form.register("priority", { valueAsNumber: true })}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Plus la priorité est haute, plus la pub est diffusée souvent (0–100)</p>
@@ -1247,7 +1284,7 @@ export function PubliciteForm({
                 min={0}
                 max={1000}
                 step={1}
-                {...composedForm.register("displayOrder", { valueAsNumber: true })}
+                {...form.register("displayOrder", { valueAsNumber: true })}
                 className="mt-1"
               />
               <p className="text-xs text-muted-foreground mt-1">Ordre manuel de diffusion (0–1000)</p>

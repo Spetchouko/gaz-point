@@ -119,7 +119,7 @@ export default function AdminProfilPage() {
         }
       } catch {
         if (!cancelled && session?.user) {
-          const su = session.user as { name?: string | null; email?: string | null; phoneNumber?: string | null; role?: string | null; image?: string | null; emailVerified?: boolean; createdAt?: string | null }
+          const su = session.user as { id: string; name?: string | null; email?: string | null; phoneNumber?: string | null; role?: string | null; image?: string | null; emailVerified?: boolean; createdAt?: string | null }
           const nameParts = (su.name || "").split(" ")
           setFirstName(nameParts[0] || "")
           setLastName(nameParts.slice(1).join(" ") || "")

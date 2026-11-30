@@ -90,6 +90,17 @@ interface OverviewStats {
   };
 }
 
+/** Activité récente éventuellement fournie par l'API */
+interface RecentActivityItem {
+  id: string;
+  type: string;
+  createdAt: string;
+}
+
+function isRecentActivity(value: unknown): value is RecentActivityItem[] {
+  return Array.isArray(value);
+}
+
 /** Formatage français des dates */
 const formatDateFr = (iso: string) => {
   return new Date(iso).toLocaleDateString("fr-FR", {
@@ -177,6 +188,10 @@ export default function AdminOverviewPage() {
 
   const u = stats.users;
   const p = stats.points;
+  const recentActivity =
+    "recentActivity" in stats && isRecentActivity(stats.recentActivity)
+      ? stats.recentActivity
+      : [];
   const d = stats.disponibilites;
   const r = stats.reservations;
   const rev = stats.revenue;
@@ -439,8 +454,8 @@ export default function AdminOverviewPage() {
         {/* Activité récente */}
         <AdminCard title="Activité récente" icon={<Activity className="size-5" />}>
           <div className="space-y-2.5">
-            {stats.recentActivity?.length > 0 ? (
-              stats.recentActivity.slice(0, 10).map((item) => {
+            {recentActivity.length > 0 ? (
+              recentActivity.slice(0, 10).map((item) => {
                 const typeIcons: Record<string, React.ReactNode> = {
                   signup: <Users className="size-3.5" />,
                   point_created: <Package className="size-3.5" />,

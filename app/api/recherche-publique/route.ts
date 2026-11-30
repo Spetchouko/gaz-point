@@ -10,6 +10,34 @@ import type { SQL } from "drizzle-orm"
 
 const SEARCH_CACHE_TTL_MS = 5_000 // 5 secondes max : les disponibilités doivent être fraîches
 
+type SearchResult = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  brands: string[] | null
+  formats: string[] | null
+  status: string | null
+  note: string | null
+  quantity: number | null
+  price: number | null
+  format: string | null
+  brand: string | null
+  expiresAt: Date | null
+  updatedAt: Date | null
+  updatedBy: string | null
+  source: string | null
+  stale: boolean
+  expired: boolean
+  disponibiliteId: string
+  hasDelivery: boolean
+  hasExchange: boolean
+  hasGasSale: boolean
+  deliveryFee: number | null
+  distanceKm: number | null
+}
+
 /**
  * Détermine si la recherche est "large" (aucun critère de filtre marque/format)
  * Dans ce cas, on veut afficher tous les points actifs même sans disponibilité.
@@ -52,7 +80,7 @@ async function fetchPointsWithFallback(
     .where(and(...pointConditions))
 
   if (allPoints.length === 0) {
-    return { points: [], totalCount: 0, totalPages: 0, usedFallback: false }
+    return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
   }
 
   const pointIds = allPoints.map((p) => p.id)
@@ -106,7 +134,7 @@ async function fetchPointsWithFallback(
     .offset(offset)
 
   const now = new Date()
-  const resultsWithDispo = []
+  const resultsWithDispo: SearchResult[] = []
   const pointsWithDispo = new Set<string>()
 
   for (const report of reports) {
@@ -153,7 +181,7 @@ async function fetchPointsWithFallback(
 
   // 5. Si recherche large (aucun critère) ET qu'on a des points sans dispo,
   // les ajouter au résultat (sans info de dispo spécifique)
-  let results = [...resultsWithDispo]
+  let results: SearchResult[] = [...resultsWithDispo]
   let usedFallback = false
 
   if (isBroadSearch(brand, format, null)) {

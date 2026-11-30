@@ -171,6 +171,10 @@ export async function POST(req: NextRequest) {
       campaignName?: string
     } | null
 
+    if (!body) {
+      return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
+    }
+
     const mode = body.mode === "full_banner" ? "full_banner" : "composed"
 
     // Validation selon le mode
@@ -192,7 +196,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.description !== undefined) {
-      const descError = validatePubliciteDescription(body.description)
+      const descError = validatePubliciteDescription(body.description ?? "")
       if (descError) {
         return NextResponse.json({ error: descError }, { status: 400 })
       }
@@ -254,9 +258,9 @@ export async function POST(req: NextRequest) {
     const id = crypto.randomUUID()
 
     // Préparer les données selon le mode
-    const insertData: Record<string, unknown> = {
+    const insertData: typeof publicite.$inferInsert = {
       id,
-      title: mode === "full_banner" ? body.campaignName : body.title,
+      title: (mode === "full_banner" ? body.campaignName : body.title) ?? "",
       description: mode === "composed" ? (body.description ?? null) : null,
       image: body.image ?? null,
       price: null,

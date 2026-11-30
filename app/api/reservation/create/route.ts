@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { reservation, disponibilite, pointDeVente } from "@/db/schema"
-import { eq, and, sql } from "drizzle-orm"
+import { eq, and, or, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { getCurrentUser } from "@/lib/session"
 import {

@@ -45,13 +45,13 @@ const pointSchema = z.object({
   district: z.string().min(1, "Le district est requis"),
   address: z.string().min(1, "L'adresse est requise"),
   phone: z.string().nullable().optional(),
-  brands: z.array(z.string()).default([]),
-  formats: z.array(z.string()).default([]),
-  deliveryEnabled: z.boolean().default(false),
-  deliveryFee: z.coerce.number().default(0),
-  exchangeEnabled: z.boolean().default(false),
-  gasSaleEnabled: z.boolean().default(false),
-  isActive: z.boolean().default(true),
+  brands: z.array(z.string()),
+  formats: z.array(z.string()),
+  deliveryEnabled: z.boolean(),
+  deliveryFee: z.number(),
+  exchangeEnabled: z.boolean(),
+  gasSaleEnabled: z.boolean(),
+  isActive: z.boolean(),
   vendorId: z.string().nullable().optional(),
 })
 
@@ -588,7 +588,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Téléphone</FormLabel>
                       <FormControl>
-                        <Input type="tel" {...field} placeholder="+237 ..." />
+                        <Input type="tel" {...field} value={field.value ?? ""} placeholder="+237 ..." />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -653,7 +653,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Livraison à domicile</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-primary" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-primary" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -666,7 +666,11 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Frais de livraison (FCFA)</FormLabel>
                       <FormControl>
-                        <Input type="number" {...field} />
+                        <Input
+                          type="number"
+                          {...field}
+                          onChange={(event) => field.onChange(event.target.value === "" ? 0 : event.target.valueAsNumber)}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -679,7 +683,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Échange de bouteille</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-primary" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-primary" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -692,7 +696,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Vente de bouteille chargée</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-primary" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-primary" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -708,7 +712,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Vendeur associé</FormLabel>
                       <FormControl>
-                        <Select {...field} onValueChange={field.onChange}>
+                        <Select {...field} value={field.value ?? ""} onValueChange={(value) => field.onChange(value || null)}>
                           <SelectTrigger className="w-full">
                             <SelectValue placeholder="Aucun vendeur associé" />
                           </SelectTrigger>
@@ -731,7 +735,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
                     <FormItem>
                       <FormLabel>Dépôt actif</FormLabel>
                       <FormControl>
-                        <input type="checkbox" {...field} className="accent-primary" />
+                        <input type="checkbox" {...field} value={undefined} className="accent-primary" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

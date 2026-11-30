@@ -214,7 +214,7 @@ export default function AdminDisponibilitesPage() {
       render: (d: AdminDisponibilite) => (
         <Select
           value={d.status}
-          onValueChange={(value) => updateStatus(d.id, value)}
+          onValueChange={(value) => updateStatus(d.id, value ?? d.status)}
           disabled={saving.has(d.id)}
         >
           <SelectTrigger className="w-[140px]">
@@ -266,7 +266,7 @@ export default function AdminDisponibilitesPage() {
               className="pl-12 admin-input"
             />
           </div>
-          <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
+          <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
             <SelectTrigger className="w-full">
               <SelectValue placeholder="Tous les statuts" />
             </SelectTrigger>

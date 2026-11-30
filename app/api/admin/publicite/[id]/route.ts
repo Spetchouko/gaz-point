@@ -37,6 +37,7 @@ export async function PATCH(
         id: publicite.id,
         title: publicite.title,
         status: publicite.status,
+        slot: publicite.slot,
         mode: publicite.mode,
       })
       .from(publicite)
@@ -58,6 +59,7 @@ export async function PATCH(
       linkUrl?: string | null
       slot?: string
       status?: string
+      mode?: "composed" | "full_banner"
       startAt?: string | null
       endAt?: string | null
       duration?: number | null
@@ -74,7 +76,11 @@ export async function PATCH(
       campaignName?: string
     } | null
 
-    const existingMode = (existing as any).mode === "full_banner" ? "full_banner" : "composed"
+    if (!body) {
+      return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
+    }
+
+    const existingMode = existing.mode === "full_banner" ? "full_banner" : "composed"
     const mode = body.mode === "full_banner" ? "full_banner" : existingMode
 
     // Validation selon le mode
@@ -97,7 +103,7 @@ export async function PATCH(
     }
 
     if (body.description !== undefined) {
-      const descError = validatePubliciteDescription(body.description)
+      const descError = validatePubliciteDescription(body.description ?? "")
       if (descError) {
         return NextResponse.json({ error: descError }, { status: 400 })
       }
