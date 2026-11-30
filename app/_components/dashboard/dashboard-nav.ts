@@ -103,6 +103,11 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     icon: Package,
   },
   {
+    href: "/dashboard/depot/disponibilites-enregistrees",
+    label: "Disponibilités enregistrées",
+    icon: Archive,
+  },
+  {
     href: "/dashboard/depot/reservations",
     label: "Mes réservations",
     icon: Calendar,

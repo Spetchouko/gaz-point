@@ -6,6 +6,10 @@ import { effectiveStatus, isStale } from "@/lib/gaz"
 import { getCurrentUser, getProUser } from "@/lib/session"
 import { normalizeCatalogValue } from "@/lib/vendor-catalog"
 import { invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import {
+  availabilityDeleteResponse,
+  deleteVendorAvailabilities,
+} from "@/lib/vendor-availability-delete"
 
 type AvailabilityPatchBody = {
   status?: unknown
@@ -288,4 +292,21 @@ export async function PATCH(
       { status: 500 }
     )
   }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const auth = await getProUser()
+  if (!auth) {
+    return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 401 })
+  }
+  if (auth.role !== "vendor") {
+    return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+  }
+
+  const { id } = await params
+  const result = await deleteVendorAvailabilities(auth.user.id, [id])
+  return availabilityDeleteResponse(result)
 }

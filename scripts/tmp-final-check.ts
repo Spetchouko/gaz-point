@@ -79,6 +79,7 @@ async function main() {
     "/dashboard/vendeur",
     "/dashboard/depot",
     "/dashboard/depot/disponibilites",
+    "/dashboard/depot/disponibilites-enregistrees",
     "/dashboard/depot/services",
     "/dashboard/depot/reservations",
   ]) {

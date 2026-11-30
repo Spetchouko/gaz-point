@@ -1,0 +1,280 @@
+"use client"
+
+import { useRef, useState } from "react"
+import Link from "next/link"
+import { Loader2, Package, Plus } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  VendorEmptyState,
+  VendorErrorState,
+  VendorNotice,
+  VendorPageHeader,
+  VendorSectionCard,
+} from "@/app/_components/vendor/vendor-ui"
+import { requestJson } from "@/lib/client-request"
+import type { VendorDepotDto } from "@/lib/vendor-dashboard"
+
+type ActionError = {
+  message: string
+  retry: () => void
+}
+
+const REGISTERED_HREF = "/dashboard/depot/disponibilites-enregistrees"
+
+export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | null }) {
+  const formRef = useRef<HTMLFormElement | null>(null)
+  const [brand, setBrand] = useState(depot?.brands[0] ?? "")
+  const [format, setFormat] = useState(depot?.formats[0] ?? "")
+  const [quantity, setQuantity] = useState("1")
+  const [price, setPrice] = useState("")
+  const [note, setNote] = useState("")
+  const [status, setStatus] = useState<"disponible" | "indisponible">("disponible")
+  const [savingAdd, setSavingAdd] = useState(false)
+  const [error, setError] = useState<ActionError | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+
+  const handleAdd = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!depot) return
+    if (!brand || !format) {
+      setSuccess(null)
+      setError({
+        message: "Sélectionnez une marque et un grammage déclarés pour votre dépôt.",
+        retry: () => formRef.current?.requestSubmit(),
+      })
+      return
+    }
+
+    const parsedQuantity = Number(quantity)
+    if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
+      setSuccess(null)
+      setError({
+        message: "Indiquez une quantité entière supérieure à zéro.",
+        retry: () => formRef.current?.requestSubmit(),
+      })
+      return
+    }
+
+    const body = {
+      pointId: depot.id,
+      brand,
+      format,
+      status,
+      quantity: parsedQuantity,
+      price: price ? Number(price) : null,
+      note: note.trim() || null,
+    }
+
+    void (async () => {
+      setSavingAdd(true)
+      setError(null)
+      try {
+        await requestJson("/api/disponibilite/mine", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+        setQuantity("1")
+        setPrice("")
+        setNote("")
+        setSuccess(
+          `${brand} ${format} enregistrée. Retrouvez-la dans « Disponibilités enregistrées ».`
+        )
+      } catch (addError) {
+        setSuccess(null)
+        setError({
+          message:
+            addError instanceof Error
+              ? addError.message
+              : "Impossible d'enregistrer la disponibilité. Réessayez.",
+          retry: () => formRef.current?.requestSubmit(),
+        })
+      } finally {
+        setSavingAdd(false)
+      }
+    })()
+  }
+
+  return (
+    <div className="space-y-4">
+      <VendorPageHeader
+        title="Ajouter une disponibilité"
+        description={
+          depot
+            ? `Dépôt associé : ${depot.name} · ${depot.district}`
+            : "Créez d'abord votre point de vente pour publier vos stocks."
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link prefetch={false} href={REGISTERED_HREF}>Disponibilités enregistrées</Link>}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              render={<Link prefetch={false} href="/dashboard/depot">Gérer mon dépôt</Link>}
+            />
+          </>
+        }
+      />
+
+      {error && <VendorErrorState message={error.message} onRetry={error.retry} />}
+
+      {success && (
+        <div role="status" aria-live="polite">
+          <VendorNotice tone="success">{success}</VendorNotice>
+        </div>
+      )}
+
+      {!depot ? (
+        <VendorSectionCard title="Aucun dépôt configuré">
+          <VendorEmptyState
+            icon={Package}
+            title="Aucune disponibilité possible"
+            description="Vous devez créer votre point de vente avant de renseigner vos disponibilités."
+            actions={
+              <Button
+                size="sm"
+                render={<Link prefetch={false} href="/dashboard/depot">Créer mon dépôt</Link>}
+              />
+            }
+          />
+        </VendorSectionCard>
+      ) : (
+        <div className="mx-auto max-w-2xl">
+          <VendorSectionCard
+            title="Nouvelle disponibilité"
+            description="Les marques et grammages proposés sont ceux de votre dépôt."
+          >
+            <form ref={formRef} onSubmit={handleAdd} className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dispo-brand">Marque</Label>
+                  <Select value={brand} onValueChange={(value) => setBrand(value ?? "")}>
+                    <SelectTrigger id="dispo-brand" className="w-full">
+                      <SelectValue placeholder="Choisir une marque" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {depot.brands.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {item}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="dispo-format">Grammage</Label>
+                  <Select value={format} onValueChange={(value) => setFormat(value ?? "")}>
+                    <SelectTrigger id="dispo-format" className="w-full">
+                      <SelectValue placeholder="Choisir un grammage" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {depot.formats.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {item}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dispo-quantity">Quantité</Label>
+                  <Input
+                    id="dispo-quantity"
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                    disabled={savingAdd}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="dispo-price">Prix (FCFA)</Label>
+                  <Input
+                    id="dispo-price"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                    placeholder="Facultatif"
+                    disabled={savingAdd}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dispo-note">Note</Label>
+                <Textarea
+                  id="dispo-note"
+                  rows={2}
+                  maxLength={500}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="Facultatif"
+                  disabled={savingAdd}
+                />
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+                <Label htmlFor="dispo-status" className="text-xs">
+                  Publier immédiatement
+                </Label>
+                <Switch
+                  id="dispo-status"
+                  checked={status === "disponible"}
+                  onCheckedChange={(checked) =>
+                    setStatus(checked ? "disponible" : "indisponible")
+                  }
+                  disabled={savingAdd}
+                />
+              </div>
+
+              <Button
+                type="submit"
+                size="sm"
+                className="w-full"
+                disabled={savingAdd || !brand || !format}
+              >
+                {savingAdd ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Plus className="size-4" aria-hidden />
+                )}
+                {savingAdd ? "Enregistrement…" : "Ajouter la disponibilité"}
+              </Button>
+            </form>
+
+            <div className="mt-3 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+              <span>La liste complète est gérée sur une page séparée.</span>
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs"
+                render={<Link prefetch={false} href={REGISTERED_HREF}>Voir la liste</Link>}
+              />
+            </div>
+          </VendorSectionCard>
+        </div>
+      )}
+    </div>
+  )
+}

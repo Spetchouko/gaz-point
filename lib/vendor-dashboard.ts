@@ -130,79 +130,129 @@ export async function getVendorOnboarding(
   }
 }
 
-// Get availabilities for a vendor
-export async function getVendorAvailabilities(
-  vendorId: string
-): Promise<{
+type VendorAvailabilityQueryRow = {
   id: string
   pointId: string
   pointName: string | null
   brand: string | null
   format: string | null
   status: string
-  effectiveStatus: string
   quantity: number | null
   reservedQuantity: number
-  availableQuantity: number | null
   price: number | null
   note: string | null
   phone: string | null
-  expiresAt: string | null
-  createdAt: string
-  updatedAt: string
-}[]> {
+  expiresAt: Date | string | null
+  createdAt: Date | string
+  updatedAt: Date | string
+}
+
+function toVendorAvailabilityDto(row: VendorAvailabilityQueryRow): VendorAvailabilityDto {
+  // Le driver peut renvoyer les timestamps sous forme de chaînes : on ne
+  // suppose jamais qu'ils exposent `.toISOString()`.
+  const expiresAt = iso(row.expiresAt)
+  const expired = expiresAt != null && new Date(expiresAt).getTime() < Date.now()
+  const computedStatus = expired
+    ? "indisponible"
+    : effectiveStatus(row.status, row.updatedAt)
+
+  return {
+    id: row.id,
+    pointId: row.pointId,
+    pointName: row.pointName,
+    brand: row.brand,
+    format: row.format,
+    status: row.status,
+    effectiveStatus: computedStatus,
+    quantity: row.quantity,
+    reservedQuantity: row.reservedQuantity,
+    availableQuantity:
+      row.quantity != null ? Math.max(0, row.quantity - row.reservedQuantity) : null,
+    price: row.price,
+    note: row.note,
+    phone: row.phone,
+    expiresAt,
+    createdAt: isoRequired(row.createdAt),
+    updatedAt: isoRequired(row.updatedAt),
+  }
+}
+
+export type VendorAvailabilityPagination = {
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
+export type VendorAvailabilityPage = {
+  items: VendorAvailabilityDto[]
+  pagination: VendorAvailabilityPagination
+}
+
+function normalizePositiveInteger(value: number, fallback: number, max: number): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(1, Math.trunc(value)))
+}
+
+// Get one paginated page of availabilities for a vendor. The list is never
+// loaded in full: only the requested page is fetched from Neon.
+export async function getVendorAvailabilitiesPage(
+  vendorId: string,
+  pageInput: number = 1,
+  pageSizeInput: number = 12
+): Promise<VendorAvailabilityPage> {
+  const page = normalizePositiveInteger(pageInput, 1, 100_000)
+  const pageSize = normalizePositiveInteger(pageSizeInput, 12, 100)
+  const where = eq(pointDeVente.vendorId, vendorId)
+
   try {
-    const rows = await withTransientRetry(async () => {
-      return await db
-        .select({
-          id: disponibilite.id,
-          pointId: disponibilite.pointId,
-          pointName: pointDeVente.name,
-          brand: disponibilite.brand,
-          format: disponibilite.format,
-          status: disponibilite.status,
-          quantity: disponibilite.quantity,
-          reservedQuantity: disponibilite.reservedQuantity,
-          price: disponibilite.price,
-          note: disponibilite.note,
-          phone: disponibilite.phone,
-          expiresAt: disponibilite.expiresAt,
-          createdAt: disponibilite.createdAt,
-          updatedAt: disponibilite.updatedAt,
-        })
-        .from(disponibilite)
-        .innerJoin(pointDeVente, eq(disponibilite.pointId, pointDeVente.id))
-        .where(eq(pointDeVente.vendorId, vendorId))
-        .orderBy(desc(disponibilite.createdAt))
-    })
+    const [totalResult, rows] = await Promise.all([
+      withTransientRetry(() =>
+        db
+          .select({ count: count() })
+          .from(disponibilite)
+          .innerJoin(pointDeVente, eq(disponibilite.pointId, pointDeVente.id))
+          .where(where)
+      ),
+      withTransientRetry(() =>
+        db
+          .select({
+            id: disponibilite.id,
+            pointId: disponibilite.pointId,
+            pointName: pointDeVente.name,
+            brand: disponibilite.brand,
+            format: disponibilite.format,
+            status: disponibilite.status,
+            quantity: disponibilite.quantity,
+            reservedQuantity: disponibilite.reservedQuantity,
+            price: disponibilite.price,
+            note: disponibilite.note,
+            phone: disponibilite.phone,
+            expiresAt: disponibilite.expiresAt,
+            createdAt: disponibilite.createdAt,
+            updatedAt: disponibilite.updatedAt,
+          })
+          .from(disponibilite)
+          .innerJoin(pointDeVente, eq(disponibilite.pointId, pointDeVente.id))
+          .where(where)
+          .orderBy(desc(disponibilite.createdAt))
+          .limit(pageSize)
+          .offset((page - 1) * pageSize)
+      ),
+    ])
 
-    // Handle case where db returns null (connection issue)
-    if (!rows || !Array.isArray(rows)) {
-      console.warn("[vendor-dashboard] Query returned null/undefined, returning empty array")
-      return []
+    const total = Number(totalResult?.[0]?.count ?? 0)
+    return {
+      items: Array.isArray(rows) ? rows.map(toVendorAvailabilityDto) : [],
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+      },
     }
-
-    // Le driver pg peut renvoyer les timestamps sous forme de chaînes : on ne
-    // suppose jamais qu'ils exposent `.toISOString()`.
-    return rows.map((row) => {
-      const expiresAt = iso(row.expiresAt as Date | string | null)
-      const expired = expiresAt != null && new Date(expiresAt).getTime() < Date.now()
-      const computedStatus = expired
-        ? "indisponible"
-        : effectiveStatus(row.status, row.updatedAt as Date | string)
-
-      return {
-        ...row,
-        effectiveStatus: computedStatus,
-        availableQuantity:
-          row.quantity != null ? Math.max(0, row.quantity - row.reservedQuantity) : null,
-        expiresAt,
-        createdAt: isoRequired(row.createdAt as Date | string),
-        updatedAt: isoRequired(row.updatedAt as Date | string),
-      }
-    })
   } catch (err) {
-    console.error("[vendor-dashboard] getVendorAvailabilities failed:", errorMessage(err))
+    console.error("[vendor-dashboard] getVendorAvailabilitiesPage failed:", errorMessage(err))
     throw err
   }
 }
