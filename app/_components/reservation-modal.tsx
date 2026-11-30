@@ -24,7 +24,6 @@ import {
 import { formatPrice } from "@/lib/gaz"
 import type { ClientReservationResult } from "@/lib/client-reservation"
 import { normalizeReservationQuantity } from "@/lib/disponibilite-overlay"
-import { calculateReservationAmount } from "@/lib/reservation-amount"
 import { copyReservationCode } from "@/lib/reservation-clipboard"
 
 export type ReservationResult = ClientReservationResult
@@ -39,6 +38,7 @@ type PointData = {
   format: string | null
   disponibiliteId: string
   hasDelivery: boolean
+  deliveryFee?: number | null
   hasExchange: boolean
   hasGasSale: boolean
   maxQuantity?: number | null
@@ -63,7 +63,12 @@ export function ReservationModal({
   const [copyError, setCopyError] = useState<string | null>(null)
 
   const maxQuantity = normalizeReservationQuantity(1, point?.maxQuantity ?? null)
-  const amount = calculateReservationAmount(quantity) ?? 0
+
+  // Montant total à payer au dépôt : frais de réservation (500 FCFA forfaitaire)
+  // + frais de livraison (par bouteille) quand le point propose la livraison
+  const RESERVATION_FEE = 500
+  const deliveryFee = point?.hasDelivery && point?.deliveryFee ? point.deliveryFee : null
+  const amount = RESERVATION_FEE + (deliveryFee ?? 0) * quantity
 
   const handleConfirm = async () => {
     if (!point) return
@@ -163,7 +168,7 @@ export function ReservationModal({
               </div>
               <div>
                 <p className="text-xs font-semibold text-foreground">Montant à régler au dépôt</p>
-                <p>{formatPrice(pending.amount)}</p>
+                <p>{formatPrice(pending.depotAmount)}</p>
               </div>
             </div>
 
@@ -265,7 +270,14 @@ export function ReservationModal({
                 </p>
                 <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-muted-foreground">
                   {point.hasDelivery && (
-                    <li><span className="font-medium">Livraison</span> à domicile</li>
+                    <li>
+                      <span className="font-medium">Livraison</span> à domicile
+                      {point.deliveryFee != null && point.deliveryFee > 0 && (
+                        <span className="font-semibold ml-2">
+                          · {formatPrice(point.deliveryFee)}
+                        </span>
+                      )}
+                    </li>
                   )}
                   {point.hasExchange && (
                     <li><span className="font-medium">Échange de bouteille</span></li>

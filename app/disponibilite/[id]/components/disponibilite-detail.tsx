@@ -382,6 +382,7 @@ export default function DisponibiliteDetailPage({
             format: dispo.format,
             disponibiliteId: dispo.disponibiliteId,
             hasDelivery: point.deliveryEnabled,
+            deliveryFee: point.deliveryFee,
             hasExchange: point.exchangeEnabled,
             hasGasSale: point.gasSaleEnabled,
             maxQuantity: availableQty,

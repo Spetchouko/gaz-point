@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, desc, ilike, inArray, or, eq, sql, count, isNotNull, gt } from "drizzle-orm"
+import { and, desc, ilike, inArray, or, eq, sql, count, isNotNull, isNull, gt } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
@@ -72,10 +72,13 @@ async function fetchPointsWithFallback(
     dispoConditions.push(eq(disponibilite.format, format))
   }
 
-  // Toujours filtrer par status "disponible" et non expiré
-  dispoConditions.push(eq(disponibilite.status, "disponible"))
-  const notExpired = or(isNotNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
-  if (notExpired) dispoConditions.push(notExpired)
+  // Afficher toutes les disponibilités du point de vente (tous statuts),
+  // seules les disponibilités expirées sont exclues.
+  const notExpired = or(
+    isNull(disponibilite.expiresAt),
+    gt(disponibilite.expiresAt, new Date())
+  )
+  dispoConditions.push(notExpired)
 
   // 3. Compter le total de disponibilités pour la pagination
   const totalCountResult = await db
@@ -194,10 +197,10 @@ async function fetchPointsWithFallback(
     }
   } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
     // 6. Fallback : recherche avec critères mais aucune dispo trouvée
-    // Afficher les points qui ont au moins un service (échange OU vente)
+    // Afficher les points qui ont au moins un service (livraison, échange ou vente)
     // Respecter la zone si fournie (déjà filtrée dans allPoints)
     const fallbackPoints = allPoints.filter(
-      (p) => p.exchangeEnabled || p.gasSaleEnabled
+      (p) => p.deliveryEnabled || p.exchangeEnabled || p.gasSaleEnabled
     )
     if (fallbackPoints.length > 0) {
       usedFallback = true

@@ -109,16 +109,12 @@ export async function POST(req: NextRequest) {
       )
     }
     const quantity = rawQuantity
+    // Prix du gaz (récupéré depuis la disponibilité plus bas)
+    let gasPrice: number | null = null
     // Frais de réservation (plateforme) = 0 car les 500 FCFA sont inclus dans le montant du dépôt
     const amount = 0
-    // Calculer le montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
-    const depotTotal = calculateDepotTotal({
-      gasPrice,
-      quantity,
-      exchangeFee: point.exchangeFee ?? null,
-      gasSaleFee: point.gasSaleFee ?? null,
-      deliveryFee: point.deliveryFee ?? null,
-    })
+    // Le montant total à payer au dépôt est calculé plus bas, une fois
+    // que gasPrice et les frais du point de vente sont connus.
 
     const dispoColumns = {
       id: disponibilite.id,
@@ -132,8 +128,8 @@ export async function POST(req: NextRequest) {
       price: disponibilite.price, // Prix du gaz sur la disponibilité
     }
 
-    let targetDisponibiliteId: string
-    let targetPointId: string
+    let targetDisponibiliteId: string | null = null
+    let targetPointId: string | null = null
 
     if (disponibiliteId) {
       const [dispo] = await db
@@ -151,6 +147,7 @@ export async function POST(req: NextRequest) {
 
       targetPointId = dispo.pointId
       targetDisponibiliteId = dispo.id
+      gasPrice = dispo.price ?? null
 
       if (dispo.expiresAt && new Date(dispo.expiresAt) < new Date()) {
         return NextResponse.json(
@@ -250,6 +247,7 @@ export async function POST(req: NextRequest) {
 
       targetPointId = dispo.pointId
       targetDisponibiliteId = dispo.id
+      gasPrice = dispo.price ?? null
     } else {
       return NextResponse.json(
         { error: "Disponibilité ou dépôt requis" },
@@ -261,6 +259,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "La disponibilité sélectionnée est incomplète" },
         { status: 400 }
+      )
+    }
+
+    if (!targetPointId) {
+      return NextResponse.json(
+        { error: "Dépôt introuvable pour cette disponibilité" },
+        { status: 404 }
       )
     }
 
@@ -284,16 +289,14 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Récupérer le prix du gaz depuis la disponibilité sélectionnée
-    let gasPrice: number | null = null
-    if (disponibiliteId) {
-      const [dispo] = await db
-        .select({ price: disponibilite.price })
-        .from(disponibilite)
-        .where(eq(disponibilite.id, targetDisponibiliteId))
-        .limit(1)
-      gasPrice = dispo?.price ?? null
-    }
+    // Calculer le montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
+    const depotTotal = calculateDepotTotal({
+      gasPrice,
+      quantity,
+      exchangeFee: point.exchangeFee ?? null,
+      gasSaleFee: point.gasSaleFee ?? null,
+      deliveryFee: point.deliveryFee ?? null,
+    })
 
     // Génération du code de réservation au format GP + DDMMYY + 2 lettres du dépôt
     const baseCode = buildBaseReservationCode(point.name)

@@ -42,6 +42,7 @@ import {
 import { requestJson } from "@/lib/client-request"
 import { formatDateTime, formatPrice } from "@/lib/gaz"
 import type { VendorReservationDto } from "@/lib/vendor-dashboard"
+import { isValidReservationCodeLength } from "@/lib/reservation-code"
 
 type ActionError = { message: string; retry: () => void }
 
@@ -219,9 +220,9 @@ export function VendorReservationsManager({
   const handleVerify = (event: React.FormEvent) => {
     event.preventDefault()
     const normalized = code.trim().toUpperCase()
-    if (normalized.length !== 10) {
+    if (!isValidReservationCodeLength(normalized)) {
       setError({
-        message: "Le code doit contenir exactement 10 caractères.",
+        message: "Le code doit contenir 10 ou 12 caractères valides.",
         retry: () => {
           setError(null)
           setVerifyOpen(true)
@@ -489,17 +490,17 @@ export function VendorReservationsManager({
                 id="reservation-code"
                 value={code}
                 onChange={(event) => {
-                  setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))
+                  setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12))
                   setError(null)
                 }}
                 placeholder="GP0101ABCD"
-                maxLength={10}
+                maxLength={12}
                 className="font-mono tracking-widest"
                 autoComplete="off"
               />
-              <p className="text-xs text-muted-foreground">10 caractères requis.</p>
+              <p className="text-xs text-muted-foreground">10 ou 12 caractères requis.</p>
             </div>
-            <Button type="submit" size="sm" disabled={verifying || code.length !== 10}>
+            <Button type="submit" size="sm" disabled={verifying || !isValidReservationCodeLength(code)}>
               {verifying ? "Vérification…" : "Vérifier"}
             </Button>
           </form>

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, pointDeVente } from "@/db/schema"
+import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, desc, and, inArray, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
 import { generateReservationQRCode } from "@/lib/qrcode"
+import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 export async function GET(req: NextRequest) {
   try {
@@ -75,15 +76,21 @@ export async function GET(req: NextRequest) {
         pointName: pointDeVente.name,
         pointDistrict: pointDeVente.district,
         pointAddress: pointDeVente.address,
+        // Pour calculer depotAmount
+        dispoPrice: disponibilite.price,
+        pointDeliveryFee: pointDeVente.deliveryFee,
+        pointExchangeFee: pointDeVente.exchangeFee,
+        pointGasSaleFee: pointDeVente.gasSaleFee,
       })
       .from(reservation)
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+      .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
       .where(and(...conditions))
       .limit(Math.max(pageSize, 1))
       .offset((page - 1) * pageSize)
       .orderBy(desc(reservation.reservedAt))
 
-    // Add computed status and QR Code
+    // Add computed status, QR Code, and depotAmount
     const now = new Date()
     const reservationsWithStatus = await Promise.all(
       reservations.map(async (r) => {
@@ -124,12 +131,22 @@ export async function GET(req: NextRequest) {
           ? await generateReservationQRCode(r.reservationCode)
           : undefined
 
+        // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
+        const depotAmount = calculateDepotTotal({
+          gasPrice: r.dispoPrice,
+          quantity: r.quantity,
+          exchangeFee: r.pointExchangeFee ?? null,
+          gasSaleFee: r.pointGasSaleFee ?? null,
+          deliveryFee: r.pointDeliveryFee ?? null,
+        })
+
         return {
           ...r,
           status: effectiveStatus,
           statusLabel,
           isExpired,
           qrCode,
+          depotAmount,
           reservedAtFormatted: formatDateTime(r.reservedAt),
           collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
           cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,

@@ -1,13 +1,13 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { MapPin } from "lucide-react"
+import { MapPin, Package, RotateCcw, Truck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
-import { availabilityBadgeClass } from "@/lib/gaz"
+import { availabilityBadgeClass, formatPrice } from "@/lib/gaz"
 import type { AvailabilityStatus } from "@/db/schema"
 
 export type ResultatRechercheCardProps = {
@@ -19,6 +19,11 @@ export type ResultatRechercheCardProps = {
   format: string | null
   status: AvailabilityStatus | null | string
   disponibiliteId: string
+  // Services proposés par le point (affichés quand aucune dispo n'est disponible)
+  hasDelivery?: boolean
+  hasExchange?: boolean
+  hasGasSale?: boolean
+  deliveryFee?: number | null
   onReserver?: () => void
   onVoirDisponibilite?: () => void
   className?: string
@@ -33,6 +38,10 @@ export function ResultatRechercheCard({
   format,
   status,
   disponibiliteId,
+  hasDelivery = false,
+  hasExchange = false,
+  hasGasSale = false,
+  deliveryFee = null,
   onReserver,
   onVoirDisponibilite,
   className,
@@ -79,6 +88,66 @@ export function ResultatRechercheCard({
       handleCardClick()
     }
   }
+
+  // Contenu du bas de la carte : boutons si dispo, sinon liste des services
+  const bottomContent =
+    disponibiliteId ? (
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
+          onClick={(event) => {
+            event.stopPropagation()
+            handleCardClick()
+          }}
+        >
+          Voir disponibilité
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
+          onClick={handleReserverClick}
+        >
+          Réserver
+        </Button>
+      </div>
+    ) : (
+      <div className="space-y-2">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Services proposés
+        </p>
+        <div className="space-y-1">
+          {hasDelivery && (
+            <p className="text-xs flex items-center gap-1.5 text-foreground">
+              <Truck className="size-3.5 shrink-0 text-primary" /> Livraison à domicile
+              {deliveryFee != null && deliveryFee > 0 && (
+                <span className="ml-2 text-xs font-semibold text-primary">
+                  · {formatPrice(deliveryFee)} FCFA
+                </span>
+              )}
+            </p>
+          )}
+          {hasExchange && (
+            <p className="text-xs flex items-center gap-1.5 text-foreground">
+              <RotateCcw className="size-3.5 shrink-0 text-primary" /> Échange de bouteille
+            </p>
+          )}
+          {hasGasSale && (
+            <p className="text-xs flex items-center gap-1.5 text-foreground">
+              <Package className="size-3.5 shrink-0 text-primary" /> Vente de bouteille chargée
+            </p>
+          )}
+          {!hasDelivery && !hasExchange && !hasGasSale && (
+            <p className="text-xs text-muted-foreground italic">
+              Aucun service renseigné
+            </p>
+          )}
+        </div>
+      </div>
+    )
 
   return (
     <Card
@@ -132,29 +201,7 @@ export function ResultatRechercheCard({
 
         <Separator className="my-0.5" />
 
-        {/* Deux boutons horizontaux, de largeur égale, contenus dans la carte */}
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
-            onClick={(event) => {
-              event.stopPropagation()
-              handleCardClick()
-            }}
-          >
-            Voir disponibilité
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
-            onClick={handleReserverClick}
-          >
-            Réserver
-          </Button>
-        </div>
+        {bottomContent}
       </CardContent>
     </Card>
   )

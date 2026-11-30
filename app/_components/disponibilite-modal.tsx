@@ -886,7 +886,7 @@ export default function DisponibiliteModal({
                   <span className="font-semibold text-foreground">
                     Montant à régler au dépôt :{" "}
                   </span>
-                  {formatPrice(reservation.amount)}
+                  {formatPrice(reservation.depotAmount)}
                 </p>
               </div>
             </div>

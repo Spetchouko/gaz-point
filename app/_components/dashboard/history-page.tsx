@@ -91,7 +91,7 @@ export function DashboardHistoryPage({ role }: { role: Role }) {
               "Marque": r.brand,
               "Format": r.format,
               "Quantité": r.quantity,
-              "Montant": r.amount != null ? `${r.amount} FCFA` : null,
+              "Montant total à payer au dépôt": r.depotAmount != null ? `${r.depotAmount} FCFA` : (r.amount != null ? `${r.amount} FCFA` : null),
               "Type de montant": r.amountType,
               "Point de vente": r.pointName,
               "Quartier/Zone": r.pointDistrict,
@@ -103,7 +103,7 @@ export function DashboardHistoryPage({ role }: { role: Role }) {
           }));
         } else if (role === "vendor") {
           const res = await fetch("/api/reservation/vendor?page=1&pageSize=100", { headers: { Accept: "application/json" }, cache: "no-store" });
-          if (!res.ok) throw new Error("Impossible de charger l’historique du dépôt.");
+          if (!res.ok) throw new Error("Impossible de charger l'historique du dépôt.");
           const data = await res.json();
           mapped = (data.reservations || []).map((r: any) => ({
             id: r.id,
@@ -121,7 +121,7 @@ export function DashboardHistoryPage({ role }: { role: Role }) {
               "Marque": r.brand,
               "Format": r.format,
               "Quantité": r.quantity,
-              "Montant": r.amount != null ? `${r.amount} FCFA` : null,
+              "Montant total à payer au dépôt": r.depotAmount != null ? `${r.depotAmount} FCFA` : (r.amount != null ? `${r.amount} FCFA` : null),
               "Type de montant": r.amountType,
               "Point de vente": r.pointName,
               "Quartier/Zone": r.pointDistrict,
@@ -155,7 +155,7 @@ export function DashboardHistoryPage({ role }: { role: Role }) {
               "Marque": r.brand,
               "Format": r.format,
               "Quantité": r.quantity,
-              "Montant": r.amount != null ? `${r.amount} FCFA` : null,
+              "Montant total à payer au dépôt": r.depotAmount != null ? `${r.depotAmount} FCFA` : (r.amount != null ? `${r.amount} FCFA` : null),
               "Type de montant": r.amountType,
               "Point de vente": r.pointName,
               "Quartier/Zone": r.pointDistrict,

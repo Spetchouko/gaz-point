@@ -422,6 +422,10 @@ export function RechercheGaz({
                 format={point.format}
                 status={point.status}
                 disponibiliteId={point.disponibiliteId}
+                hasDelivery={point.hasDelivery}
+                hasExchange={point.hasExchange}
+                hasGasSale={point.hasGasSale}
+                deliveryFee={point.deliveryFee}
                 onReserver={() => openReservationModal(point)}
               />
             ))}
@@ -456,7 +460,11 @@ export function RechercheGaz({
         <ReservationModal
           open={!!reservationPoint}
           onClose={closeReservationModal}
-          point={{ ...reservationPoint, maxQuantity: reservationPoint.quantity }}
+          point={{
+            ...reservationPoint,
+            maxQuantity: reservationPoint.quantity,
+            deliveryFee: reservationPoint.deliveryFee,
+          }}
           onConfirm={handleReserve}
         />
       )}

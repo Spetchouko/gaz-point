@@ -202,12 +202,12 @@ function ReservationsPageContent() {
     }
   }, [])
 
+  // State for date filter
+  const [dateFilter, setDateFilter] = useState<"all" | "today" | "week" | "month" | "year">("all")
+
   useEffect(() => {
     setPage(1)
   }, [filterStatus, dateFilter, selectedReservationId])
-
-  // State for date filter
-  const [dateFilter, setDateFilter] = useState<"all" | "today" | "week" | "month" | "year">("all")
 
   useEffect(() => {
     const controller = new AbortController()

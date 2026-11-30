@@ -5,6 +5,7 @@ export type ClientReservationResult = {
   code: string
   expiresAt: string
   amount: number
+  depotAmount: number
   brand: string
   format: string
   quantity: number
@@ -26,6 +27,7 @@ type CreateReservationResponse = {
     code?: unknown
     expiresAt?: unknown
     amount?: unknown
+    depotAmount?: unknown
     brand?: unknown
     format?: unknown
     quantity?: unknown
@@ -69,15 +71,17 @@ export async function createClientReservation(
 
   const reservation = data.reservation
   if (!reservation) {
-    throw new Error("La réservation n’a pas pu être créée.")
+    throw new Error("La réservation n'a pas pu être créée.")
   }
 
   const code = readText(reservation.code).trim()
   const amount = readNumber(reservation.amount)
+  const depotAmount = readNumber(reservation.depotAmount)
   const quantity = readNumber(reservation.quantity, input.quantity ?? 1)
 
-  if (!code || amount <= 0 || quantity < 1) {
-    throw new Error("La réservation n’a pas pu être confirmée.")
+  // Valider le montant total à payer au dépôt (incluant frais de réservation 500 FCFA)
+  if (!code || depotAmount <= 0 || quantity < 1) {
+    throw new Error("La réservation n'a pas pu être confirmée.")
   }
 
   return {
@@ -85,6 +89,7 @@ export async function createClientReservation(
     code,
     expiresAt: readText(reservation.expiresAt),
     amount,
+    depotAmount,
     brand: readText(reservation.brand),
     format: readText(reservation.format),
     quantity,
