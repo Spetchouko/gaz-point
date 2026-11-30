@@ -125,6 +125,7 @@ export async function invalidateOnReservationChange(
   vendorId?: string
 ): Promise<void> {
   serverCache.invalidateByTag(cacheTags.reservations);
+  serverCache.invalidateByTag(cacheTags.admin);
   serverCache.invalidate(cacheKeys.notificationsUnread(userId));
   if (vendorId) {
     serverCache.invalidate(cacheKeys.vendorOverview(vendorId));
@@ -136,6 +137,7 @@ export async function invalidateOnAvailabilityChange(
   vendorId: string
 ): Promise<void> {
   serverCache.invalidateByTag(cacheTags.availabilities);
+  serverCache.invalidateByTag(cacheTags.admin);
   serverCache.invalidate(cacheKeys.vendorOverview(vendorId));
   serverCache.invalidate(cacheKeys.vendorAvailabilities(vendorId));
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { user } from "@/db/schema"
-import { eq, count, desc, ilike, or, and } from "drizzle-orm"
+import { eq, count, desc, ilike, or, and, sql } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 
 export async function GET(req: NextRequest) {
@@ -45,6 +45,19 @@ export async function GET(req: NextRequest) {
 
     const total = totalResult.count ?? 0
 
+    // Une seule requête groupée pour toutes les statistiques globales
+    const [statsRow] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        clients: sql<number>`count(*) filter (where ${user.role} = 'client')::int`,
+        vendors: sql<number>`count(*) filter (where ${user.role} = 'vendor')::int`,
+        admins: sql<number>`count(*) filter (where ${user.role} = 'admin')::int`,
+        collaborateurs: sql<number>`count(*) filter (where ${user.role} = 'collaborateur')::int`,
+      })
+      .from(user)
+      .catch(() => [])
+    const stats = statsRow ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 }
+
     const users = await db
       .select({
         id: user.id,
@@ -66,6 +79,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       users,
+      stats,
       pagination: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) },
     })
   } catch (err) {

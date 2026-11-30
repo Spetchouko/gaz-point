@@ -1,8 +1,61 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { pointDeVente, adminAction } from "@/db/schema"
+import { pointDeVente, adminAction, user } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
+
+const pointColumns = {
+  id: pointDeVente.id,
+  name: pointDeVente.name,
+  district: pointDeVente.district,
+  address: pointDeVente.address,
+  phone: pointDeVente.phone,
+  brands: pointDeVente.brands,
+  formats: pointDeVente.formats,
+  deliveryEnabled: pointDeVente.deliveryEnabled,
+  deliveryFee: pointDeVente.deliveryFee,
+  exchangeEnabled: pointDeVente.exchangeEnabled,
+  gasSaleEnabled: pointDeVente.gasSaleEnabled,
+  vendorId: pointDeVente.vendorId,
+  vendorName: user.name,
+  vendorEmail: user.email,
+  isActive: pointDeVente.isActive,
+  createdAt: pointDeVente.createdAt,
+  updatedAt: pointDeVente.updatedAt,
+}
+
+/** GET /api/admin/points-de-vente/[id] — lecture ciblée d'un seul dépôt. */
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const staff = await requireModuleApi("vendeurs")
+    if (!staff) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
+    }
+
+    const { id } = await params
+    const [point] = await db
+      .select(pointColumns)
+      .from(pointDeVente)
+      .leftJoin(user, eq(pointDeVente.vendorId, user.id))
+      .where(eq(pointDeVente.id, id))
+      .limit(1)
+
+    if (!point) {
+      return NextResponse.json({ error: "Point de vente introuvable" }, { status: 404 })
+    }
+
+    return NextResponse.json({ point })
+  } catch (err) {
+    console.error("[admin/points-de-vente/[id] GET] error:", err)
+    return NextResponse.json(
+      { error: "Erreur lors de la récupération du point de vente" },
+      { status: 500 }
+    )
+  }
+}
 
 /**
  * PATCH /api/admin/points-de-vente/[id]
@@ -35,6 +88,10 @@ export async function PATCH(
       isActive?: boolean
       vendorId?: string | null
     } | null
+
+    if (!body) {
+      return NextResponse.json({ error: "Requête invalide" }, { status: 400 })
+    }
 
     const [existing] = await db
       .select({ id: pointDeVente.id, name: pointDeVente.name, vendorId: pointDeVente.vendorId })
@@ -83,14 +140,22 @@ export async function PATCH(
       // ignore
     }
 
+    // On renvoie le dépôt complet : le client peut mettre à jour son état
+    // sans refaire un GET supplémentaire après la mutation.
+    const [updated] = await db
+      .select(pointColumns)
+      .from(pointDeVente)
+      .leftJoin(user, eq(pointDeVente.vendorId, user.id))
+      .where(eq(pointDeVente.id, id))
+      .limit(1)
+
     return NextResponse.json({
       ok: true,
       message: "Point de vente mis à jour avec succès",
-      point: {
+      point: updated ?? {
         id,
-        name: updates.name ?? existing.name,
-        vendorId: updates.vendorId ?? existing.vendorId,
-        isActive: updates.isActive ?? true,
+        name: existing.name,
+        vendorId: existing.vendorId,
       },
     })
   } catch (err) {

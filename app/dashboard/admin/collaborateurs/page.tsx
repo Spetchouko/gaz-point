@@ -3,6 +3,8 @@
 export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import Link from "next/link"
 import { Search, User, Plus, Shield, AlertCircle, ArrowLeft, ChevronDown, ChevronUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -100,11 +102,15 @@ type CreateCollaboratorForm = z.infer<typeof createCollaboratorSchema>
 export default function AdminCollaborateursPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300)
   const [collaborators, setCollaborators] = useState<Collaborator[]>([])
   const [stats, setStats] = useState<CollaboratorStats | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
+
   const [dialogOpen, setDialogOpen] = useState(false)
 
   // Form state
@@ -133,8 +139,8 @@ export default function AdminCollaborateursPage() {
         setLoading(true)
         const params = new URLSearchParams()
         if (filterStatus !== "all") params.set("status", filterStatus)
-        if (searchQuery) params.set("search", searchQuery)
-        params.set("page", "1")
+        if (debouncedSearch) params.set("search", debouncedSearch)
+        params.set("page", String(page))
         params.set("pageSize", "50")
 
         const res = await fetch(`/api/admin/collaborateurs?${params.toString()}`, {
@@ -145,6 +151,7 @@ export default function AdminCollaborateursPage() {
         const data = await res.json()
         if (!cancelled) {
           setCollaborators(data.collaborators ?? [])
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
           setStats(data.stats ?? { total: 0, active: 0, inactive: 0 })
           setError(null)
         }
@@ -158,7 +165,7 @@ export default function AdminCollaborateursPage() {
     return () => {
       cancelled = true
     }
-  }, [filterStatus, searchQuery])
+  }, [filterStatus, debouncedSearch, page])
 
   // Generate secure temporary password
   const generatePassword = () => {
@@ -285,7 +292,7 @@ export default function AdminCollaborateursPage() {
       // Reload list
       const params = new URLSearchParams()
       if (filterStatus !== "all") params.set("status", filterStatus)
-      if (searchQuery) params.set("search", searchQuery)
+      if (debouncedSearch) params.set("search", debouncedSearch)
       params.set("page", "1")
       params.set("pageSize", "50")
 
@@ -594,11 +601,11 @@ export default function AdminCollaborateursPage() {
               <Input
                 placeholder="Rechercher par nom ou email..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -723,6 +730,7 @@ export default function AdminCollaborateursPage() {
               </tbody>
             </table>
           </div>
+        <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
     </div>

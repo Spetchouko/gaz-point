@@ -4,7 +4,7 @@ import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, desc, and, count, lt, ilike, gte } from "drizzle-orm"
 import { getCurrentUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
-import { serverCache, cacheKeys } from "@/lib/server-cache"
+import { serverCache, cacheKeys, cacheTags } from "@/lib/server-cache"
 
 // Version du cache pour invalider les données en cas de changement de schéma
 const CACHE_VERSION = "v2"
@@ -242,7 +242,9 @@ export async function GET(req: NextRequest) {
 
     // Cache for 15 seconds (short TTL for user data freshness)
     try {
-      serverCache.set(cacheKey, response, { ttlMs: 15_000 })
+      // Le tag est indispensable : invalidateOnReservationChange() parcourt
+      // les tags, sans lui cette réponse resterait périmée jusqu'au TTL.
+      serverCache.set(cacheKey, response, { ttlMs: 15_000, tags: [cacheTags.reservations] })
     } catch {
       // Cache non critique : on ignore l'erreur
     }

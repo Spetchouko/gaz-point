@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/db"
 import { user, pointDeVente } from "@/db/schema"
-import { eq, inArray, desc, count } from "drizzle-orm"
+import { eq, inArray, desc, count, ilike, and, or } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 
 export async function GET(req: Request) {
@@ -14,12 +14,21 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url)
     const page = parseInt(searchParams.get("page") ?? "1", 10) || 1
     const pageSize = parseInt(searchParams.get("pageSize") ?? "20", 10) || 20
+    const search = searchParams.get("search") ?? ""
+    const status = searchParams.get("status") ?? "all"
+
+    const conditions = [eq(user.role, "vendor")]
+    if (search) {
+      conditions.push(or(ilike(user.name, `%${search}%`), ilike(user.email, `%${search}%`))!)
+    }
+    if (status !== "all") conditions.push(eq(user.approvalStatus, status))
+    const where = and(...conditions)
 
     // Get all vendors with their approval status
     const totalResult = await db
       .select({ count: count() })
       .from(user)
-      .where(eq(user.role, "vendor"))
+      .where(where)
       .catch(() => [{ count: 0 }])
     const total = totalResult[0]?.count ?? 0
 
@@ -35,7 +44,7 @@ export async function GET(req: Request) {
         rejectionReason: user.rejectionReason,
       })
       .from(user)
-      .where(eq(user.role, "vendor"))
+      .where(where)
       .orderBy(desc(user.createdAt))
       .limit(Math.max(pageSize, 1))
       .offset((page - 1) * pageSize)

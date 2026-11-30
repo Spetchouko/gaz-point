@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { user, trafficEvent } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 export async function DELETE(req: NextRequest) {
   const session = await auth.api.getSession({ headers: req.headers });
@@ -20,7 +20,7 @@ export async function DELETE(req: NextRequest) {
       .where(
         and(
           eq(trafficEvent.userId, session.user.id),
-          eq(trafficEvent.eventType, "search")
+          inArray(trafficEvent.eventType, ["search", "search_performed", "pageview", "page_view"])
         )
       );
 

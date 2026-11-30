@@ -3,6 +3,37 @@ import { auth } from "@/lib/auth"
 import { db } from "@/db"
 import { reservation, disponibilite } from "@/db/schema"
 import { eq, and, inArray, sql } from "drizzle-orm"
+import { invalidateOnReservationChange } from "@/lib/server-cache"
+
+type ReservationToDelete = {
+  id: string
+  disponibiliteId: string | null
+  quantity: number
+  status: string
+}
+
+/** Libère le stock en une mise à jour par disponibilité, jamais une par réservation. */
+async function releaseReservedStock(rows: ReservationToDelete[]): Promise<void> {
+  const releases = new Map<string, number>()
+  for (const row of rows) {
+    if (row.status !== "confirmed" || !row.disponibiliteId) continue
+    releases.set(
+      row.disponibiliteId,
+      (releases.get(row.disponibiliteId) ?? 0) + row.quantity
+    )
+  }
+  await Promise.all(
+    [...releases.entries()].map(([disponibiliteId, quantity]) =>
+      db
+        .update(disponibilite)
+        .set({
+          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${quantity})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(disponibilite.id, disponibiliteId))
+    )
+  )
+}
 
 export async function POST(req: NextRequest) {
   const session = await auth.api.getSession({ headers: req.headers })
@@ -39,19 +70,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, message: "Aucune réservation éligible à supprimer", count: 0 })
       }
 
-      // Libérer le stock pour les confirmées
-      const confirmedToDelete = toDelete.filter((d) => d.status === "confirmed")
-      for (const d of confirmedToDelete) {
-        if (d.disponibiliteId) {
-          await db
-            .update(disponibilite)
-            .set({
-              reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${d.quantity})`,
-              updatedAt: new Date(),
-            })
-            .where(eq(disponibilite.id, d.disponibiliteId))
-        }
-      }
+      // Libérer le stock en une seule passe groupée par disponibilité
+      await releaseReservedStock(toDelete)
 
       // Supprimer toutes les réservations éligibles
       const deleted = await db
@@ -59,6 +79,7 @@ export async function POST(req: NextRequest) {
         .where(and(whereBase, inArray(reservation.status, allowedStatuses)))
         .returning({ id: reservation.id })
 
+      await invalidateOnReservationChange(session.user.id)
       return NextResponse.json({ ok: true, message: `${deleted.length} réservation(s) supprimée(s)`, count: deleted.length })
     }
 
@@ -78,19 +99,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, message: "Aucune réservation éligible à supprimer", count: 0 })
       }
 
-      // Libérer le stock pour les confirmées
-      const confirmedToDelete = toDelete.filter((d) => d.status === "confirmed")
-      for (const d of confirmedToDelete) {
-        if (d.disponibiliteId) {
-          await db
-            .update(disponibilite)
-            .set({
-              reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${d.quantity})`,
-              updatedAt: new Date(),
-            })
-            .where(eq(disponibilite.id, d.disponibiliteId))
-        }
-      }
+      // Libérer le stock en une seule passe groupée par disponibilité
+      await releaseReservedStock(toDelete)
 
       const idsToDelete = toDelete.map((d) => d.id)
 
@@ -98,6 +108,7 @@ export async function POST(req: NextRequest) {
         .delete(reservation)
         .where(and(whereBase, inArray(reservation.id, idsToDelete)))
 
+      await invalidateOnReservationChange(session.user.id)
       return NextResponse.json({ ok: true, message: `${idsToDelete.length} réservation(s) supprimée(s)`, count: idsToDelete.length })
     }
 

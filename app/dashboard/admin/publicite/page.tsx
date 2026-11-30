@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import Link from "next/link";
 import {
   Search,
@@ -34,6 +35,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import { AdminPageHeader } from "@/app/_components/dashboard/admin";
 import {
   Dialog,
@@ -149,13 +151,17 @@ function ConfirmDialog({
 }
 
 export default function AdminPublicitePage() {
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterSlot, setFilterSlot] = useState<string>("all");
   const [publicites, setPublicites] = useState<PubliciteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
+
 
   // États pour les modales de confirmation
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -171,10 +177,10 @@ export default function AdminPublicitePage() {
       try {
         setLoading(true);
         const params = new URLSearchParams();
-        if (searchQuery) params.set("search", searchQuery);
+        if (debouncedSearch) params.set("search", debouncedSearch);
         if (filterStatus !== "all") params.set("status", filterStatus);
         if (filterSlot !== "all") params.set("slot", filterSlot);
-        params.set("page", "1");
+        params.set("page", String(page));
         params.set("pageSize", "50");
 
         const res = await fetch(`/api/admin/publicite?${params.toString()}`, {
@@ -186,6 +192,7 @@ export default function AdminPublicitePage() {
         const data = await res.json();
         if (!cancelled) {
           setPublicites(data.publicites ?? []);
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 });
           setError(null);
         }
       } catch {
@@ -198,7 +205,7 @@ export default function AdminPublicitePage() {
     return () => {
       cancelled = true;
     };
-  }, [searchQuery, filterStatus, filterSlot]);
+  }, [debouncedSearch, filterStatus, filterSlot, page]);
 
   const openDialog = (action: "delete" | "status" | "suspend", item: PubliciteItem) => {
     setSelectedItem(item);
@@ -316,8 +323,8 @@ export default function AdminPublicitePage() {
   };
 
   const filtered = publicites.filter((p) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase();
       return p.title.toLowerCase().includes(q) || (p.description ?? "").toLowerCase().includes(q);
     }
     return true;
@@ -427,12 +434,12 @@ export default function AdminPublicitePage() {
               <Input
                 placeholder="Rechercher par titre..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
                 disabled={loading}
               />
             </div>
-            <Select value={filterStatus} onValueChange={setFilterStatus} disabled={loading}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }} disabled={loading}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -445,7 +452,7 @@ export default function AdminPublicitePage() {
                 <SelectItem value="suspended">Suspendue</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={filterSlot} onValueChange={setFilterSlot} disabled={loading}>
+            <Select value={filterSlot} onValueChange={(value) => { setFilterSlot(value); setPage(1) }} disabled={loading}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les emplacements" />
               </SelectTrigger>
@@ -552,6 +559,7 @@ export default function AdminPublicitePage() {
               </tbody>
             </table>
           </div>
+        <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
 

@@ -7,8 +7,9 @@ import {
   disponibilite,
   trafficEvent,
 } from "@/db/schema"
-import { count, eq, and, gte, lt, desc, sql } from "drizzle-orm"
+import { and, desc, eq, gte, lt, sql } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
+import { cacheTags, serverCache } from "@/lib/server-cache"
 
 function startOfDayLocal(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -29,7 +30,6 @@ export async function GET(req: NextRequest) {
     const toRaw = searchParams.get("to")
 
     const now = new Date()
-    // Par défaut : mois en cours
     let rangeFrom: Date, rangeTo: Date
     if (fromRaw && toRaw) {
       rangeFrom = startOfDayLocal(new Date(fromRaw))
@@ -37,6 +37,14 @@ export async function GET(req: NextRequest) {
     } else {
       rangeFrom = new Date(now.getFullYear(), now.getMonth(), 1)
       rangeTo = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)
+    }
+
+    // La clé inclut la plage résolue : deux périodes différentes ne peuvent
+    // pas partager le même résultat.
+    const cacheKey = `admin:overview:${rangeFrom.toISOString()}:${rangeTo.toISOString()}`
+    const cached = serverCache.get<Record<string, unknown>>(cacheKey)
+    if (cached) {
+      return NextResponse.json({ ...cached, cached: true })
     }
 
     const whereUsers = and(gte(user.createdAt, rangeFrom), lt(user.createdAt, rangeTo))
@@ -53,168 +61,117 @@ export async function GET(req: NextRequest) {
       lt(disponibilite.createdAt, rangeTo)
     )
 
-    // Comptes utilisateurs (totaux globaux) — parallélisés pour réduire les
-    // allers-retours Neon (17 requêtes COUNT lancées en une seule ronde).
+    // Un seul passage par table avec COUNT(*) FILTER au lieu de 21 COUNT
+    // séparés : 4 allers-retours Neon au lieu de 21, exécutés en parallèle
+    // avec les agrégations de graphiques et de revenu.
     const [
-      totalUsers,
-      totalClients,
-      totalVendors,
-      totalAdmins,
-      totalCollaborateurs,
-      activeUsers,
-      newUsersPeriod,
-      newVendorsPeriod,
-      newCollaborateursPeriod,
-      totalPoints,
-      activePoints,
-      pointsCreatedPeriod,
-      totalDispos,
-      activeDispos,
-      disposPublishedPeriod,
-      totalReservations,
-      pendingReservations,
-      confirmedReservations,
-      collectedReservations,
-      cancelledReservations,
-      monthReservations,
+      [usersRow],
+      [pointsRow],
+      [disposRow],
+      [reservationsRow],
+      uniqueVisitorsResult,
+      confirmedRevenueResult,
+      reservationsByDayRows,
+      usersByDayRows,
     ] = await Promise.all([
-      db.select({ count: count() }).from(user),
-      db.select({ count: count() }).from(user).where(eq(user.role, "client")),
-      db.select({ count: count() }).from(user).where(eq(user.role, "vendor")),
-      db.select({ count: count() }).from(user).where(eq(user.role, "admin")),
       db
-        .select({ count: count() })
+        .select({
+          total: sql<number>`count(*)::int`,
+          clients: sql<number>`count(*) filter (where ${user.role} = 'client')::int`,
+          vendors: sql<number>`count(*) filter (where ${user.role} = 'vendor')::int`,
+          admins: sql<number>`count(*) filter (where ${user.role} = 'admin')::int`,
+          collaborateurs: sql<number>`count(*) filter (where ${user.role} = 'collaborateur')::int`,
+          active: sql<number>`count(*) filter (where ${user.isActive} = true)::int`,
+          newUsersPeriod: sql<number>`count(*) filter (where ${whereUsers})::int`,
+          newVendorsPeriod: sql<number>`count(*) filter (where ${user.role} = 'vendor' and ${whereUsers})::int`,
+          newCollaborateursPeriod: sql<number>`count(*) filter (where ${user.role} = 'collaborateur' and ${whereUsers})::int`,
+        })
+        .from(user),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          active: sql<number>`count(*) filter (where ${pointDeVente.isActive} = true)::int`,
+          createdPeriod: sql<number>`count(*) filter (where ${wherePoints})::int`,
+        })
+        .from(pointDeVente),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          active: sql<number>`count(*) filter (where ${disponibilite.status} = 'disponible')::int`,
+          publishedPeriod: sql<number>`count(*) filter (where ${whereDispos})::int`,
+        })
+        .from(disponibilite),
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          pending: sql<number>`count(*) filter (where ${reservation.status} = 'pending')::int`,
+          confirmed: sql<number>`count(*) filter (where ${reservation.status} = 'confirmed')::int`,
+          collected: sql<number>`count(*) filter (where ${reservation.status} = 'collected')::int`,
+          cancelled: sql<number>`count(*) filter (where ${reservation.status} = 'cancelled')::int`,
+          month: sql<number>`count(*) filter (where ${whereReservations})::int`,
+        })
+        .from(reservation),
+      db
+        .select({
+          count: sql<number>`COUNT(DISTINCT COALESCE(${trafficEvent.sessionId}, ${trafficEvent.userId}))`,
+        })
+        .from(trafficEvent)
+        .where(eq(trafficEvent.eventType, "signin")),
+      db
+        .select({
+          total: sql<number>`COALESCE(SUM(${reservation.amount}), 0)`,
+        })
+        .from(reservation)
+        .where(sql`${reservation.status} IN ('confirmed', 'collected')`),
+      db
+        .select({ day: sql`DATE(${reservation.reservedAt})`, count: sql<number>`count(*)::int` })
+        .from(reservation)
+        .where(whereReservations)
+        .groupBy(sql`DATE(${reservation.reservedAt})`)
+        .orderBy(desc(sql`DATE(${reservation.reservedAt})`)),
+      db
+        .select({ day: sql`DATE(${user.createdAt})`, count: sql<number>`count(*)::int` })
         .from(user)
-        .where(eq(user.role, "collaborateur")),
-      db.select({ count: count() }).from(user).where(eq(user.isActive, true)),
-      db.select({ count: count() }).from(user).where(whereUsers),
-      db
-        .select({ count: count() })
-        .from(user)
-        .where(and(eq(user.role, "vendor"), whereUsers)),
-      db
-        .select({ count: count() })
-        .from(user)
-        .where(and(eq(user.role, "collaborateur"), whereUsers)),
-      db.select({ count: count() }).from(pointDeVente),
-      db
-        .select({ count: count() })
-        .from(pointDeVente)
-        .where(eq(pointDeVente.isActive, true)),
-      db
-        .select({ count: count() })
-        .from(pointDeVente)
-        .where(wherePoints),
-      db.select({ count: count() }).from(disponibilite),
-      db
-        .select({ count: count() })
-        .from(disponibilite)
-        .where(eq(disponibilite.status, "disponible")),
-      db
-        .select({ count: count() })
-        .from(disponibilite)
-        .where(whereDispos),
-      db.select({ count: count() }).from(reservation),
-      db
-        .select({ count: count() })
-        .from(reservation)
-        .where(eq(reservation.status, "pending")),
-      db
-        .select({ count: count() })
-        .from(reservation)
-        .where(eq(reservation.status, "confirmed")),
-      db
-        .select({ count: count() })
-        .from(reservation)
-        .where(eq(reservation.status, "collected")),
-      db
-        .select({ count: count() })
-        .from(reservation)
-        .where(eq(reservation.status, "cancelled")),
-      db
-        .select({ count: count() })
-        .from(reservation)
-        .where(whereReservations),
+        .where(whereUsers)
+        .groupBy(sql`DATE(${user.createdAt})`)
+        .orderBy(desc(sql`DATE(${user.createdAt})`)),
     ])
 
-    // Visiteurs uniques (événements de trafic réels)
-    const uniqueVisitorsResult = await db
-      .select({
-        count: sql<number>`COUNT(DISTINCT COALESCE(${trafficEvent.sessionId}, ${trafficEvent.userId}))`,
-      })
-      .from(trafficEvent)
-      .where(and(eq(trafficEvent.eventType, "signin")))
-    const uniqueVisitors = Number(uniqueVisitorsResult[0]?.count ?? 0)
-
-    // Revenu réel : réservations confirmées et collectées (paiements encaissés)
-    // On exclut les statuts pending, cancelled et tout autre statut non encaissé
-    const confirmedRevenueResult = await db
-      .select({
-        total: sql<number>`COALESCE(SUM(${reservation.amount}), 0)`,
-      })
-      .from(reservation)
-      .where(
-        sql`${reservation.status} IN ('confirmed', 'collected')`
-      )
-    const confirmedRevenue = Number(confirmedRevenueResult[0]?.total ?? 0)
-
-    // Réservations par jour dans la période (pour graphique)
-    const reservationsByDayRows = await db
-      .select({
-        day: sql`DATE(${reservation.reservedAt})`,
-        count: count(),
-      })
-      .from(reservation)
-      .where(whereReservations)
-      .groupBy(sql`DATE(${reservation.reservedAt})`)
-      .orderBy(desc(sql`DATE(${reservation.reservedAt})`))
-
-    // Utilisateurs par jour dans la période
-    const usersByDayRows = await db
-      .select({
-        day: sql`DATE(${user.createdAt})`,
-        count: count(),
-      })
-      .from(user)
-      .where(whereUsers)
-      .groupBy(sql`DATE(${user.createdAt})`)
-      .orderBy(desc(sql`DATE(${user.createdAt})`))
-
-    return NextResponse.json({
+    const response = {
       users: {
-        total: Number(totalUsers.count),
-        clients: Number(totalClients.count),
-        vendors: Number(totalVendors.count),
-        admins: Number(totalAdmins.count),
-        collaborateurs: Number(totalCollaborateurs.count),
-        active: Number(activeUsers.count),
-        newUsersPeriod: Number(newUsersPeriod.count),
-        newVendorsPeriod: Number(newVendorsPeriod.count),
-        newCollaborateursPeriod: Number(newCollaborateursPeriod.count),
+        total: Number(usersRow?.total ?? 0),
+        clients: Number(usersRow?.clients ?? 0),
+        vendors: Number(usersRow?.vendors ?? 0),
+        admins: Number(usersRow?.admins ?? 0),
+        collaborateurs: Number(usersRow?.collaborateurs ?? 0),
+        active: Number(usersRow?.active ?? 0),
+        newUsersPeriod: Number(usersRow?.newUsersPeriod ?? 0),
+        newVendorsPeriod: Number(usersRow?.newVendorsPeriod ?? 0),
+        newCollaborateursPeriod: Number(usersRow?.newCollaborateursPeriod ?? 0),
       },
       points: {
-        total: Number(totalPoints.count),
-        active: Number(activePoints.count),
-        createdPeriod: Number(pointsCreatedPeriod.count),
+        total: Number(pointsRow?.total ?? 0),
+        active: Number(pointsRow?.active ?? 0),
+        createdPeriod: Number(pointsRow?.createdPeriod ?? 0),
       },
       disponibilites: {
-        total: Number(totalDispos.count),
-        active: Number(activeDispos.count),
-        publishedPeriod: Number(disposPublishedPeriod.count),
+        total: Number(disposRow?.total ?? 0),
+        active: Number(disposRow?.active ?? 0),
+        publishedPeriod: Number(disposRow?.publishedPeriod ?? 0),
       },
       reservations: {
-        total: Number(totalReservations.count),
-        pending: Number(pendingReservations.count),
-        confirmed: Number(confirmedReservations.count),
-        collected: Number(collectedReservations.count),
-        cancelled: Number(cancelledReservations.count),
-        month: Number(monthReservations.count),
+        total: Number(reservationsRow?.total ?? 0),
+        pending: Number(reservationsRow?.pending ?? 0),
+        confirmed: Number(reservationsRow?.confirmed ?? 0),
+        collected: Number(reservationsRow?.collected ?? 0),
+        cancelled: Number(reservationsRow?.cancelled ?? 0),
+        month: Number(reservationsRow?.month ?? 0),
       },
       visitors: {
-        unique: uniqueVisitors,
+        unique: Number(uniqueVisitorsResult[0]?.count ?? 0),
       },
       revenue: {
-        confirmed: confirmedRevenue,
+        confirmed: Number(confirmedRevenueResult[0]?.total ?? 0),
       },
       period: {
         from: rangeFrom.toISOString(),
@@ -230,7 +187,13 @@ export async function GET(req: NextRequest) {
           count: Number(r.count),
         })),
       },
-    })
+    }
+
+    // Statistiques globales : 30 secondes de cache suffisent, avec un tag
+    // invalidé après les mutations métier principales.
+    serverCache.set(cacheKey, response, { ttlMs: 30_000, tags: [cacheTags.admin] })
+
+    return NextResponse.json(response)
   } catch (error) {
     console.error("[admin/overview] error:", error)
     return NextResponse.json(

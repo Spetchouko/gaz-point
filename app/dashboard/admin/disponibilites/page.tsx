@@ -2,7 +2,8 @@
 
 export const dynamic = "force-dynamic";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import Link from "next/link";
 import { Search, Package, AlertCircle, ArrowLeft, Clock, User, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/app/_components/spinner";
 import { toast } from "sonner";
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import { AdminPageHeader, AdminCard, AdminTable, AdminBadge } from "@/app/_components/dashboard/admin";
 
 interface AdminDisponibilite {
@@ -55,11 +57,15 @@ const statusVariant = (status: string) => {
 
 export default function AdminDisponibilitesPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [disponibilites, setDisponibilites] = useState<AdminDisponibilite[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
+
 
   useEffect(() => {
     let cancelled = false;
@@ -68,8 +74,8 @@ export default function AdminDisponibilitesPage() {
         setLoading(true);
         const params = new URLSearchParams();
         if (filterStatus !== "all") params.set("status", filterStatus);
-        if (searchQuery) params.set("search", searchQuery);
-        params.set("page", "1");
+        if (debouncedSearch) params.set("search", debouncedSearch);
+        params.set("page", String(page));
         params.set("pageSize", "50");
 
         const res = await fetch(`/api/admin/disponibilites?${params.toString()}`, {
@@ -81,6 +87,7 @@ export default function AdminDisponibilitesPage() {
         const data = await res.json();
         if (!cancelled) {
           setDisponibilites(data.disponibilites ?? []);
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 });
           setError(null);
         }
       } catch {
@@ -91,7 +98,7 @@ export default function AdminDisponibilitesPage() {
     }
     loadDisponibilites();
     return () => { cancelled = true; };
-  }, [filterStatus, searchQuery]);
+  }, [filterStatus, debouncedSearch, page]);
 
   const updateStatus = async (id: string, status: string) => {
     setSaving((prev) => new Set([...prev, id]));
@@ -119,8 +126,8 @@ export default function AdminDisponibilitesPage() {
   };
 
   const filteredDisponibilites = disponibilites.filter((d) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase();
       return (
         d.brand.toLowerCase().includes(q) ||
         d.format.toLowerCase().includes(q) ||
@@ -255,11 +262,11 @@ export default function AdminDisponibilitesPage() {
               placeholder="Rechercher par marque, format, dépôt..."
               aria-label="Rechercher une disponibilité"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
               className="pl-12 admin-input"
             />
           </div>
-          <Select value={filterStatus} onValueChange={setFilterStatus}>
+          <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
             <SelectTrigger className="w-full">
               <SelectValue placeholder="Tous les statuts" />
             </SelectTrigger>
@@ -278,6 +285,8 @@ export default function AdminDisponibilitesPage() {
           keyExtractor={(d) => d.id}
           emptyMessage="Aucune disponibilité trouvée"
           emptyIcon={<Package className="size-8" />}
+          pagination={pagination}
+          onPageChange={setPage}
         />
       </AdminCard>
     </div>

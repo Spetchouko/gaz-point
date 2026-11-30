@@ -290,7 +290,8 @@ export async function GET(request: NextRequest) {
   }
 
   // Build cache key from search criteria
-  const cacheKey = cacheKeys.search({ brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
+  // Clé isolée de la recherche authentifiée (filtres isActive et TTL distincts).
+  const cacheKey = cacheKeys.search({ scope: "public", brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
 
   // Try cache (short TTL for availability data) unless bypass requested
   if (!bypassCache) {

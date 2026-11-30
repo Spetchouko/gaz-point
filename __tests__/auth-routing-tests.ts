@@ -14,6 +14,7 @@ import {
   evaluateAccountAccess,
   getOtpSendPublicResponse,
   isSameAdminEmail,
+  resolveClientResultsAccess,
   resolveDashboardAccess,
   resolveResultsAccess,
   shouldClearCollaboratorPermissions,
@@ -845,7 +846,7 @@ async function main() {
   await testPasswordResetTokenSafety()
   await testSharedPasswordPolicy()
   await testTemporaryCollaboratorPasswordBlocksDashboards()
-  await testClientResultsPageIsClientOnly()
+  await testResultsAccessByRole()
   await testAdminCannotReplaceEmailDirectly()
   await testCollaboratorPermissionsAreClearedOnDemotion()
   await testOtpResponseDoesNotRevealAccountState()

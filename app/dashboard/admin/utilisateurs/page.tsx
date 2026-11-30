@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic"
 
 import { useEffect, useState, useCallback } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
 import Link from "next/link"
 import { Search, User, AlertCircle, ArrowLeft, Trash2, ShieldAlert, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -44,6 +45,7 @@ import * as z from "zod"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
 import { toast } from "sonner"
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 
 const roleSchema = z.object({
   name: z.string().min(1, "Le nom est requis"),
@@ -100,6 +102,7 @@ export default function AdminUsersPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [filterRole, setFilterRole] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [stats, setStats] = useState<UserStats>({
     total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0,
@@ -107,6 +110,8 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
 
   const [editDialog, setEditDialog] = useState(false)
   const [editUser, setEditUser] = useState<AdminUser | null>(null)
@@ -126,8 +131,8 @@ export default function AdminUsersPage() {
         const params = new URLSearchParams()
         if (filterStatus !== "all") params.set("status", filterStatus)
         if (filterRole !== "all") params.set("role", filterRole)
-        if (searchQuery) params.set("search", searchQuery)
-        params.set("page", "1")
+        if (debouncedSearch) params.set("search", debouncedSearch)
+        params.set("page", String(page))
         params.set("pageSize", "50")
 
         const res = await fetch(`/api/admin/users?${params.toString()}`, {
@@ -139,6 +144,8 @@ export default function AdminUsersPage() {
         const data = await res.json()
         if (!cancelled) {
           setUsers(data.users ?? [])
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
+          setStats(data.stats ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 })
           setStats(data.stats ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 })
           setError(null)
         }
@@ -152,7 +159,7 @@ export default function AdminUsersPage() {
     return () => {
       cancelled = true
     }
-  }, [filterStatus, filterRole, searchQuery])
+  }, [filterStatus, filterRole, debouncedSearch, page])
 
   const toggleUserStatus = async (id: string, currentActive: boolean) => {
     const newActive = !currentActive
@@ -255,8 +262,8 @@ export default function AdminUsersPage() {
   }
 
   const filteredUsers = users.filter((u) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase()
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase()
       return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
     }
     return true
@@ -361,11 +368,11 @@ export default function AdminUsersPage() {
               <Input
                 placeholder="Rechercher par nom ou email..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
               />
             </div>
-            <Select value={filterRole as string | null} onValueChange={(value) => setFilterRole(value ?? "all")}>
+            <Select value={filterRole as string | null} onValueChange={(value) => { setFilterRole(value ?? "all"); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les rôles" />
               </SelectTrigger>
@@ -377,7 +384,7 @@ export default function AdminUsersPage() {
                 <SelectItem value="collaborateur">Collaborateur</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={filterStatus as string | null} onValueChange={(value) => setFilterStatus(value ?? "all")}>
+            <Select value={filterStatus as string | null} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -489,6 +496,7 @@ export default function AdminUsersPage() {
               </tbody>
             </table>
           </div>
+        <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
 

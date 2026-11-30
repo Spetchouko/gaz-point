@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
 import Link from "next/link"
 import {
   Search,
@@ -61,6 +62,7 @@ import * as z from "zod"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
 import { toast } from "sonner"
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import { Separator } from "@/components/ui/separator"
 
 const roleSchema = z.object({
@@ -206,6 +208,7 @@ function StatCard({ stat, value, currentRole, onClick }: { stat: typeof STAT_CAR
 export default function AdminUsersPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [stats, setStats] = useState<UserStats>({
     total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0,
@@ -213,6 +216,8 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
 
   const [editDialog, setEditDialog] = useState(false)
   const [editUser, setEditUser] = useState<AdminUser | null>(null)
@@ -245,13 +250,13 @@ export default function AdminUsersPage() {
         setLoading(true)
         const params = new URLSearchParams()
         if (filterStatus !== "all") params.set("status", filterStatus)
-        if (searchQuery) params.set("search", searchQuery)
+        if (debouncedSearch) params.set("search", debouncedSearch)
         // Force the role filter based on the page
         if (pathRole !== "all") {
           params.set("role", pathRole)
         }
-        params.set("page", "1")
-        params.set("pageSize", "100")
+        params.set("page", String(page))
+        params.set("pageSize", "50")
 
         const res = await fetch(`/api/admin/users?${params.toString()}`, {
           headers: { Accept: "application/json" },
@@ -261,20 +266,9 @@ export default function AdminUsersPage() {
         if (!res.ok) throw new Error("Impossible de charger les utilisateurs")
         const data = await res.json()
         if (!cancelled) {
-          const fetchedUsers = data.users ?? []
-          setUsers(fetchedUsers)
-          const computedStats = fetchedUsers.reduce(
-            (acc: UserStats, u: AdminUser) => {
-              acc.total++
-              if (u.role === "client") acc.clients++
-              else if (u.role === "vendor") acc.vendors++
-              else if (u.role === "admin") acc.admins++
-              else if (u.role === "collaborateur") acc.collaborateurs++
-              return acc
-            },
-            { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 }
-          )
-          setStats(computedStats)
+          setUsers(data.users ?? [])
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
+          setStats(data.stats ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 })
           setError(null)
         }
       } catch {
@@ -285,7 +279,7 @@ export default function AdminUsersPage() {
     }
     load()
     return () => { cancelled = true }
-  }, [filterStatus, searchQuery, pathRole])
+  }, [filterStatus, debouncedSearch, pathRole, page])
 
   const handleToggleUserStatus = async (id: string, currentActive: boolean) => {
     const newActive = !currentActive
@@ -388,8 +382,8 @@ export default function AdminUsersPage() {
   }
 
   const filteredUsers = users.filter((u) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase()
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase()
       return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
     }
     return true
@@ -462,7 +456,7 @@ export default function AdminUsersPage() {
             <div>
               <CardTitle>{currentConfig.title}</CardTitle>
               <CardDescription>
-                {filteredUsers.length} sur {stats.total} comptes • Cliquez pour voir les détails
+                {filteredUsers.length} sur {pagination.total} comptes • Cliquez pour voir les détails
               </CardDescription>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
@@ -471,11 +465,11 @@ export default function AdminUsersPage() {
                 <Input
                   placeholder="Rechercher par nom ou email..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                   className="pl-10"
                 />
               </div>
-              <Select value={filterStatus as string | null} onValueChange={(value) => setFilterStatus(value ?? "all")}>
+              <Select value={filterStatus as string | null} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
                 <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue placeholder="Tous les statuts" />
                 </SelectTrigger>
@@ -601,6 +595,7 @@ export default function AdminUsersPage() {
               ))}
             </div>
           )}
+        <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
 

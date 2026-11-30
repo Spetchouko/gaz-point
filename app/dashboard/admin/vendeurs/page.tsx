@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
 import { toast } from "sonner"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 
 interface VendorApproval {
   id: string
@@ -71,6 +73,9 @@ const statusVariant = (status: string) => {
 export default function AdminVendeursPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300)
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
   const [vendors, setVendors] = useState<VendorApproval[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -82,8 +87,10 @@ export default function AdminVendeursPage() {
       try {
         setLoading(true)
         const params = new URLSearchParams()
-        params.set("page", "1")
+        params.set("page", String(page))
         params.set("pageSize", "50")
+        if (debouncedSearch) params.set("search", debouncedSearch)
+        if (filterStatus !== "all") params.set("status", filterStatus)
 
         const res = await fetch(`/api/admin/vendors/approvals?${params.toString()}`, {
           headers: { Accept: "application/json" },
@@ -93,6 +100,7 @@ export default function AdminVendeursPage() {
         const data = await res.json()
         if (!cancelled) {
           setVendors(data.approvals ?? [])
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
           setError(null)
         }
       } catch {
@@ -105,7 +113,7 @@ export default function AdminVendeursPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [debouncedSearch, filterStatus, page])
 
   const filteredVendors = vendors.filter((v) => {
     if (searchQuery) {
@@ -224,11 +232,11 @@ export default function AdminVendeursPage() {
               <Input
                 placeholder="Rechercher par nom ou email..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -327,6 +335,7 @@ export default function AdminVendeursPage() {
               </tbody>
             </table>
           </div>
+        <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
 

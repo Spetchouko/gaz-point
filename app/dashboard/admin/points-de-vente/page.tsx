@@ -2,7 +2,8 @@
 
 export const dynamic = "force-dynamic";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import Link from "next/link";
 import { Search, Package, AlertCircle, ArrowLeft, Store, User, Truck, Loader2, Trash2, Edit2, MapPin, Package as PackageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ import * as z from "zod";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/app/_components/spinner";
 import { toast } from "sonner";
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import { AdminPageHeader, AdminCard, AdminTable, AdminBadge } from "@/app/_components/dashboard/admin";
 
 const pointSchema = z.object({
@@ -79,11 +81,15 @@ interface PointDeVente {
 
 export default function AdminPointsDeVentePage() {
   const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300);
   const [points, setPoints] = useState<PointDeVente[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
+
 
   const [editDialog, setEditDialog] = useState(false);
   const [editItem, setEditItem] = useState<PointDeVente | null>(null);
@@ -101,9 +107,9 @@ export default function AdminPointsDeVentePage() {
     try {
       setLoading(true);
       const params = new URLSearchParams();
-      if (searchQuery) params.set("search", searchQuery);
+      if (debouncedSearch) params.set("search", debouncedSearch);
       if (filterStatus !== "all") params.set("status", filterStatus);
-      params.set("page", "1");
+      params.set("page", String(page));
       params.set("pageSize", "50");
 
       const res = await fetch(`/api/admin/points-de-vente?${params.toString()}`, {
@@ -114,6 +120,7 @@ export default function AdminPointsDeVentePage() {
       if (!res.ok) throw new Error("Impossible de charger les points de vente");
       const data = await res.json();
       setPoints(data.points ?? []);
+      setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 });
       setError(null);
     } catch {
       setError("Impossible de charger les points de vente");
@@ -126,7 +133,7 @@ export default function AdminPointsDeVentePage() {
     let cancelled = false;
     loadPoints();
     return () => { cancelled = true; };
-  }, [searchQuery, filterStatus]);
+  }, [debouncedSearch, filterStatus, page]);
 
   const handleEditSubmit = async (values: PointFormValues) => {
     if (!editItem) return;
@@ -303,8 +310,8 @@ export default function AdminPointsDeVentePage() {
   ];
 
   const filtered = points.filter((p) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase();
       return p.name.toLowerCase().includes(q) || p.district.toLowerCase().includes(q) || p.address.toLowerCase().includes(q);
     }
     return true;
@@ -360,11 +367,11 @@ export default function AdminPointsDeVentePage() {
               placeholder="Rechercher par nom, district, adresse..."
               aria-label="Rechercher un point de vente"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
               className="pl-12 admin-input"
             />
           </div>
-          <Select value={filterStatus} onValueChange={setFilterStatus}>
+          <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
             <SelectTrigger className="w-full">
               <SelectValue placeholder="Tous les statuts" />
             </SelectTrigger>
@@ -382,6 +389,8 @@ export default function AdminPointsDeVentePage() {
           keyExtractor={(p) => p.id}
           emptyMessage="Aucun point de vente trouvé"
           emptyIcon={<Store className="size-8" />}
+          pagination={pagination}
+          onPageChange={setPage}
         />
       </AdminCard>
 

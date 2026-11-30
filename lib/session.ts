@@ -1,3 +1,4 @@
+import { cache } from "react"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import {
@@ -69,7 +70,16 @@ async function withTimeoutPerAttempt<T>(
   ])
 }
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
+/**
+ * Résolution de session mémoïsée par requête React.
+ *
+ * Les layouts et les pages appellent tous deux requireUser()/requireAdmin()/
+ * requireVendor() : sans ce cache, la même résolution Better Auth + le même
+ * SELECT sur la table user sont rejoués à chaque niveau de l'arbre RSC.
+ * cache() est propre à une requête : aucune donnée de session n'est partagée
+ * entre deux visiteurs ou entre deux requêtes.
+ */
+const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
   try {
     // Timeout court (3s) et une seule tentative pour respecter le budget Vercel (10s total).
     // Une requête SELECT by PK doit prendre < 100ms sur connexion saine.
@@ -127,6 +137,10 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     console.error("[session] getCurrentUser error:", err)
     return null
   }
+})
+
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  return getCurrentUserCached()
 }
 
 export async function revokeUserSessions(userId: string): Promise<void> {

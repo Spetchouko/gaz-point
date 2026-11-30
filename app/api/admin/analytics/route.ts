@@ -9,6 +9,7 @@ import {
 import {
   count,
   eq,
+  inArray,
   sql,
   and,
   gte,
@@ -24,6 +25,12 @@ import { requireModuleApi } from "@/lib/session"
  * Toutes les calculations sont faites côté serveur via SQL.
  * Aucune donnée brute n'est envoyée au navigateur.
  */
+
+// Les producteurs d'événements ont historiquement écrit "pageview"/"search"
+// alors que les lecture utilisaient "page_view"/"search_performed".
+// Accepter les deux variantes évite des KPI à zéro sans réécrire les données.
+const PAGE_VIEW_EVENTS = ["page_view", "pageview"]
+const SEARCH_EVENTS = ["search_performed", "search"]
 
 function startOfDayLocal(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -72,7 +79,7 @@ export async function GET(req: Request) {
         count: sql<number>`COUNT(DISTINCT COALESCE(${trafficEvent.sessionId}, ${trafficEvent.userId}))`,
       })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "page_view")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS)))
     const uniqueVisitors = Number(uniqueVisitorsResult[0]?.count ?? 0)
 
     // Sessions = nombre de sessionId distincts
@@ -81,7 +88,7 @@ export async function GET(req: Request) {
         count: sql<number>`COUNT(DISTINCT ${trafficEvent.sessionId})`,
       })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "page_view")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS)))
     const totalSessions = Number(totalSessionsResult[0]?.count ?? 0)
 
     // Nouveaux visiteurs (page_view avec un userId nul ou session sans userId)
@@ -94,7 +101,7 @@ export async function GET(req: Request) {
       .where(
         and(
           wherePeriod,
-          eq(trafficEvent.eventType, "page_view"),
+          inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS),
           sql`${trafficEvent.userId} IS NULL`
         )
       )
@@ -203,7 +210,7 @@ export async function GET(req: Request) {
     const searchesResult = await db
       .select({ count: count() })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "search_performed")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, SEARCH_EVENTS)))
     const searchesCount = Number(searchesResult[0]?.count ?? 0)
 
     const searchResultsViewedResult = await db
@@ -236,7 +243,7 @@ export async function GET(req: Request) {
         userId: trafficEvent.userId,
       })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "page_view")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS)))
 
     // Buckets par jour
     const dayBuckets: Record<string, { date: string; uniqueVisitors: number; sessions: number; newVisitors: number; returningVisitors: number }> = {}
@@ -288,7 +295,7 @@ export async function GET(req: Request) {
         count: sql<number>`COUNT(DISTINCT COALESCE(${trafficEvent.sessionId}, ${trafficEvent.userId}))`,
       })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "search_performed")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, SEARCH_EVENTS)))
     const funnelSearch = Number(searchUsersResult[0]?.count ?? 0)
 
     // Étape 3: Début d'inscription (signup_started)
@@ -424,7 +431,7 @@ export async function GET(req: Request) {
         uniqueVisitors: sql<number>`COUNT(DISTINCT COALESCE(${trafficEvent.sessionId}, ${trafficEvent.userId}))`,
       })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "page_view")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS)))
       .groupBy(trafficEvent.path)
       .orderBy(desc(sql`count()`))
       .limit(15)
@@ -448,7 +455,7 @@ export async function GET(req: Request) {
         utmCampaign: trafficEvent.utmCampaign,
       })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "page_view")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS)))
 
     const SEARCH_HOSTS = ["google.", "bing.", "yahoo.", "duckduckgo.", "qwant.", "ecosia.", "yandex.", "baidu."]
     const SOCIAL_HOSTS = ["facebook.", "fb.", "instagram.", "twitter.", "x.com", "t.co", "linkedin.", "youtube.", "tiktok.", "whatsapp.", "wa.me"]
@@ -479,7 +486,7 @@ export async function GET(req: Request) {
     const uaRows = await db
       .select({ userAgent: trafficEvent.userAgent, screenWidth: trafficEvent.screenWidth })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "page_view")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, PAGE_VIEW_EVENTS)))
 
     let mobile = 0, desktop = 0, tablet = 0
     for (const row of uaRows) {
@@ -499,7 +506,7 @@ export async function GET(req: Request) {
     const searchMetaRows = await db
       .select({ metadata: trafficEvent.metadata, createdAt: trafficEvent.createdAt })
       .from(trafficEvent)
-      .where(and(wherePeriod, eq(trafficEvent.eventType, "search_performed")))
+      .where(and(wherePeriod, inArray(trafficEvent.eventType, SEARCH_EVENTS)))
 
     const brandCounts: Record<string, number> = {}
     const formatCounts: Record<string, number> = {}

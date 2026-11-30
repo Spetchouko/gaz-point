@@ -302,7 +302,9 @@ export async function GET(request: NextRequest) {
   }
 
   // Build cache key from search criteria
-  const cacheKey = cacheKeys.search({ brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
+  // Le contexte fait partie de la clé : la recherche authentifiée et la
+  // recherche publique n'ont pas les mêmes filtres ni le même TTL.
+  const cacheKey = cacheKeys.search({ scope: "auth", brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
 
   // Try cache (short TTL for availability data)
   const cached = serverCache.get<any>(cacheKey)

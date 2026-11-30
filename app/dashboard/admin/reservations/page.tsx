@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
 import Link from "next/link"
 import { Search, Calendar, AlertCircle, ArrowLeft, Package, Truck, User, Clock, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -18,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import { toast } from "sonner"
 
 interface AdminReservation {
@@ -68,10 +70,13 @@ const statusVariant = (status: string) => {
 export default function AdminReservationsPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300)
   const [reservations, setReservations] = useState<AdminReservation[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
 
   useEffect(() => {
     let cancelled = false
@@ -80,8 +85,8 @@ export default function AdminReservationsPage() {
         setLoading(true)
         const params = new URLSearchParams()
         if (filterStatus !== "all") params.set("status", filterStatus)
-        if (searchQuery) params.set("search", searchQuery)
-        params.set("page", "1")
+        if (debouncedSearch) params.set("search", debouncedSearch)
+        params.set("page", String(page))
         params.set("pageSize", "50")
 
         const res = await fetch(`/api/admin/reservations?${params.toString()}`, {
@@ -93,6 +98,7 @@ export default function AdminReservationsPage() {
         const data = await res.json()
         if (!cancelled) {
           setReservations(data.reservations ?? [])
+          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
           setError(null)
         }
       } catch {
@@ -105,7 +111,7 @@ export default function AdminReservationsPage() {
     return () => {
       cancelled = true
     }
-  }, [filterStatus, searchQuery])
+  }, [filterStatus, debouncedSearch, page])
 
   const updateStatus = async (id: string, status: string) => {
     setSaving((prev) => new Set([...prev, id]))
@@ -155,8 +161,8 @@ export default function AdminReservationsPage() {
   }
 
   const filteredReservations = reservations.filter((r) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase()
+    if (debouncedSearch) {
+      const q = debouncedSearch.toLowerCase()
       return (
         r.reservationCode.toLowerCase().includes(q) ||
         r.clientName.toLowerCase().includes(q) ||
@@ -217,11 +223,11 @@ export default function AdminReservationsPage() {
               <Input
                 placeholder="Rechercher par code, client, marque..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value); setPage(1) }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -335,6 +341,7 @@ export default function AdminReservationsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
     </div>

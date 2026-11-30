@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination";
 import {
   Table,
   TableHeader,
@@ -30,6 +31,8 @@ interface AdminTableProps<T> {
   onRowClick?: (item: T) => void;
   stickyHeader?: boolean;
   className?: string;
+  pagination?: TablePaginationData;
+  onPageChange?: (page: number) => void;
 }
 
 // Composant stable (déclaré hors du rendu) : éviter de recréer le type de ligne
@@ -73,6 +76,8 @@ export function AdminTable<T>({
   onRowClick,
   stickyHeader = false,
   className,
+  pagination,
+  onPageChange,
 }: AdminTableProps<T>) {
   return (
     <div className={cn("admin-table", className)}>
@@ -132,6 +137,9 @@ export function AdminTable<T>({
           </TableBody>
         </Table>
       </div>
+      {pagination && onPageChange && (
+        <TablePagination pagination={pagination} onPageChange={onPageChange} />
+      )}
     </div>
   );
 }

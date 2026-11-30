@@ -31,7 +31,7 @@ export function useNotificationUnreadCount(enabled = true) {
     const sequence = ++requestSequenceRef.current;
 
     try {
-      const res = await fetch("/api/notifications?archived=false&limit=1", {
+      const res = await fetch("/api/notifications/unread", {
         headers: { Accept: "application/json" },
         cache: "no-store",
         signal: controller.signal,

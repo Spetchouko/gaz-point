@@ -3,6 +3,7 @@
 export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
+import { useDebouncedValue } from "@/lib/use-debounced-value"
 import Link from "next/link"
 import {
   Search,
@@ -122,6 +123,7 @@ export default function AdminAvisPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [filterRole, setFilterRole] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
+  const debouncedSearch = useDebouncedValue(searchQuery, 300)
   const [avisList, setAvisList] = useState<Avis[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -141,7 +143,7 @@ export default function AdminAvisPage() {
         params.set("pageSize", String(pagination.pageSize))
         if (filterStatus !== "all") params.set("status", filterStatus)
         if (filterRole !== "all") params.set("role", filterRole)
-        if (searchQuery) params.set("search", searchQuery)
+        if (debouncedSearch) params.set("search", debouncedSearch)
 
         const res = await fetch(`/api/admin/avis?${params.toString()}`, {
           headers: { Accept: "application/json" },
@@ -162,7 +164,7 @@ export default function AdminAvisPage() {
     }
     loadAvis()
     return () => { cancelled = true }
-  }, [filterStatus, filterRole, searchQuery, pagination.page, pagination.pageSize])
+  }, [filterStatus, filterRole, debouncedSearch, pagination.page, pagination.pageSize])
 
   const updateAvisStatus = async (id: string, action: "approve" | "reject" | "hide") => {
     setSaving((prev) => new Set([...prev, id]))
