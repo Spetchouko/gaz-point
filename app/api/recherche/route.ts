@@ -278,10 +278,8 @@ export async function GET(request: NextRequest) {
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "50", 10)))
   const offset = (page - 1) * pageSize
 
-  const shouldRecordHistory = searchParams.get("history") === "1"
-
+  // Enregistrer TOUTES les recherches (y compris sans filtres) dans l'historique
   const recordSearchHistory = async (resultsCount: number) => {
-    if (!shouldRecordHistory) return
     try {
       await db.insert(trafficEvent).values({
         id: randomUUID(),
@@ -294,6 +292,8 @@ export async function GET(request: NextRequest) {
           format: format?.slice(0, 50) ?? null,
           zone: zone?.slice(0, 200) ?? null,
           resultsCount,
+          // Marquer les recherches sans filtres comme "générales"
+          isGeneralSearch: !brand && !format && !zone,
         },
       })
     } catch (error) {

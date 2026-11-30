@@ -4,8 +4,10 @@ import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, desc, and, count, lt, ilike, gte } from "drizzle-orm"
 import { getCurrentUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
-import { generateReservationQRCode } from "@/lib/qrcode"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
+
+// Version du cache pour invalider les données en cas de changement de schéma
+const CACHE_VERSION = "v2"
 
 function buildReservationWhere(userId: string, params: URLSearchParams) {
   const conditions = [eq(reservation.userId, userId)]
@@ -28,7 +30,6 @@ function buildReservationWhere(userId: string, params: URLSearchParams) {
   const dateFilter = params.get("dateFilter")
   if (dateFilter && dateFilter !== "all") {
     let startDate: Date
-    const now = new Date()
     switch (dateFilter) {
       case "today":
         startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -68,6 +69,7 @@ function buildReservationWhere(userId: string, params: URLSearchParams) {
 }
 
 export async function GET(req: NextRequest) {
+  const startTime = Date.now()
   try {
     const currentUser = await getCurrentUser()
     if (!currentUser) {
@@ -89,8 +91,8 @@ export async function GET(req: NextRequest) {
     // Build where clause with all filters
     const where = buildReservationWhere(currentUser.id, searchParams)
 
-    // Cache key per user + filters (include filters in cache key)
-    const cacheKey = cacheKeys.userReservations(currentUser.id, page, pageSize, searchParams.toString())
+    // Cache key per user + filters + version (invalidate on schema change)
+    const cacheKey = `${CACHE_VERSION}:${cacheKeys.userReservations(currentUser.id, page, pageSize, searchParams.toString())}`
 
     // Try cache (short TTL for user data freshness)
     let cached: any = null
@@ -176,65 +178,55 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    // Add computed status (check expiry) and QR Code
-    const reservationsWithStatus = await Promise.all(
-      reservations.map(async (r) => {
-        try {
-          const isExpired = r.expiresAt && new Date(r.expiresAt) < now
-          const effectiveStatus = isExpired && r.status === "confirmed" ? "expired" : r.status
-          // Generate QR Code for confirmed reservations
-          let qrCode: string | undefined = undefined
-          try {
-            if (effectiveStatus === "confirmed") {
-              qrCode = await generateReservationQRCode(r.reservationCode)
-            }
-          } catch {
-            // QR Code non critique : on continue sans
-          }
+    // Construire la liste sans génération de QR code (trop lent en serverless,
+    // le QR code n'est nécessaire que dans le détail de réservation)
+    const reservationsWithStatus = reservations.map((r) => {
+      try {
+        const isExpired = r.expiresAt && new Date(r.expiresAt) < now
+        const effectiveStatus = isExpired && r.status === "confirmed" ? "expired" : r.status
 
-          // Utiliser le montant total stocké en base (pas de recalcul)
-          const depotAmount = r.depotAmount ?? null
+        // Utiliser le montant total stocké en base (pas de recalcul)
+        const depotAmount = r.depotAmount ?? null
 
-          return {
-            ...r,
-            status: effectiveStatus,
-            isExpired,
-            qrCode,
-            depotAmount,
-            reservationFee: r.reservationFee ?? null,
-            deliveryFee: r.deliveryFee ?? null,
-            gasPrice: r.gasPrice ?? null,
-            exchangeFee: r.exchangeFee ?? null,
-            gasSaleFee: r.gasSaleFee ?? null,
-            deliveryMode: r.deliveryMode ?? null,
-            cancellationDeadline: r.cancellationDeadline,
-            reservedAtFormatted: formatDateTime(r.reservedAt),
-            collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
-            cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
-          }
-        } catch (reservationError) {
-          // Une réservation individuelle ne doit pas faire échouer toute la liste
-          console.error("[reservation/my] erreur sur réservation", r.id, reservationError)
-          return {
-            ...r,
-            status: r.status,
-            isExpired: false,
-            qrCode: undefined,
-            depotAmount: r.depotAmount ?? null,
-            reservationFee: r.reservationFee ?? null,
-            deliveryFee: r.deliveryFee ?? null,
-            gasPrice: r.gasPrice ?? null,
-            exchangeFee: r.exchangeFee ?? null,
-            gasSaleFee: r.gasSaleFee ?? null,
-            deliveryMode: r.deliveryMode ?? null,
-            cancellationDeadline: r.cancellationDeadline,
-            reservedAtFormatted: formatDateTime(r.reservedAt),
-            collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
-            cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
-          }
+        return {
+          ...r,
+          status: effectiveStatus,
+          isExpired,
+          qrCode: null, // QR code généré à la demande dans le détail
+          depotAmount,
+          reservationFee: r.reservationFee ?? null,
+          deliveryFee: r.deliveryFee ?? null,
+          gasPrice: r.gasPrice ?? null,
+          exchangeFee: r.exchangeFee ?? null,
+          gasSaleFee: r.gasSaleFee ?? null,
+          deliveryMode: r.deliveryMode ?? null,
+          cancellationDeadline: r.cancellationDeadline,
+          reservedAtFormatted: formatDateTime(r.reservedAt),
+          collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
+          cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
         }
-      })
-    )
+      } catch (reservationError) {
+        // Une réservation individuelle ne doit pas faire échouer toute la liste
+        console.error("[reservation/my] erreur sur réservation", r.id, reservationError)
+        return {
+          ...r,
+          status: r.status,
+          isExpired: false,
+          qrCode: null,
+          depotAmount: r.depotAmount ?? null,
+          reservationFee: r.reservationFee ?? null,
+          deliveryFee: r.deliveryFee ?? null,
+          gasPrice: r.gasPrice ?? null,
+          exchangeFee: r.exchangeFee ?? null,
+          gasSaleFee: r.gasSaleFee ?? null,
+          deliveryMode: r.deliveryMode ?? null,
+          cancellationDeadline: r.cancellationDeadline,
+          reservedAtFormatted: formatDateTime(r.reservedAt),
+          collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
+          cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
+        }
+      }
+    })
 
     const response = {
       reservations: reservationsWithStatus,
@@ -244,6 +236,8 @@ export async function GET(req: NextRequest) {
         pageSize,
         totalPages: Math.ceil(total / pageSize),
       },
+      // Durée de la requête pour monitoring
+      _durationMs: Date.now() - startTime,
     }
 
     // Cache for 15 seconds (short TTL for user data freshness)

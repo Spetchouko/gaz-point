@@ -34,6 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/app/_components/spinner";
 import { cn } from "@/lib/utils";
+import { formatDateTime } from "@/lib/gaz";
 import { requestJson } from "@/lib/client-request";
 import {
   buildReservationHistoryHref,
@@ -61,6 +62,7 @@ interface SearchHistoryItem {
   format: string | null;
   zone: string | null;
   resultsCount: number;
+  isGeneralSearch: boolean;
   searchedAt: string;
 }
 
@@ -753,7 +755,9 @@ export default function HistoriquePage() {
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <p className="font-medium text-foreground truncate">
-                                    {item.brand || "Marque non précisée"}{" "}
+                                    {item.isGeneralSearch
+                                      ? "Recherche générale"
+                                      : item.brand || "Marque non précisée"}{" "}
                                     {item.format ? `— ${item.format}` : "— Format non précisé"}
                                   </p>
                                 </div>
@@ -768,7 +772,9 @@ export default function HistoriquePage() {
                             </label>
                           </div>
                           <div className="flex flex-col items-end gap-2 shrink-0">
-                            <p className="text-xs text-muted-foreground">{formatDateShort(item.searchedAt)}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatDateTime(item.searchedAt)}
+                            </p>
                             <Link
                               href={buildSearchHistoryHref(item)}
                               className="inline-flex items-center px-2 py-1 text-sm font-medium text-primary group-hover:bg-primary group-hover:text-primary-foreground rounded-md"

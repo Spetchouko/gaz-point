@@ -126,6 +126,7 @@ export async function GET(req: NextRequest) {
         format: metadata?.format ?? null,
         zone: metadata?.zone ?? null,
         resultsCount: metadata?.resultsCount ?? 0,
+        isGeneralSearch: metadata?.isGeneralSearch ?? false,
         searchedAt: row.createdAt,
       };
     });
