@@ -93,7 +93,12 @@ export async function GET(req: NextRequest) {
     const cacheKey = cacheKeys.userReservations(currentUser.id, page, pageSize, searchParams.toString())
 
     // Try cache (short TTL for user data freshness)
-    const cached = serverCache.get<any>(cacheKey)
+    let cached: any = null
+    try {
+      cached = serverCache.get<any>(cacheKey)
+    } catch {
+      // Cache non critique : on ignore l'erreur et on requête la DB
+    }
     if (cached) {
       return NextResponse.json({ ...cached, cached: true })
     }
@@ -102,57 +107,74 @@ export async function GET(req: NextRequest) {
 
     const now = new Date()
 
-    const totalResult = await db
-      .select({ count: count() })
-      .from(reservation)
-      .where(conditions.length > 1 ? and(...conditions)! : conditions[0]!)
+    let totalResult: any
+    try {
+      totalResult = await db
+        .select({ count: count() })
+        .from(reservation)
+        .where(conditions.length > 1 ? and(...conditions)! : conditions[0]!)
+    } catch (dbError) {
+      console.error("[reservation/my] DB count error:", dbError)
+      return NextResponse.json(
+        { error: "Erreur lors de la récupération des réservations" },
+        { status: 500 }
+      )
+    }
 
     const total = totalResult[0]?.count ?? 0
 
-    const reservations = await db
-      .select({
-        id: reservation.id,
-        clientName: reservation.clientName,
-        clientPhone: reservation.clientPhone,
-        vendorId: reservation.vendorId,
-        pointId: reservation.pointId,
-        disponibiliteId: reservation.disponibiliteId,
-        brand: reservation.brand,
-        format: reservation.format,
-        quantity: reservation.quantity,
-        reservationCode: reservation.reservationCode,
-        amount: reservation.amount,
-        depotAmount: reservation.depotAmount,
-        reservationFee: reservation.reservationFee,
-        deliveryFee: reservation.deliveryFee,
-        gasPrice: reservation.gasPrice,
-        exchangeFee: reservation.exchangeFee,
-        gasSaleFee: reservation.gasSaleFee,
-        deliveryMode: reservation.deliveryMode,
-        cancellationDeadline: reservation.cancellationDeadline,
-        amountType: reservation.amountType,
-        status: reservation.status,
-        reservedAt: reservation.reservedAt,
-        collectedAt: reservation.collectedAt,
-        cancelledAt: reservation.cancelledAt,
-        expiresAt: reservation.expiresAt,
-        pointName: pointDeVente.name,
-        pointDistrict: pointDeVente.district,
-        pointAddress: pointDeVente.address,
-        pointPhone: pointDeVente.phone,
-        // Pour calculer depotAmount
-        dispoPrice: disponibilite.price,
-        pointDeliveryFee: pointDeVente.deliveryFee,
-        pointExchangeFee: pointDeVente.exchangeFee,
-        pointGasSaleFee: pointDeVente.gasSaleFee,
-      })
-      .from(reservation)
-      .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
-      .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
-      .where(conditions.length > 1 ? and(...conditions)! : conditions[0]!)
-      .limit(Math.max(pageSize, 1))
-      .offset((page - 1) * pageSize)
-      .orderBy(desc(reservation.reservedAt))
+    let reservations: any[] = []
+    try {
+      reservations = await db
+        .select({
+          id: reservation.id,
+          clientName: reservation.clientName,
+          clientPhone: reservation.clientPhone,
+          vendorId: reservation.vendorId,
+          pointId: reservation.pointId,
+          disponibiliteId: reservation.disponibiliteId,
+          brand: reservation.brand,
+          format: reservation.format,
+          quantity: reservation.quantity,
+          reservationCode: reservation.reservationCode,
+          amount: reservation.amount,
+          depotAmount: reservation.depotAmount,
+          reservationFee: reservation.reservationFee,
+          deliveryFee: reservation.deliveryFee,
+          gasPrice: reservation.gasPrice,
+          exchangeFee: reservation.exchangeFee,
+          gasSaleFee: reservation.gasSaleFee,
+          deliveryMode: reservation.deliveryMode,
+          cancellationDeadline: reservation.cancellationDeadline,
+          amountType: reservation.amountType,
+          status: reservation.status,
+          reservedAt: reservation.reservedAt,
+          collectedAt: reservation.collectedAt,
+          cancelledAt: reservation.cancelledAt,
+          expiresAt: reservation.expiresAt,
+          pointName: pointDeVente.name,
+          pointDistrict: pointDeVente.district,
+          pointAddress: pointDeVente.address,
+          pointPhone: pointDeVente.phone,
+          dispoPrice: disponibilite.price,
+          pointDeliveryFee: pointDeVente.deliveryFee,
+          pointExchangeFee: pointDeVente.exchangeFee,
+          pointGasSaleFee: pointDeVente.gasSaleFee,
+        })
+        .from(reservation)
+        .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+        .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
+        .where(conditions.length > 1 ? and(...conditions)! : conditions[0]!)
+        .limit(Math.max(pageSize, 1))
+        .offset((page - 1) * pageSize)
+        .orderBy(desc(reservation.reservedAt))
+    } catch (dbError) {
+      console.error("[reservation/my] DB select error:", dbError)
+      return NextResponse.json(
+        { error: "Erreur lors de la récupération des réservations" },
+        { status: 500 }
+      )
+    }
 
     // Add computed status (check expiry) and QR Code
     const reservationsWithStatus = await Promise.all(
@@ -225,7 +247,11 @@ export async function GET(req: NextRequest) {
     }
 
     // Cache for 15 seconds (short TTL for user data freshness)
-    serverCache.set(cacheKey, response, { ttlMs: 15_000 })
+    try {
+      serverCache.set(cacheKey, response, { ttlMs: 15_000 })
+    } catch {
+      // Cache non critique : on ignore l'erreur
+    }
 
     return NextResponse.json(response)
   } catch (err) {
