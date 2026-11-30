@@ -6,11 +6,11 @@ import { getVendorDepot, getVendorReservations } from "@/lib/vendor-dashboard"
 export const dynamic = "force-dynamic"
 
 async function loadReservationData(userId: string) {
-  const [depot, reservations] = await Promise.all([
+  const [depot, reservationsData] = await Promise.all([
     getVendorDepot(userId),
-    getVendorReservations(userId),
+    getVendorReservations(userId, 50, 0),
   ])
-  return { depot, reservations }
+  return { depot, reservations: reservationsData.reservations }
 }
 
 export default async function ReservationsPage() {

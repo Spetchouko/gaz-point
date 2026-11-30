@@ -93,7 +93,7 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     icon: LayoutDashboard,
   },
   {
-    href: "/dashboard/depot",
+    href: "/dashboard/depot/points",
     label: "Mes points de vente",
     icon: Store,
   },

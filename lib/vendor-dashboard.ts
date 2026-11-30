@@ -14,7 +14,6 @@ import { effectiveStatus } from "@/lib/gaz"
 import { getDepotRowsByVendorId } from "@/lib/vendor-depot-compat"
 import { withTransientRetry } from "@/lib/transient-retry"
 import { serverCache, cacheKeys, cacheTags, invalidateOnAvailabilityChange } from "@/lib/server-cache"
-import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 export type UserRole = "client" | "vendor" | "admin" | "collaborateur"
 export type AvailabilityStatus = "disponible" | "a_confirmer" | "indisponible"
@@ -243,7 +242,8 @@ export async function getVendorDepots(
   }
 }
 
-// Get vendor overview (backward compatible) - Optimized with caching and parallel queries
+// Get vendor overview (backward compatible) - Optimized with caching and parallel queries.
+// Chaque requête secondaire est isolée : un échec ne bloque pas les autres onglets ni le reste de la page.
 export async function getVendorOverview(
   vendorId: string
 ): Promise<VendorOverviewData> {
@@ -253,27 +253,27 @@ export async function getVendorOverview(
   const cached = serverCache.get<VendorOverviewData>(cacheKey)
   if (cached) return cached
 
-  // Récupérer TOUS les depots du vendeur en une seule requête. Le résultat est
-  // réutilisé pour le dépôt principal (premier élément) et le décompte, afin
-  // d'éviter un appel en double vers Neon.
-  let allDepots: VendorDepotDto[] = []
   const loadErrors: string[] = []
+
+  // 1. Dépôts : requête critique mais isolée. Échec non bloquant.
+  let allDepots: VendorDepotDto[] = []
+  let depot: VendorDepotDto | null = null
   try {
     allDepots = await getVendorDepots(vendorId)
+    depot = allDepots[0] ?? null
   } catch (err) {
     console.error("[vendor-dashboard] getVendorDepots failed:", errorMessage(err))
     loadErrors.push("Impossible de charger vos points de vente.")
   }
 
-  const depot: VendorDepotDto | null = allDepots[0] ?? null
-
-  // Parallelize count queries and activities fetch
+  // 2. Requêtes secondaires en parallèle, toutes isolées par Promise.allSettled.
   const [
     activeCountResult,
     reservationCountResult,
     reservations,
     availabilities,
   ] = await Promise.allSettled([
+    // Nombre de disponibilités actives du vendeur
     db
       .select({ value: count() })
       .from(disponibilite)
@@ -284,40 +284,47 @@ export async function getVendorOverview(
           or(isNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
         )
       ),
+    // Nombre total de réservations du vendeur (compteur rapide, indexé)
     db
       .select({ value: count() })
       .from(reservation)
       .where(eq(reservation.vendorId, vendorId)),
+    // 5 dernières réservations récentes pour le flux d'activité
     db
       .select({
-        reservation,
-        pointName: pointDeVente.name,
+        id: reservation.id,
+        reservationCode: reservation.reservationCode,
+        clientName: reservation.clientName,
+        brand: reservation.brand,
+        format: reservation.format,
+        status: reservation.status,
+        reservedAt: reservation.reservedAt,
+        pointId: reservation.pointId,
       })
       .from(reservation)
-      .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
       .where(eq(reservation.vendorId, vendorId))
       .orderBy(desc(reservation.reservedAt))
       .limit(5),
+    // 5 dernières disponibilités récentes pour le flux d'activité
+    // Filtre strict sur le vendor via point_de_vente.vendorId (pas de colonnes manquantes de point_de_vente sélectionnées)
     db
       .select({
-        availability: disponibilite,
+        id: disponibilite.id,
+        brand: disponibilite.brand,
+        format: disponibilite.format,
+        status: disponibilite.status,
+        updatedAt: disponibilite.updatedAt,
+        expiresAt: disponibilite.expiresAt,
         pointName: pointDeVente.name,
       })
       .from(disponibilite)
       .innerJoin(pointDeVente, eq(disponibilite.pointId, pointDeVente.id))
-      .where(
-        and(
-          eq(pointDeVente.vendorId, vendorId),
-          or(
-            isNull(disponibilite.vendorId),
-            eq(disponibilite.vendorId, vendorId)
-          )
-        )
-      )
+      .where(eq(pointDeVente.vendorId, vendorId))
       .orderBy(desc(disponibilite.createdAt))
       .limit(5),
   ])
 
+  // --- activeAvailabilityCount ---
   let activeAvailabilityCount = 0
   if (activeCountResult.status === "fulfilled") {
     activeAvailabilityCount = activeCountResult.value[0]?.value ?? 0
@@ -326,6 +333,7 @@ export async function getVendorOverview(
     loadErrors.push("Le nombre de disponibilités actives est momentanément indisponible.")
   }
 
+  // --- reservationCount ---
   let reservationCount = 0
   if (reservationCountResult.status === "fulfilled") {
     reservationCount = reservationCountResult.value[0]?.value ?? 0
@@ -334,42 +342,63 @@ export async function getVendorOverview(
     loadErrors.push("Le nombre de réservations est momentanément indisponible.")
   }
 
-  // Build activities from reservations
-  let activities: VendorActivityDto[] = []
-  let reservationsData = reservations.status === "fulfilled" ? reservations.value : []
-  let availabilitiesData = availabilities.status === "fulfilled" ? availabilities.value : []
-
-  if (reservations.status === "rejected") {
+  // --- Activités (réservations récentes) ---
+  let reservationsData: Array<{
+    id: string
+    reservationCode: string
+    clientName: string
+    brand: string
+    format: string
+    status: string
+    reservedAt: Date | string
+    pointId: string
+  }> = []
+  if (reservations.status === "fulfilled") {
+    reservationsData = reservations.value
+  } else {
     console.error("[vendor-dashboard] reservations fetch failed:", errorMessage(reservations.reason))
     loadErrors.push("Les réservations récentes n'ont pas pu être chargées.")
   }
-  if (availabilities.status === "rejected") {
+
+  // --- Activités (disponibilités récentes) ---
+  let availabilitiesData: Array<{
+    id: string
+    brand: string | null
+    format: string | null
+    status: string
+    updatedAt: Date | string
+    expiresAt: Date | string | null
+    pointName: string | null
+  }> = []
+  if (availabilities.status === "fulfilled") {
+    availabilitiesData = availabilities.value
+  } else {
     console.error("[vendor-dashboard] availabilities fetch failed:", errorMessage(availabilities.reason))
     loadErrors.push("Les disponibilités récentes n'ont pas pu être chargées.")
   }
 
-  activities = [
+  const activities: VendorActivityDto[] = [
     ...reservationsData.map((row) => ({
-      id: `reservation-${row.reservation.id}`,
+      id: `reservation-${row.id}`,
       type: "reservation" as const,
-      title: `Réservation ${row.reservation.reservationCode}`,
-      detail: `${row.reservation.clientName} · ${row.reservation.brand} ${row.reservation.format}`,
-      at: row.reservation.reservedAt,
-      status: row.reservation.status,
+      title: `Réservation ${row.reservationCode}`,
+      detail: `${row.clientName} · ${row.brand} ${row.format}`,
+      at: new Date(row.reservedAt as Date | string),
+      status: row.status,
     })),
-    ...availabilitiesData.slice(0, 5).map((row) => {
-      const expiresAt = row.availability.expiresAt
+    ...availabilitiesData.map((row) => {
+      const expiresAt = row.expiresAt
       const expired = expiresAt != null && new Date(expiresAt).getTime() < Date.now()
       const status = expired
         ? "indisponible"
-        : effectiveStatus(row.availability.status, row.availability.updatedAt)
+        : effectiveStatus(row.status, row.updatedAt)
 
       return {
-        id: `availability-${row.availability.id}`,
+        id: `availability-${row.id}`,
         type: "availability" as const,
-        title: `${row.availability.brand ?? "Marque"} ${row.availability.format ?? ""}`.trim(),
+        title: `${row.brand ?? "Marque"} ${row.format ?? ""}`.trim(),
         detail: `${row.pointName ?? "Dépôt"} · ${status === "disponible" ? "Disponible" : "Indisponible"}`,
-        at: row.availability.updatedAt,
+        at: new Date(row.updatedAt as Date | string),
         status,
       }
     }),
@@ -489,63 +518,77 @@ export type VendorProfileDto = {
 
 export async function getVendorReservations(
   vendorId: string,
-  limit = 200
-): Promise<(VendorReservationDto & { depotAmount: number | null })[]> {
+  limit = 50,
+  offset = 0
+): Promise<{
+  reservations: (VendorReservationDto & { depotAmount: number | null })[]
+  total: number
+  hasMore: boolean
+}> {
   try {
-    const [points, rows] = await Promise.all([
+    const now = new Date()
+
+    // Requête unique : le filtre vendorId suffit, pas besoin de requête séparée
+    // pour les pointIds. Le leftJoin sur point_de_vente ne sélectionne que le nom.
+    const [totalResult, rows] = await Promise.all([
       db
-        .select({ id: pointDeVente.id })
-        .from(pointDeVente)
-        .where(eq(pointDeVente.vendorId, vendorId)),
+        .select({ value: count() })
+        .from(reservation)
+        .where(eq(reservation.vendorId, vendorId)),
       db
         .select({
-          reservation,
+          id: reservation.id,
+          reservationCode: reservation.reservationCode,
+          clientName: reservation.clientName,
+          clientPhone: reservation.clientPhone,
+          pointId: reservation.pointId,
+          brand: reservation.brand,
+          format: reservation.format,
+          quantity: reservation.quantity,
+          amount: reservation.amount,
+          amountType: reservation.amountType,
+          status: reservation.status,
+          reservedAt: reservation.reservedAt,
+          expiresAt: reservation.expiresAt,
+          collectedAt: reservation.collectedAt,
+          cancelledAt: reservation.cancelledAt,
+          depotAmount: reservation.depotAmount,
           pointName: pointDeVente.name,
-          // Pour depotAmount
-          dispoPrice: disponibilite.price,
-          pointDeliveryFee: pointDeVente.deliveryFee,
-          pointExchangeFee: pointDeVente.exchangeFee,
-          pointGasSaleFee: pointDeVente.gasSaleFee,
         })
         .from(reservation)
         .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
-        .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
         .where(eq(reservation.vendorId, vendorId))
         .orderBy(desc(reservation.reservedAt))
-        .limit(limit),
+        .limit(Math.max(limit, 1))
+        .offset(Math.max(offset, 0)),
     ])
 
-    const ownedPointIds = new Set(points.map((point) => point.id))
-    return rows
-      .filter((row) => ownedPointIds.has(row.reservation.pointId))
-      .map(({ reservation: row, pointName, dispoPrice, pointDeliveryFee, pointExchangeFee, pointGasSaleFee }) => {
-        const depotAmount = calculateDepotTotal({
-          gasPrice: dispoPrice,
-          quantity: row.quantity,
-          exchangeFee: pointExchangeFee ?? null,
-          gasSaleFee: pointGasSaleFee ?? null,
-          deliveryFee: pointDeliveryFee ?? null,
-        })
-        return {
-          id: row.id,
-          reservationCode: row.reservationCode,
-          clientName: row.clientName,
-          clientPhone: row.clientPhone,
-          pointId: row.pointId,
-          pointName,
-          brand: row.brand,
-          format: row.format,
-          quantity: row.quantity,
-          amount: row.amount,
-          amountType: row.amountType,
-          status: row.status,
-          reservedAt: isoRequired(row.reservedAt),
-          expiresAt: iso(row.expiresAt),
-          collectedAt: iso(row.collectedAt),
-          cancelledAt: iso(row.cancelledAt),
-          depotAmount,
-        }
-      })
+    const total = Number(totalResult[0]?.value ?? 0)
+    const hasMore = total > offset + rows.length
+
+    return {
+      reservations: rows.map((row) => ({
+        id: row.id,
+        reservationCode: row.reservationCode,
+        clientName: row.clientName,
+        clientPhone: row.clientPhone ?? null,
+        pointId: row.pointId,
+        pointName: row.pointName ?? null,
+        brand: row.brand,
+        format: row.format,
+        quantity: row.quantity,
+        amount: row.amount,
+        amountType: row.amountType,
+        status: row.status,
+        reservedAt: isoRequired(row.reservedAt),
+        expiresAt: iso(row.expiresAt),
+        collectedAt: iso(row.collectedAt),
+        cancelledAt: iso(row.cancelledAt),
+        depotAmount: row.depotAmount ?? null,
+      })),
+      total,
+      hasMore,
+    }
   } catch (err) {
     console.error("[vendor-dashboard] getVendorReservations failed:", errorMessage(err))
     throw err

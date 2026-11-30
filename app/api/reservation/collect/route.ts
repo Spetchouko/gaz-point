@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, disponibilite } from "@/db/schema"
+import { reservation, disponibilite, pointDeVente } from "@/db/schema"
 import { eq, and, sql } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { isValidReservationCodeLength } from "@/lib/reservation-code"
@@ -51,8 +51,10 @@ export async function POST(req: NextRequest) {
         quantity: reservation.quantity,
         status: reservation.status,
         expiresAt: reservation.expiresAt,
+        pointVendorId: pointDeVente.vendorId,
       })
       .from(reservation)
+      .innerJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
       .where(eq(reservation.reservationCode, code))
       .limit(1)
 
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (res.vendorId !== user.id) {
+    if (res.pointVendorId !== user.id) {
       return NextResponse.json(
         { error: "Cette réservation ne concerne pas votre dépôt" },
         { status: 403 }

@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
         pointDeliveryFee: pointDeVente.deliveryFee,
         pointExchangeFee: pointDeVente.exchangeFee,
         pointGasSaleFee: pointDeVente.gasSaleFee,
+        pointVendorId: pointDeVente.vendorId,
       })
       .from(reservation)
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
@@ -65,14 +66,8 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Verify the reservation belongs to this vendor's point
-    const [point] = await db
-      .select({ vendorId: pointDeVente.vendorId })
-      .from(pointDeVente)
-      .where(eq(pointDeVente.id, res.pointId))
-      .limit(1)
-
-    if (!point || point.vendorId !== user.id) {
+    // Verify the reservation belongs to this vendor's point (déjà vérifié par la jointure ci-dessus)
+    if (res.pointVendorId !== user.id) {
       return NextResponse.json(
         { error: "Cette réservation ne concerne pas votre dépôt" },
         { status: 403 }

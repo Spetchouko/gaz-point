@@ -4,7 +4,6 @@ import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, desc, and, inArray, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
-import { generateReservationQRCode } from "@/lib/qrcode"
 import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 export async function GET(req: NextRequest) {
@@ -73,10 +72,11 @@ export async function GET(req: NextRequest) {
         collectedAt: reservation.collectedAt,
         cancelledAt: reservation.cancelledAt,
         expiresAt: reservation.expiresAt,
+        depotAmount: reservation.depotAmount,
         pointName: pointDeVente.name,
         pointDistrict: pointDeVente.district,
         pointAddress: pointDeVente.address,
-        // Pour calculer depotAmount
+        // Pour calculer depotAmount si non stocké
         dispoPrice: disponibilite.price,
         pointDeliveryFee: pointDeVente.deliveryFee,
         pointExchangeFee: pointDeVente.exchangeFee,
@@ -90,69 +90,62 @@ export async function GET(req: NextRequest) {
       .offset((page - 1) * pageSize)
       .orderBy(desc(reservation.reservedAt))
 
-    // Add computed status, QR Code, and depotAmount
+    // Add computed status and depotAmount (QR Code généré à la demande uniquement dans le détail)
     const now = new Date()
-    const reservationsWithStatus = await Promise.all(
-      reservations.map(async (r) => {
-        const isExpired = r.expiresAt && new Date(r.expiresAt) < now
-        // Map statuses to the new system
-        let effectiveStatus = r.status
-        let statusLabel = r.status
-        switch (r.status) {
-          case "confirmed":
-            effectiveStatus = "confirmed"
-            statusLabel = "Confirmée"
-            break
-          case "collected":
-            effectiveStatus = "collected"
-            statusLabel = "Retirée"
-            break
-          case "cancelled":
-            effectiveStatus = "cancelled"
-            statusLabel = "Annulée"
-            break
-          case "en_attente":
-          case "pending":
-            effectiveStatus = "en_attente"
-            statusLabel = "En attente"
-            break
-          case "terminee":
-          case "completed":
-            effectiveStatus = "terminee"
-            statusLabel = "Terminée"
-            break
-          default:
-            effectiveStatus = r.status
-            statusLabel = r.status
-        }
+    const reservationsWithStatus = reservations.map((r) => {
+      const isExpired = r.expiresAt && new Date(r.expiresAt) < now
+      // Map statuses to the new system
+      let effectiveStatus = r.status
+      let statusLabel = r.status
+      switch (r.status) {
+        case "confirmed":
+          effectiveStatus = "confirmed"
+          statusLabel = "Confirmée"
+          break
+        case "collected":
+          effectiveStatus = "collected"
+          statusLabel = "Retirée"
+          break
+        case "cancelled":
+          effectiveStatus = "cancelled"
+          statusLabel = "Annulée"
+          break
+        case "en_attente":
+        case "pending":
+          effectiveStatus = "en_attente"
+          statusLabel = "En attente"
+          break
+        case "terminee":
+        case "completed":
+          effectiveStatus = "terminee"
+          statusLabel = "Terminée"
+          break
+        default:
+          effectiveStatus = r.status
+          statusLabel = r.status
+      }
 
-        // Generate QR Code for confirmed reservations
-        const qrCode = effectiveStatus === "confirmed"
-          ? await generateReservationQRCode(r.reservationCode)
-          : undefined
-
-        // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
-        const depotAmount = calculateDepotTotal({
-          gasPrice: r.dispoPrice,
-          quantity: r.quantity,
-          exchangeFee: r.pointExchangeFee ?? null,
-          gasSaleFee: r.pointGasSaleFee ?? null,
-          deliveryFee: r.pointDeliveryFee ?? null,
-        })
-
-        return {
-          ...r,
-          status: effectiveStatus,
-          statusLabel,
-          isExpired,
-          qrCode,
-          depotAmount,
-          reservedAtFormatted: formatDateTime(r.reservedAt),
-          collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
-          cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
-        }
+      // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
+      const depotAmount = r.depotAmount ?? calculateDepotTotal({
+        gasPrice: r.dispoPrice,
+        quantity: r.quantity,
+        exchangeFee: r.pointExchangeFee ?? null,
+        gasSaleFee: r.pointGasSaleFee ?? null,
+        deliveryFee: r.pointDeliveryFee ?? null,
       })
-    )
+
+      return {
+        ...r,
+        status: effectiveStatus,
+        statusLabel,
+        isExpired,
+        qrCode: undefined, // QR code généré à la demande dans le détail de réservation
+        depotAmount,
+        reservedAtFormatted: formatDateTime(r.reservedAt),
+        collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
+        cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
+      }
+    })
 
     return NextResponse.json({
       reservations: reservationsWithStatus,
