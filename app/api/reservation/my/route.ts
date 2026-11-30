@@ -100,6 +100,8 @@ export async function GET(req: NextRequest) {
 
     const conditions = [where]
 
+    const now = new Date()
+
     const totalResult = await db
       .select({ count: count() })
       .from(reservation)
