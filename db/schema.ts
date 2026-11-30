@@ -476,7 +476,16 @@ export const reservation = pgTable(
     format: text("format").notNull(),
     quantity: integer("quantity").default(1).notNull(),
     reservationCode: text("reservation_code").notNull().unique(),
-    amount: integer("amount").default(1000).notNull(),
+    amount: integer("amount").default(500).notNull(), // frais de réservation plateforme
+    depotAmount: integer("depot_amount"), // montant total à payer au dépôt (gaz + frais réservation + services)
+    reservationFee: integer("reservation_fee").default(500).notNull(), // frais de réservation (plateforme)
+    deliveryFee: integer("delivery_fee"), // frais de livraison à domicile
+    gasPrice: integer("gas_price"), // prix du gaz par bouteille
+    exchangeFee: integer("exchange_fee"), // frais d'échange
+    gasSaleFee: integer("gas_sale_fee"), // frais de vente bouteille
+    deliveryMode: text("delivery_mode"), // 'pickup' | 'delivery'
+    estimatedPickupDate: timestamp("estimated_pickup_date"), // date estimée de récupération
+    cancellationDeadline: timestamp("cancellation_deadline"), // date limite d'annulation
     amountType: text("amount_type").default("reservation").notNull(), // 'reservation' | 'consigne' | 'mixed'
     status: text("status").default("confirmed").notNull(), // 'confirmed' | 'collected' | 'cancelled'
     reservedAt: timestamp("reserved_at").defaultNow().notNull(),

@@ -6,7 +6,6 @@ import { getCurrentUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
 import { generateReservationQRCode } from "@/lib/qrcode"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
-import { calculateDepotTotal } from "@/lib/reservation-amount"
 
 function buildReservationWhere(userId: string, params: URLSearchParams) {
   const conditions = [eq(reservation.userId, userId)]
@@ -121,6 +120,14 @@ export async function GET(req: NextRequest) {
         quantity: reservation.quantity,
         reservationCode: reservation.reservationCode,
         amount: reservation.amount,
+        depotAmount: reservation.depotAmount,
+        reservationFee: reservation.reservationFee,
+        deliveryFee: reservation.deliveryFee,
+        gasPrice: reservation.gasPrice,
+        exchangeFee: reservation.exchangeFee,
+        gasSaleFee: reservation.gasSaleFee,
+        deliveryMode: reservation.deliveryMode,
+        cancellationDeadline: reservation.cancellationDeadline,
         amountType: reservation.amountType,
         status: reservation.status,
         reservedAt: reservation.reservedAt,
@@ -148,31 +155,59 @@ export async function GET(req: NextRequest) {
     // Add computed status (check expiry) and QR Code
     const reservationsWithStatus = await Promise.all(
       reservations.map(async (r) => {
-        const isExpired = r.expiresAt && new Date(r.expiresAt) < now
-        const effectiveStatus = isExpired && r.status === "confirmed" ? "expired" : r.status
-        // Generate QR Code for confirmed reservations
-        const qrCode = effectiveStatus === "confirmed"
-          ? await generateReservationQRCode(r.reservationCode)
-          : undefined
+        try {
+          const isExpired = r.expiresAt && new Date(r.expiresAt) < now
+          const effectiveStatus = isExpired && r.status === "confirmed" ? "expired" : r.status
+          // Generate QR Code for confirmed reservations
+          let qrCode: string | undefined = undefined
+          try {
+            if (effectiveStatus === "confirmed") {
+              qrCode = await generateReservationQRCode(r.reservationCode)
+            }
+          } catch {
+            // QR Code non critique : on continue sans
+          }
 
-        // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
-        const depotAmount = calculateDepotTotal({
-          gasPrice: r.dispoPrice,
-          quantity: r.quantity,
-          exchangeFee: r.pointExchangeFee ?? null,
-          gasSaleFee: r.pointGasSaleFee ?? null,
-          deliveryFee: r.pointDeliveryFee ?? null,
-        })
+          // Utiliser le montant total stocké en base (pas de recalcul)
+          const depotAmount = r.depotAmount ?? null
 
-        return {
-          ...r,
-          status: effectiveStatus,
-          isExpired,
-          qrCode,
-          depotAmount,
-          reservedAtFormatted: formatDateTime(r.reservedAt),
-          collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
-          cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
+          return {
+            ...r,
+            status: effectiveStatus,
+            isExpired,
+            qrCode,
+            depotAmount,
+            reservationFee: r.reservationFee ?? null,
+            deliveryFee: r.deliveryFee ?? null,
+            gasPrice: r.gasPrice ?? null,
+            exchangeFee: r.exchangeFee ?? null,
+            gasSaleFee: r.gasSaleFee ?? null,
+            deliveryMode: r.deliveryMode ?? null,
+            cancellationDeadline: r.cancellationDeadline,
+            reservedAtFormatted: formatDateTime(r.reservedAt),
+            collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
+            cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
+          }
+        } catch (reservationError) {
+          // Une réservation individuelle ne doit pas faire échouer toute la liste
+          console.error("[reservation/my] erreur sur réservation", r.id, reservationError)
+          return {
+            ...r,
+            status: r.status,
+            isExpired: false,
+            qrCode: undefined,
+            depotAmount: r.depotAmount ?? null,
+            reservationFee: r.reservationFee ?? null,
+            deliveryFee: r.deliveryFee ?? null,
+            gasPrice: r.gasPrice ?? null,
+            exchangeFee: r.exchangeFee ?? null,
+            gasSaleFee: r.gasSaleFee ?? null,
+            deliveryMode: r.deliveryMode ?? null,
+            cancellationDeadline: r.cancellationDeadline,
+            reservedAtFormatted: formatDateTime(r.reservedAt),
+            collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
+            cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
+          }
         }
       })
     )

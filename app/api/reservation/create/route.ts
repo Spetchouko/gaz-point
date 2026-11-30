@@ -111,10 +111,15 @@ export async function POST(req: NextRequest) {
     const quantity = rawQuantity
     // Prix du gaz (récupéré depuis la disponibilité plus bas)
     let gasPrice: number | null = null
-    // Frais de réservation (plateforme) = 0 car les 500 FCFA sont inclus dans le montant du dépôt
-    const amount = 0
+    // Frais de réservation (plateforme) - forfaitaire 500 FCFA
+    const reservationFee = 500
+    const amount = reservationFee
     // Le montant total à payer au dépôt est calculé plus bas, une fois
     // que gasPrice et les frais du point de vente sont connus.
+    let deliveryFee: number | null = null
+    let exchangeFee: number | null = null
+    let gasSaleFee: number | null = null
+    let deliveryMode: "pickup" | "delivery" | null = null
 
     const dispoColumns = {
       id: disponibilite.id,
@@ -298,11 +303,20 @@ export async function POST(req: NextRequest) {
       deliveryFee: point.deliveryFee ?? null,
     })
 
+    // Déterminer le mode de retrait/livraison
+    const hasDelivery = point.deliveryFee != null && point.deliveryFee > 0
+    deliveryMode = hasDelivery ? "delivery" : "pickup"
+    deliveryFee = hasDelivery ? point.deliveryFee ?? null : null
+    exchangeFee = point.exchangeFee ?? null
+    gasSaleFee = point.gasSaleFee ?? null
+
     // Génération du code de réservation au format GP + DDMMYY + 2 lettres du dépôt
     const baseCode = buildBaseReservationCode(point.name)
     const reservationCode = await ensureUniqueCode(baseCode)
     const expiresAt = new Date(Date.now() + RESERVATION_EXPIRY_MINUTES * 60 * 1000)
     const reservationId = randomUUID()
+    // Date limite d'annulation : jusqu'à l'expiration de la réservation (24h)
+    const cancellationDeadline = expiresAt
 
     // Le driver neon-http ne supporte pas db.transaction(). L'atomicité est
     // obtenue par un UPDATE conditionnel : l'incrément du stock réservé ne
@@ -344,7 +358,15 @@ export async function POST(req: NextRequest) {
         format,
         quantity,
         reservationCode,
-        amount,
+        amount: reservationFee,
+        depotAmount: depotTotal ?? null,
+        reservationFee,
+        deliveryFee,
+        gasPrice,
+        exchangeFee,
+        gasSaleFee,
+        deliveryMode,
+        cancellationDeadline,
         amountType,
         status: "confirmed",
         expiresAt,
@@ -398,8 +420,15 @@ export async function POST(req: NextRequest) {
         code: reservationCode,
         status: "confirmed",
         expiresAt: expiresAt.toISOString(),
-        amount, // Frais de réservation plateforme (0 - inclus dans le montant du dépôt)
-        depotAmount: depotTotal, // Montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
+        amount: reservationFee, // Frais de réservation plateforme (500 FCFA)
+        depotAmount: depotTotal ?? null, // Montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
+        reservationFee,
+        deliveryFee,
+        gasPrice,
+        exchangeFee,
+        gasSaleFee,
+        deliveryMode,
+        cancellationDeadline: cancellationDeadline.toISOString(),
         amountType,
         brand,
         format,

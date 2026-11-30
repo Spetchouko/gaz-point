@@ -72,6 +72,13 @@ interface Reservation {
   quantity: number
   amount: number
   depotAmount: number | null
+  reservationFee: number | null
+  deliveryFee: number | null
+  gasPrice: number | null
+  exchangeFee: number | null
+  gasSaleFee: number | null
+  deliveryMode: "pickup" | "delivery" | null
+  cancellationDeadline: string | null
   amountType: "reservation" | "consigne" | "mixed"
   paymentStatus: string
   reservedAt: string
@@ -728,8 +735,24 @@ function ReservationsPageContent() {
                               <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
                                 <p>Code : <span className="font-medium text-foreground">{res.reservationCode}</span></p>
                                 <p>Quantité : <span className="font-medium text-foreground">{res.quantity}</span></p>
-                                <p>Montant total à payer au dépôt : <span className="font-medium text-foreground">{res.depotAmount != null ? formatAmount(res.depotAmount) : formatAmount(res.amount)}</span></p>
+                                <p>
+                                  Montant total à payer au dépôt{" "}
+                                  <span className="font-medium text-foreground">
+                                    {res.depotAmount != null ? formatAmount(res.depotAmount) : formatAmount(res.amount)}
+                                  </span>
+                                </p>
                                 <p>Réservée : {formatDateTime(res.reservedAt)}</p>
+                                {res.deliveryMode && (
+                                  <p>
+                                    Mode :{" "}
+                                    <span className="font-medium text-foreground">
+                                      {res.deliveryMode === "delivery" ? "Livraison à domicile" : "Retrait au dépôt"}
+                                    </span>
+                                  </p>
+                                )}
+                                {res.cancellationDeadline && (
+                                  <p>Date limite d’annulation : {formatDateTime(res.cancellationDeadline)}</p>
+                                )}
                                 {res.expiresAt && <p>Expire : {formatDateTime(res.expiresAt)}</p>}
                                 {res.collectedAt && <p className="text-green-600">Récupérée : {formatDateTime(res.collectedAt)}</p>}
                                 {res.cancelledAt && <p className="text-red-600">Annulée : {formatDateTime(res.cancelledAt)}</p>}
@@ -836,8 +859,19 @@ function ReservationsPageContent() {
               <DetailRow label="Vendeur / district" value={detailReservation.pointDistrict + (detailReservation.pointCity ? `, ${detailReservation.pointCity}` : "")} />
               <DetailRow label="Marque / format" value={`${detailReservation.brand} ${detailReservation.format}`} />
               <DetailRow label="Quantité réservée" value={String(detailReservation.quantity)} />
+              <DetailRow label="Mode de retrait / livraison" value={detailReservation.deliveryMode === "delivery" ? "Livraison à domicile" : "Retrait au dépôt"} />
               <DetailRow label="Montant total à payer au dépôt" value={detailReservation.depotAmount != null ? formatAmount(detailReservation.depotAmount) : formatAmount(detailReservation.amount)} />
+              {detailReservation.reservationFee != null && (
+                <DetailRow label="Frais de réservation" value={formatAmount(detailReservation.reservationFee)} />
+              )}
+              {detailReservation.deliveryFee != null && detailReservation.deliveryFee > 0 && (
+                <DetailRow label="Frais de livraison" value={formatAmount(detailReservation.deliveryFee)} />
+              )}
+              {detailReservation.gasPrice != null && detailReservation.gasPrice > 0 && (
+                <DetailRow label="Prix du gaz (unitaire)" value={formatAmount(detailReservation.gasPrice)} />
+              )}
               <DetailRow label="Date de réservation" value={formatDateTime(detailReservation.reservedAt)} />
+              <DetailRow label="Date limite d’annulation" value={formatDateTime(detailReservation.cancellationDeadline)} />
               <DetailRow label="Expiration" value={formatDateTime(detailReservation.expiresAt)} />
               <DetailRow label="Collectée le" value={formatDateTime(detailReservation.collectedAt)} />
               <DetailRow label="Annulée le" value={formatDateTime(detailReservation.cancelledAt)} />
