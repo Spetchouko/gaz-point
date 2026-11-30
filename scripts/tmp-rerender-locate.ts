@@ -49,7 +49,8 @@ async function main() {
 
   const pages = [
     "/dashboard/vendeur",
-    "/dashboard/depot",
+    "/dashboard/depot/points",
+    "/dashboard/depot/points/nouveau",
     "/dashboard/depot/disponibilites",
     "/dashboard/depot/services",
     "/dashboard/depot/reservations",

@@ -292,6 +292,24 @@ export async function getVendorDepots(
   }
 }
 
+// Count des disponibilités rattachées à un point précis. L'appelant doit
+// d'abord avoir vérifié que le point appartient au vendeur connecté.
+export async function getDepotAvailabilityCount(depotId: string): Promise<number> {
+  try {
+    const [result] = await withTransientRetry(() =>
+      db
+        .select({ count: count() })
+        .from(disponibilite)
+        .where(eq(disponibilite.pointId, depotId))
+    )
+
+    return Number(result?.count ?? 0)
+  } catch (err) {
+    console.error("[vendor-dashboard] getDepotAvailabilityCount failed:", errorMessage(err))
+    throw err
+  }
+}
+
 // Get vendor overview (backward compatible) - Optimized with caching and parallel queries.
 // Chaque requête secondaire est isolée : un échec ne bloque pas les autres onglets ni le reste de la page.
 export async function getVendorOverview(

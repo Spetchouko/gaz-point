@@ -44,7 +44,7 @@ async function main() {
   }
 
   // page HTML avec session
-  for (const path of ["/dashboard/vendeur", "/dashboard/depot"]) {
+  for (const path of ["/dashboard/vendeur", "/dashboard/depot/points"]) {
     const res = await fetch(`${BASE}${path}`, {
       headers: { Cookie: cookie, Accept: "text/html" },
       redirect: "manual",

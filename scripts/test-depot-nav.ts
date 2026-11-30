@@ -124,7 +124,8 @@ async function main() {
   console.log("\n2. Navigation vendeur")
   for (const path of [
     "/dashboard/vendeur",
-    "/dashboard/depot",
+    "/dashboard/depot/points",
+    "/dashboard/depot/points/nouveau",
     "/dashboard/depot/disponibilites",
     "/dashboard/depot/disponibilites-enregistrees",
     "/dashboard/depot/services",
@@ -137,10 +138,10 @@ async function main() {
     if (!ok) console.log(`       détail: ${info}`)
   }
 
-  console.log("\n3. Rechargement direct de /dashboard/depot")
+  console.log("\n3. Rechargement direct de /dashboard/depot/points")
   {
-    const first = await api("/dashboard/depot", { headers: asVendor })
-    const again = await api("/dashboard/depot", { headers: asVendor })
+    const first = await api("/dashboard/depot/points", { headers: asVendor })
+    const again = await api("/dashboard/depot/points", { headers: asVendor })
     check(
       "rechargements successifs OK",
       first.response.status === 200 && again.response.status === 200,
@@ -148,12 +149,26 @@ async function main() {
     )
   }
 
-  console.log("\n4. Restrictions de rôles")
-  {
-    const { response } = await api("/dashboard/depot", { headers: asClient })
+  console.log("\n4. Redirections de compatibilité")
+  for (const [path, expected] of [
+    ["/dashboard/depot", "/dashboard/depot/points"],
+    ["/dashboard/depot?new=1", "/dashboard/depot/points/nouveau"],
+  ]) {
+    const { response } = await api(path, { headers: asVendor })
     const location = response.headers.get("location") ?? ""
     check(
-      "client redirigé hors /dashboard/depot",
+      `${path} → ${expected}`,
+      response.status >= 300 && response.status < 400 && location === expected,
+      `status=${response.status} → ${location}`
+    )
+  }
+
+  console.log("\n5. Restrictions de rôles")
+  {
+    const { response } = await api("/dashboard/depot/points", { headers: asClient })
+    const location = response.headers.get("location") ?? ""
+    check(
+      "client redirigé hors /dashboard/depot/points",
       location.includes("/dashboard/client") || location.includes("/connexion"),
       `status=${response.status} → ${location}`
     )
@@ -168,7 +183,7 @@ async function main() {
     )
   }
 
-  console.log("\n5. API de création de dépôt (rôle vendeur)")
+  console.log("\n6. API de création de dépôt (rôle vendeur)")
   {
     const { response, text } = await api("/api/depot/mine", {
       headers: { ...asVendor, Accept: "application/json" },

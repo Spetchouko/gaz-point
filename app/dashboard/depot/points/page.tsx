@@ -5,8 +5,13 @@ import { getVendorDepots } from "@/lib/vendor-dashboard"
 
 export const dynamic = "force-dynamic"
 
-export default async function DepotPointsPageWrapper() {
+export default async function DepotPointsPageWrapper({
+  searchParams,
+}: {
+  searchParams: Promise<{ created?: string | string[] }>
+}) {
   const user = await requireVendor()
+  const params = await searchParams
 
   let depots: Awaited<ReturnType<typeof getVendorDepots>>
   try {
@@ -21,5 +26,5 @@ export default async function DepotPointsPageWrapper() {
     )
   }
 
-  return <DepotPointsPage initialDepots={depots} />
+  return <DepotPointsPage initialDepots={depots} created={params.created === "1"} />
 }

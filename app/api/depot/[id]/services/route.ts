@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { pointDeVente } from "@/db/schema"
+import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
+import { vendorOwnsDepot } from "@/lib/vendor-depot-access"
 import {
   MAX_VENDOR_BRANDS,
   MAX_VENDOR_FORMATS,
@@ -67,7 +69,7 @@ export async function PATCH(
 
     const point = await getDepotRowById(id)
 
-    if (!point || point.vendorId !== user.id) {
+    if (!vendorOwnsDepot(point, user.id)) {
       return NextResponse.json({ error: "Dépôt introuvable" }, { status: 404 })
     }
 
@@ -142,9 +144,10 @@ export async function PATCH(
     await db
       .update(pointDeVente)
       .set(safeUpdates)
-      .where(eq(pointDeVente.id, id))
+      .where(and(eq(pointDeVente.id, id), eq(pointDeVente.vendorId, user.id)))
 
     const updated = await getDepotRowById(id)
+    await invalidateOnPointChange(user.id)
     return NextResponse.json({ point: updated })
   } catch (err) {
     console.error("[depot/services] error:", err)

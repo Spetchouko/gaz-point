@@ -47,10 +47,12 @@ function DepotGridCard({
   isMain?: boolean
 }) {
   return (
-    <div
+    <Link
       key={depot.id}
+      href={`/dashboard/depot/points/${depot.id}`}
+      prefetch={false}
       className={cn(
-        "p-3 rounded-lg border bg-card transition-all duration-200 hover:shadow-md",
+        "block p-3 rounded-lg border bg-card transition-all duration-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
         isMain ? "border-primary/30 bg-primary/5 ring-1 ring-primary/20" : "border-border hover:border-primary/30",
         !depot.isActive && "opacity-60 border-destructive/30 bg-destructive/5"
       )}
@@ -125,7 +127,7 @@ function DepotGridCard({
           )}
         </div>
       </div>
-    </div>
+    </Link>
   )
 }
 
@@ -144,9 +146,11 @@ export function VendorOverview({
 
   const quickActions = [
     {
-      href: "/dashboard/depot",
-      label: depot ? "Modifier mon dépôt" : "Créer mon dépôt",
-      description: depot ? depot.name : "Renseigner votre point de vente",
+      href: "/dashboard/depot/points",
+      label: depot ? "Gérer mes points de vente" : "Créer mon point de vente",
+      description: depot
+        ? `${stats.depotCount} établissement${stats.depotCount > 1 ? "s" : ""} enregistré${stats.depotCount > 1 ? "s" : ""}`
+        : "Renseigner votre premier point de vente",
       icon: Store,
     },
     {
@@ -225,7 +229,7 @@ export function VendorOverview({
             label: "Points de vente",
             value: stats.depotCount,
             icon: Store,
-            href: "/dashboard/depot",
+            href: "/dashboard/depot/points",
           },
           {
             label: "Disponibilités actives",
@@ -311,7 +315,7 @@ export function VendorOverview({
               <Button
                 size="lg"
                 className="w-full"
-                render={<Link prefetch={false} href="/dashboard/depot?new=1">
+                render={<Link prefetch={false} href="/dashboard/depot/points/nouveau">
                   <Plus className="size-4 mr-2" aria-hidden />
                   Créer mon premier point de vente
                 </Link>}
@@ -369,7 +373,7 @@ export function VendorOverview({
               <>
                 <Button
                   size="sm"
-                  render={<Link prefetch={false} href="/dashboard/depot">Créer mon dépôt</Link>}
+                  render={<Link prefetch={false} href="/dashboard/depot/points/nouveau">Créer mon point de vente</Link>}
                 />
                 <Button
                   size="sm"

@@ -125,7 +125,7 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
             <Button
               variant="ghost"
               size="sm"
-              render={<Link prefetch={false} href="/dashboard/depot">Gérer mon dépôt</Link>}
+              render={<Link prefetch={false} href={depot ? `/dashboard/depot/points/${depot.id}` : "/dashboard/depot/points/nouveau"}>Gérer mon point de vente</Link>}
             />
           </>
         }
@@ -148,7 +148,7 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
             actions={
               <Button
                 size="sm"
-                render={<Link prefetch={false} href="/dashboard/depot">Créer mon dépôt</Link>}
+                render={<Link prefetch={false} href="/dashboard/depot/points/nouveau">Créer mon point de vente</Link>}
               />
             }
           />

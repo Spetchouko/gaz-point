@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useRef, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   ArrowLeft,
@@ -26,36 +25,17 @@ import { BrandListInput } from "@/app/_components/brand-list-input"
 import { FormatListInput } from "@/app/_components/format-list-input"
 import {
   VendorErrorState,
-  VendorNotice,
   VendorPageHeader,
   VendorSectionCard,
-  VendorStatusBadge,
 } from "@/app/_components/vendor/vendor-ui"
 import { requestJson } from "@/lib/client-request"
 import { cn } from "@/lib/utils"
-import type {
-  VendorDepotDto,
-  VendorOnboardingDto,
-} from "@/lib/vendor-dashboard"
-
-type DepotFormState = {
-  name: string
-  district: string
-  address: string
-  phone: string
-  brands: string[]
-  formats: string[]
-  deliveryEnabled: boolean
-  deliveryFee: string
-  exchangeEnabled: boolean
-  exchangeFee: string
-  exchangeBrands: string[]
-  exchangeFormats: string[]
-  gasSaleEnabled: boolean
-  gasSaleFee: string
-  gasSaleBrands: string[]
-  gasSaleFormats: string[]
-}
+import {
+  buildDepotFormState,
+  type DepotFormMode,
+  type DepotFormState,
+} from "@/lib/vendor-depot-form-state"
+import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 
 // Étapes du formulaire multiétapes
 const STEPS = [
@@ -65,62 +45,39 @@ const STEPS = [
   { id: 4, title: "Vérification", description: "Récapitulatif avant connexion" },
 ] as const
 
-function initialFormState(depot: VendorDepotDto | null, onboarding: VendorOnboardingDto | null): DepotFormState {
-  return {
-    name: depot?.name ?? onboarding?.pointName ?? "",
-    district: depot?.district ?? onboarding?.district ?? "",
-    address: depot?.address ?? onboarding?.address ?? "",
-    phone: depot?.phone ?? onboarding?.phone ?? "",
-    brands: depot?.brands ?? onboarding?.brands ?? [],
-    formats: depot?.formats ?? [],
-    deliveryEnabled: depot?.deliveryEnabled ?? false,
-    deliveryFee: depot?.deliveryFee?.toString() ?? "",
-    exchangeEnabled: depot?.exchangeEnabled ?? false,
-    exchangeFee: depot?.exchangeFee != null ? depot.exchangeFee.toString() : "",
-    exchangeBrands: depot?.exchangeBrands ?? [],
-    exchangeFormats: depot?.exchangeFormats ?? [],
-    gasSaleEnabled: depot?.gasSaleEnabled ?? false,
-    gasSaleFee: depot?.gasSaleFee != null ? depot.gasSaleFee.toString() : "",
-    gasSaleBrands: depot?.gasSaleBrands ?? [],
-    gasSaleFormats: depot?.gasSaleFormats ?? [],
-  }
-}
-
 export function VendorDepotManager({
+  mode,
   depot: initialDepot,
-  onboarding,
 }: {
+  mode: DepotFormMode
   depot: VendorDepotDto | null
-  onboarding: VendorOnboardingDto | null
 }) {
   const router = useRouter()
   const formRef = useRef<HTMLFormElement | null>(null)
 
   const [currentStep, setCurrentStep] = useState(1)
   const [form, setForm] = useState<DepotFormState>(() =>
-    initialFormState(initialDepot, onboarding)
+    buildDepotFormState(mode, initialDepot)
   )
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
   const [locating, setLocating] = useState(false)
 
-  // Resync quand les props serveur changent (après router.refresh)
+  // Resync quand les props serveur changent (après une navigation serveur)
   const [syncedSource, setSyncedSource] = useState({
+    mode,
     depot: initialDepot,
-    onboarding,
   })
-  if (syncedSource.depot !== initialDepot || syncedSource.onboarding !== onboarding) {
-    setSyncedSource({ depot: initialDepot, onboarding })
-    setForm(initialFormState(initialDepot, onboarding))
+  if (syncedSource.mode !== mode || syncedSource.depot !== initialDepot) {
+    setSyncedSource({ mode, depot: initialDepot })
+    setForm(buildDepotFormState(mode, initialDepot))
     setCurrentStep(1)
     setError(null)
-    setSuccess(null)
   }
 
-  const isCreation = !initialDepot
-  const depotId = initialDepot?.id
+  const isCreation = mode === "create"
+  const depotId = isCreation ? undefined : initialDepot?.id
 
   // ---------- Validation par étape ----------
   // Fonction PURE : elle retourne le message d'erreur (ou null) sans jamais
@@ -171,7 +128,6 @@ export function VendorDepotManager({
   const goToStep = (step: number) => {
     if (!canGoTo(step)) return
     setError(null)
-    setSuccess(null)
     setCurrentStep(step)
   }
 
@@ -191,8 +147,7 @@ export function VendorDepotManager({
     if (currentStep > 1) {
       setCurrentStep(currentStep - 1)
       setError(null)
-      setSuccess(null)
-    }
+      }
   }
 
   // ---------- Gestion de la géolocalisation (optionnelle, pas dans l'interface form) ----------
@@ -227,7 +182,6 @@ export function VendorDepotManager({
 
     setSaving(true)
     setError(null)
-    setSuccess(null)
 
     try {
       const body = {
@@ -255,28 +209,38 @@ export function VendorDepotManager({
         gasSaleFormats: form.gasSaleEnabled ? form.gasSaleFormats : [],
       }
 
-      await requestJson(
-        depotId ? `/api/depot/${depotId}` : "/api/depot/create",
-        {
-          method: depotId ? "PATCH" : "POST",
+      if (isCreation) {
+        await requestJson("/api/depot/create", {
+          method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
-        }
-      )
+        })
+      } else if (depotId) {
+        await requestJson(`/api/depot/${depotId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      } else {
+        throw new Error("Point de vente introuvable. Rechargez la page et réessayez.")
+      }
 
-      setSuccess(depotId ? "Dépôt mis à jour avec succès." : "Dépôt créé avec succès.")
-      toast.success(depotId ? "Dépôt mis à jour" : "Dépôt créé avec succès")
-      router.refresh()
+      toast.success(isCreation ? "Point de vente créé" : "Point de vente mis à jour")
+      router.push(
+        isCreation
+          ? "/dashboard/depot/points?created=1"
+          : `/dashboard/depot/points/${depotId}?updated=1`
+      )
     } catch (submitError) {
       setError(
         submitError instanceof Error
           ? submitError.message
-          : "Impossible d'enregistrer le dépôt. Réessayez."
+          : "Impossible d'enregistrer le point de vente. Réessayez."
       )
     } finally {
       setSaving(false)
     }
-  }, [form, depotId, router, saving])
+  }, [form, isCreation, depotId, router, saving])
 
   const currentStepConfig = STEPS.find((s) => s.id === currentStep)!
 
@@ -299,24 +263,28 @@ export function VendorDepotManager({
     <div className="space-y-4">
       {/* Header */}
       <VendorPageHeader
-        title={isCreation ? "Créer mon dépôt" : "Modifier mon dépôt"}
+        title={isCreation ? "Nouveau point de vente" : "Modifier le point de vente"}
         description={
           isCreation
-            ? "Configurez votre point de vente en 4 étapes simples."
-            : "Modifiez les informations de votre dépôt GazPoints."
+            ? "Créez un établissement indépendant en 4 étapes simples."
+            : `Modifiez uniquement les informations de ${initialDepot?.name ?? "ce point de vente"}.`
         }
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => router.push("/dashboard/vendeur")}
-              disabled={saving}
-            >
-              <ArrowLeft className="size-4 mr-2" aria-hidden />
-              Retour
-            </Button>
-          </>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              router.push(
+                isCreation
+                  ? "/dashboard/depot/points"
+                  : `/dashboard/depot/points/${depotId ?? ""}`
+              )
+            }
+            disabled={saving}
+          >
+            <ArrowLeft className="size-4 mr-2" aria-hidden />
+            Retour à la liste
+          </Button>
         }
       />
 
@@ -390,13 +358,6 @@ export function VendorDepotManager({
           message={error}
           onRetry={() => formRef.current?.requestSubmit()}
         />
-      )}
-
-      {/* Succès */}
-      {success && currentStep === STEPS.length && (
-        <VendorNotice tone="success">
-          {success}
-        </VendorNotice>
       )}
 
       {/* Formulaire multiétapes */}
@@ -863,7 +824,11 @@ export function VendorDepotManager({
                 className="flex-1 gap-2 h-11 text-lg font-extrabold tracking-tight shadow-xl shadow-primary/20 transition hover:shadow-2xl hover:scale-[1.01]"
               >
                 <Save className="size-5" aria-hidden />
-                {saving ? "Enregistrement…" : "Connecter le dépôt"}
+                {saving
+                  ? "Enregistrement…"
+                  : isCreation
+                    ? "Créer le point de vente"
+                    : "Enregistrer les modifications"}
               </Button>
             )}
           </div>

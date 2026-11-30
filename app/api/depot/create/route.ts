@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { pointDeVente, vendorOnboarding } from "@/db/schema"
+import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
 import {
   MAX_VENDOR_BRANDS,
@@ -190,28 +191,40 @@ export async function POST(req: NextRequest) {
     })
 
     // Le driver node-postgres n'expose pas db.batch() (contrairement au driver
-    // Neon HTTP). La transaction garantit la même atomicité : soit le dépôt et
-    // l'onboarding sont enregistrés, soit aucun des deux.
+    // Neon HTTP). La transaction garantit la même atomicité : insertion du
+    // point, puis éventuelle mise à jour du brouillon d'onboarding.
     await db.transaction(async (tx) => {
+      const [existingDepot] = await tx
+        .select({ id: pointDeVente.id })
+        .from(pointDeVente)
+        .where(eq(pointDeVente.vendorId, user.id))
+        .limit(1)
+
       await tx
         .insert(pointDeVente)
         .values(depotValues as typeof pointDeVente.$inferInsert)
-      await tx
-        .update(vendorOnboarding)
-        .set({
-          status: "completed",
-          pointDeVenteId: pointId,
-          pointName: name,
-          district,
-          address,
-          phone,
-          brands,
-          updatedAt: now,
-        })
-        .where(eq(vendorOnboarding.userId, user.id))
+
+      // Le brouillon d'onboarding décrit le premier établissement uniquement :
+      // les suivants restent des points indépendants et ne l'écrasent pas.
+      if (!existingDepot) {
+        await tx
+          .update(vendorOnboarding)
+          .set({
+            status: "completed",
+            pointDeVenteId: pointId,
+            pointName: name,
+            district,
+            address,
+            phone,
+            brands,
+            updatedAt: now,
+          })
+          .where(eq(vendorOnboarding.userId, user.id))
+      }
     })
 
     const point = await getDepotRowById(pointId)
+    await invalidateOnPointChange(user.id)
 
     return NextResponse.json({ point }, { status: 201 })
   } catch (err) {

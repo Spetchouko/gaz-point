@@ -371,7 +371,7 @@ export function VendorAvailabilityRegistered({
             <Button
               variant="ghost"
               size="sm"
-              render={<Link prefetch={false} href="/dashboard/depot">Gérer mon dépôt</Link>}
+              render={<Link prefetch={false} href={depot ? `/dashboard/depot/points/${depot.id}` : "/dashboard/depot/points/nouveau"}>Gérer mon point de vente</Link>}
             />
           </>
         }

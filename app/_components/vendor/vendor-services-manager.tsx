@@ -132,7 +132,7 @@ export function VendorServicesManager({ depot }: { depot: VendorDepotDto | null 
             actions={
               <Button
                 size="sm"
-                render={<Link prefetch={false} href="/dashboard/depot">Créer mon dépôt</Link>}
+                render={<Link prefetch={false} href="/dashboard/depot/points/nouveau">Créer mon point de vente</Link>}
               />
             }
           />
@@ -150,7 +150,7 @@ export function VendorServicesManager({ depot }: { depot: VendorDepotDto | null 
           <Button
             variant="outline"
             size="sm"
-            render={<Link prefetch={false} href="/dashboard/depot">Modifier le dépôt</Link>}
+            render={<Link prefetch={false} href={`/dashboard/depot/points/${depot.id}/modifier`}>Modifier le point de vente</Link>}
           />
         }
       />

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { db } from "@/db"
 import { pointDeVente } from "@/db/schema"
+import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
+import { vendorOwnsDepot } from "@/lib/vendor-depot-access"
 
 export async function PATCH(
   req: NextRequest,
@@ -20,14 +22,14 @@ export async function PATCH(
 
     const { id } = await params
 
-    // Verify ownership
+    // Verify ownership côté serveur, jamais à partir du navigateur.
     const [point] = await db
       .select({ id: pointDeVente.id, isActive: pointDeVente.isActive, vendorId: pointDeVente.vendorId })
       .from(pointDeVente)
       .where(eq(pointDeVente.id, id))
       .limit(1)
 
-    if (!point || point.vendorId !== user.id) {
+    if (!vendorOwnsDepot(point, user.id)) {
       return NextResponse.json({ error: "Dépôt introuvable" }, { status: 404 })
     }
 
@@ -41,7 +43,7 @@ export async function PATCH(
     await db
       .update(pointDeVente)
       .set({ isActive: newIsActive, updatedAt: new Date() })
-      .where(eq(pointDeVente.id, id))
+      .where(and(eq(pointDeVente.id, id), eq(pointDeVente.vendorId, user.id)))
 
     const updated = await db
       .select()
@@ -49,6 +51,7 @@ export async function PATCH(
       .where(eq(pointDeVente.id, id))
       .limit(1)
 
+    await invalidateOnPointChange(user.id)
     return NextResponse.json({ point: updated[0] })
   } catch (err) {
     console.error("[depot/toggle] error:", err)

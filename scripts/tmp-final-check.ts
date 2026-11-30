@@ -77,7 +77,8 @@ async function main() {
   console.log("\n2. Pages du dashboard vendeur")
   for (const path of [
     "/dashboard/vendeur",
-    "/dashboard/depot",
+    "/dashboard/depot/points",
+    "/dashboard/depot/points/nouveau",
     "/dashboard/depot/disponibilites",
     "/dashboard/depot/disponibilites-enregistrees",
     "/dashboard/depot/services",
@@ -87,10 +88,10 @@ async function main() {
     check(`${path} → 200`, response.status === 200, `status=${response.status}`)
   }
 
-  console.log("\n3. Rafraîchissement de /dashboard/depot (3 fois)")
+  console.log("\n3. Rafraîchissement de /dashboard/depot/points (3 fois)")
   let refreshOk = 0
   for (let i = 0; i < 3; i++) {
-    const { response } = await get("/dashboard/depot", asVendor)
+    const { response } = await get("/dashboard/depot/points", asVendor)
     if (response.status === 200 && !response.headers.get("location")) refreshOk++
   }
   check("3 rechargements à 200 sans redirection", refreshOk === 3, `${refreshOk}/3`)

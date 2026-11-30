@@ -9,6 +9,8 @@ import {
 } from "@/app/_components/vendor/vendor-ui"
 import { PackageSearch } from "lucide-react"
 
+const LIST_HREF = "/dashboard/depot/points"
+
 export default function DepotNotFound() {
   return (
     <div className="space-y-4">
@@ -20,9 +22,9 @@ export default function DepotNotFound() {
         <VendorEmptyState
           icon={PackageSearch}
           title="Aucune page à cet emplacement"
-          description="Le lien est peut-être obsolète. Revenez à la gestion de votre dépôt."
+          description="Le lien est peut-être obsolète. Revenez à la gestion de vos points de vente."
           actions={
-            <Button size="sm" render={<Link href="/dashboard/depot">Gérer mon dépôt</Link>} />
+            <Button size="sm" render={<Link href={LIST_HREF}>Mes points de vente</Link>} />
           }
         />
       </VendorSectionCard>
