@@ -26,7 +26,7 @@ const document: LegalDocument = {
   title: "Conditions d'utilisation",
   intro:
     "En naviguant sur GazPoints ou en créant un compte, vous acceptez ces conditions. Si vous ne êtes pas d'accord, merci de ne pas utiliser le service.",
-  updated: "13 mars 2026",
+  updated: "20 juin 2026",
   sections: [
     {
       id: "objet",
@@ -152,7 +152,7 @@ const document: LegalDocument = {
         "Pour toute question relative à ces conditions :",
       ],
       items: [
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Adresse", value: "Douala, Cameroun" },
         { term: "Site", value: "https://gazpoints.com/contact" },
       ],

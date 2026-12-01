@@ -4,7 +4,7 @@ import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { isValidReservationCodeLength } from "@/lib/reservation-code"
-import { calculateDepotTotal } from "@/lib/reservation-amount"
+import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
 
 export async function POST(req: NextRequest) {
   try {
@@ -79,8 +79,19 @@ export async function POST(req: NextRequest) {
     const effectiveStatus = isExpired && res.status === "confirmed" ? "expired" : res.status
 
     // Calculer depotAmount
+    // Pour les réservations existantes, on détermine le serviceType depuis amountType :
+    // - "consigne" avec gasSaleFee > 0 → gasSale (bouteille complète)
+    // - exchangeFee > 0 → exchange
+    // - défaut → recharge
+    const serviceType: ReservationServiceType =
+      res.amountType === "consigne" && (res.pointGasSaleFee ?? 0) > 0
+        ? "gasSale"
+        : (res.pointExchangeFee ?? 0) > 0
+        ? "exchange"
+        : "recharge"
+
     const depotAmount = calculateDepotTotal({
-      amountType: "reservation",
+      serviceType,
       gasPrice: res.dispoPrice,
       quantity: res.quantity,
       exchangeFee: res.pointExchangeFee ?? null,

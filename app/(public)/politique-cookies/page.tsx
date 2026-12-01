@@ -28,7 +28,7 @@ const document: LegalDocument = {
   title: "Politique relative aux cookies",
   intro:
     "Cette politique explique quels cookies et technologies de suivi sont utilisés sur GazPoints, à quelles fins, et comment vous pouvez les accepter, les refuser ou les supprimer. Elle complète la Politique de confidentialité.",
-  updated: "14 octobre 2026",
+  updated: "20 juin 2026",
   sections: [
     {
       id: "definition",
@@ -192,7 +192,7 @@ const document: LegalDocument = {
         "Pour toute question sur les cookies :",
       ],
       items: [
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Formulaire", value: "https://gazpoints.com/contact" },
       ],
     },

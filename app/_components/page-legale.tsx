@@ -53,11 +53,8 @@ export function PageLegale({ document }: { document: LegalDocument }) {
               Sommaire
             </h2>
             <ol className="mt-4 grid gap-2 sm:grid-cols-2">
-              {document.sections.map((section, index) => (
+              {document.sections.map((section) => (
                 <li key={section.id} className="flex gap-2 text-sm">
-                  <span className="tabular-nums text-muted-foreground">
-                    {String(index + 1).padStart(2, "0")}.
-                  </span>
                   <Link
                     href={`#${section.id}`}
                     className="text-pretty text-foreground transition-colors hover:text-primary"

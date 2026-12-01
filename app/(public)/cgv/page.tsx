@@ -26,7 +26,7 @@ const document: LegalDocument = {
   title: "Conditions générales de vente",
   intro:
     "Ces conditions régissent la souscription et l'utilisation de l'abonnement vendeur GazPoints (accès au tableau de bord de publication des disponibilités). Elles complètent les Conditions générales d'utilisation.",
-  updated: "13 octobre 2026",
+  updated: "20 juin 2026",
   sections: [
     {
       id: "objet",
@@ -93,7 +93,7 @@ const document: LegalDocument = {
       ],
       list: [
         "Depuis son tableau de bord (bouton « Résilier l'abonnement »).",
-        "Ou par email à contact@gazpoints.com.",
+        "Ou par email à gazpoints@gmail.com.",
       ],
     },
     {
@@ -125,7 +125,7 @@ const document: LegalDocument = {
       paragraphs: [
         "Aucun remboursement n'est dû pour :",
         "Un remboursement (total ou partiel de la dernière mensualité) peut être envisagé uniquement en cas de :",
-        "Toute demande de remboursement doit être formulée par écrit à contact@gazpoints.com sous 30 jours suivant l'événement.",
+        "Toute demande de remboursement doit être formulée par écrit à gazpoints@gmail.com sous 30 jours suivant l'événement.",
       ],
       list: [
         "Période d'abonnement déjà commencée (mensualité non proratisable).",
@@ -140,7 +140,7 @@ const document: LegalDocument = {
       id: "service-apres-vente",
       title: "9. Service après-vente et support",
       paragraphs: [
-        "Le support vendeur est assuré par email : contact@gazpoints.com.",
+        "Le support vendeur est assuré par email : gazpoints@gmail.com.",
         "Délai de réponse visé : 2 jours ouvrés (hors week-ends et jours fériés camerounais).",
         "Aucun support téléphonique ni sur site n'est inclus dans l'abonnement de base.",
       ],
@@ -168,7 +168,7 @@ const document: LegalDocument = {
         "Pour toute question relative à l'abonnement, la facturation ou les CGV :",
       ],
       items: [
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Formulaire", value: "https://gazpoints.com/contact" },
         { term: "Adresse", value: "GazPoints – Douala, Cameroun" },
       ],

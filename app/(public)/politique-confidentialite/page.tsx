@@ -28,7 +28,7 @@ const document: LegalDocument = {
   title: "Politique de confidentialité",
   intro:
     "GazPoints attache une importance capitale à la protection de vos données personnelles. Cette politique explique quelles données nous collectons, pourquoi, comment nous les protégeons et quels sont vos droits. Elle s'applique à tous les utilisateurs du site et de l'application GazPoints.",
-  updated: "14 octobre 2026",
+  updated: "20 juin 2026",
   sections: [
     {
       id: "responsable",
@@ -37,7 +37,7 @@ const document: LegalDocument = {
         "GazPoints, équipe basée à Douala, Cameroun, est responsable du traitement de vos données personnelles.",
       ],
       items: [
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Adresse", value: "Douala, Cameroun" },
       ],
     },
@@ -151,7 +151,7 @@ const document: LegalDocument = {
       title: "7. Vos droits",
       paragraphs: [
         "Vous disposez des droits suivants sur vos données personnelles :",
-        "Pour exercer vos droits, contactez-nous à contact@gazpoints.com en précisant votre demande et votre identité (email du compte). Nous répondons sous 30 jours.",
+        "Pour exercer vos droits, contactez-nous à gazpoints@gmail.com en précisant votre demande et votre identité (email du compte). Nous répondons sous 30 jours.",
       ],
       list: [
         "Accès : obtenir une copie de vos données.",
@@ -193,7 +193,7 @@ const document: LegalDocument = {
         "Si vous estimez que vos droits ne sont pas respectés, vous pouvez introduire une réclamation auprès de l'autorité de protection des données compétente au Cameroun.",
       ],
       items: [
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Formulaire", value: "https://gazpoints.com/contact" },
         { term: "Adresse", value: "Douala, Cameroun" },
       ],

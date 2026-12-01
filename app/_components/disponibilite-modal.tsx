@@ -47,7 +47,7 @@ import {
   type DisponibiliteServiceKey,
 } from "@/lib/disponibilite-view"
 import type { SearchResultItem } from "@/lib/search-service"
-import { calculateReservationAmount, calculateDepotTotal, RESERVATION_UNIT_AMOUNT, RESERVATION_FEE_FLAT, type DepotAmountType } from "@/lib/reservation-amount"
+import { calculateReservationAmount, calculateDepotTotal, RESERVATION_UNIT_AMOUNT, RESERVATION_FEE_FLAT } from "@/lib/reservation-amount"
 import { copyReservationCode } from "@/lib/reservation-clipboard"
 import { cn } from "@/lib/utils"
 
@@ -215,20 +215,16 @@ export default function DisponibiliteModal({
   // Calcul du total à payer au dépôt selon les services sélectionnés
   // Utilise la fonction centralisée calculateDepotTotal
   const servicesTotal = useMemo(() => {
-    // Déterminer le type de montant selon le service principal
-    const amountType: DepotAmountType = mainService === "gasSale" 
-      ? "gasSale" 
-      : mainService === "exchange" 
-        ? "exchange" 
-        : "reservation"
-
     // Déterminer quel frais d'échange/vente s'applique selon le service principal
     const applicableExchangeFee = mainService === "exchange" ? exchangeFee : 0
     const applicableGasSaleFee = mainService === "gasSale" ? gasSaleFee : 0
     const applicableDeliveryFee = hasDelivery ? deliveryFee : 0
 
+    // Déterminer le serviceType pour calculateDepotTotal
+    const serviceType = mainService === "gasSale" || mainService === "exchange" ? mainService : "recharge"
+
     const depotTotal = calculateDepotTotal({
-      amountType,
+      serviceType,
       gasPrice: gasPrice > 0 ? gasPrice : null,
       quantity,
       exchangeFee: applicableExchangeFee > 0 ? applicableExchangeFee : null,
@@ -239,42 +235,25 @@ export default function DisponibiliteModal({
     // Construire le breakdown pour l'affichage
     const breakdown: { label: string; amount: number }[] = []
     
-    // Composante commerciale selon le type de service
-    switch (amountType) {
-      case "gasSale":
-        // Achat de bouteille complète : le prix de la bouteille complète (consigne + gaz)
-        // défini par le vendeur via gasSaleFee. NE PAS afficher gasPrice.
-        if (gasSaleFee > 0) {
-          breakdown.push({ 
-            label: `Bouteille complète (${view.format ?? ""}) × ${quantity}`, 
-            amount: gasSaleFee * quantity 
-          })
-        }
-        break
-        
-      case "exchange":
-        // Échange : prix du gaz sur la disponibilité + frais d'échange
-        if (gasPrice > 0) {
-          breakdown.push({ 
-            label: `Gaz (${view.format ?? ""}) × ${quantity}`, 
-            amount: gasPrice * quantity 
-          })
-        }
-        if (exchangeFee > 0) {
-          breakdown.push({ label: `Frais d'échange × ${quantity}`, amount: exchangeFee * quantity })
-        }
-        break
-        
-      case "reservation":
-      default:
-        // Recharge / achat de gaz : prix du gaz sur la disponibilité
-        if (gasPrice > 0) {
-          breakdown.push({ 
-            label: `Recharge gaz (${view.format ?? ""}) × ${quantity}`, 
-            amount: gasPrice * quantity 
-          })
-        }
-        break
+    // PRIX COMMERCIAL selon le type de service :
+    if (serviceType === "gasSale") {
+      // Achat bouteille complète : afficher gasSaleFee comme prix de la bouteille complète
+      if (gasSaleFee > 0) {
+        breakdown.push({ label: `Bouteille de gaz complète (${view.format ?? ""}) × ${quantity}`, amount: gasSaleFee * quantity })
+      }
+    } else if (serviceType === "exchange") {
+      // Échange : afficher le prix du gaz (recharge) + frais d'échange
+      if (gasPrice > 0) {
+        breakdown.push({ label: `Recharge gaz (${view.format ?? ""}) × ${quantity}`, amount: gasPrice * quantity })
+      }
+      if (exchangeFee > 0) {
+        breakdown.push({ label: `Frais d'échange × ${quantity}`, amount: exchangeFee * quantity })
+      }
+    } else {
+      // Recharge (défaut) : afficher le prix du gaz
+      if (gasPrice > 0) {
+        breakdown.push({ label: `Recharge gaz (${view.format ?? ""}) × ${quantity}`, amount: gasPrice * quantity })
+      }
     }
     
     // Frais de réservation (500 FCFA forfaitaire) - TOUJOURS affiché
@@ -324,6 +303,7 @@ export default function DisponibiliteModal({
         format: view.format,
         quantity,
         amountType: "reservation",
+        serviceType: mainService === "gasSale" || mainService === "exchange" ? mainService : "recharge",
       })
       setReservation(result)
       onStepChange("confirmation")

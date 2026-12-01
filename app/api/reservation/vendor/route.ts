@@ -4,7 +4,7 @@ import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, desc, and, inArray, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
-import { calculateDepotTotal } from "@/lib/reservation-amount"
+import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
 
 export async function GET(req: NextRequest) {
   try {
@@ -129,8 +129,19 @@ export async function GET(req: NextRequest) {
       }
 
       // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
+      // Pour les réservations existantes, on détermine le serviceType depuis amountType :
+      // - "consigne" avec gasSaleFee > 0 → gasSale (bouteille complète)
+      // - exchangeFee > 0 → exchange
+      // - défaut → recharge
+      const serviceType: ReservationServiceType =
+        r.amountType === "consigne" && (r.pointGasSaleFee ?? 0) > 0
+          ? "gasSale"
+          : (r.pointExchangeFee ?? 0) > 0
+          ? "exchange"
+          : "recharge"
+
       const depotAmount = r.depotAmount ?? calculateDepotTotal({
-        amountType: "reservation",
+        serviceType,
         gasPrice: r.dispoPrice,
         quantity: r.quantity,
         exchangeFee: r.pointExchangeFee ?? null,

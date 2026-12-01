@@ -16,7 +16,7 @@ import {
   buildNotificationLink,
   createNotification,
 } from "@/lib/notifications"
-import { calculateReservationAmount, calculateDepotTotal } from "@/lib/reservation-amount"
+import { calculateReservationAmount, calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
 import { serverCache, cacheKeys, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
 const RESERVATION_EXPIRY_MINUTES = 1440 // 24 heures
@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
       format?: string
       quantity?: number
       amountType?: "reservation" | "consigne" | "mixed"
+      serviceType?: "recharge" | "exchange" | "gasSale"
     } | null
 
     if (!body) {
@@ -109,6 +110,11 @@ export async function POST(req: NextRequest) {
       )
     }
     const quantity = rawQuantity
+    // Type de service principal (détermine quel prix utiliser)
+    const serviceType: ReservationServiceType =
+      body.serviceType === "gasSale" || body.serviceType === "exchange"
+        ? body.serviceType
+        : "recharge"
     // Prix du gaz (récupéré depuis la disponibilité plus bas)
     let gasPrice: number | null = null
     // Frais de réservation (plateforme) - forfaitaire 500 FCFA
@@ -295,8 +301,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Calculer le montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
+    // Le serviceType détermine quel prix commercial utiliser :
+    // - gasSale : gasSaleFee (prix bouteille complète), PAS gasPrice
+    // - exchange : gasPrice + exchangeFee
+    // - recharge (défaut) : gasPrice
     const depotTotal = calculateDepotTotal({
-      amountType: "reservation",
+      serviceType,
       gasPrice,
       quantity,
       exchangeFee: point.exchangeFee ?? null,

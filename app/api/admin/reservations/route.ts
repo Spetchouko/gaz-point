@@ -3,7 +3,7 @@ import { db } from "@/db"
 import { reservation, user, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, count, desc, ilike, or, and } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
-import { calculateDepotTotal } from "@/lib/reservation-amount"
+import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
 
 export async function GET(req: NextRequest) {
   try {
@@ -81,17 +81,30 @@ export async function GET(req: NextRequest) {
       .offset((page - 1) * pageSize)
 
     // Calculer depotAmount pour chaque réservation
-    const reservationsWithDepotAmount = reservations.map((r) => ({
-      ...r,
-      depotAmount: calculateDepotTotal({
-        amountType: "reservation",
-        gasPrice: r.dispoPrice,
-        quantity: r.quantity,
-        exchangeFee: r.pointExchangeFee ?? null,
-        gasSaleFee: r.pointGasSaleFee ?? null,
-        deliveryFee: r.pointDeliveryFee ?? null,
-      }),
-    }))
+    const reservationsWithDepotAmount = reservations.map((r) => {
+      // Pour les réservations existantes, on détermine le serviceType depuis amountType :
+      // - "consigne" avec gasSaleFee > 0 → gasSale (bouteille complète)
+      // - exchangeFee > 0 → exchange
+      // - défaut → recharge
+      const serviceType: ReservationServiceType =
+        r.amountType === "consigne" && (r.pointGasSaleFee ?? 0) > 0
+          ? "gasSale"
+          : (r.pointExchangeFee ?? 0) > 0
+          ? "exchange"
+          : "recharge"
+
+      return {
+        ...r,
+        depotAmount: calculateDepotTotal({
+          serviceType,
+          gasPrice: r.dispoPrice,
+          quantity: r.quantity,
+          exchangeFee: r.pointExchangeFee ?? null,
+          gasSaleFee: r.pointGasSaleFee ?? null,
+          deliveryFee: r.pointDeliveryFee ?? null,
+        }),
+      }
+    })
 
     return NextResponse.json({
       reservations: reservationsWithDepotAmount,
