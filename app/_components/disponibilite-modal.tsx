@@ -47,7 +47,7 @@ import {
   type DisponibiliteServiceKey,
 } from "@/lib/disponibilite-view"
 import type { SearchResultItem } from "@/lib/search-service"
-import { calculateReservationAmount, calculateDepotTotal, RESERVATION_UNIT_AMOUNT, RESERVATION_FEE_FLAT } from "@/lib/reservation-amount"
+import { calculateReservationAmount, calculateDepotTotal, RESERVATION_UNIT_AMOUNT, RESERVATION_FEE_FLAT, type DepotAmountType } from "@/lib/reservation-amount"
 import { copyReservationCode } from "@/lib/reservation-clipboard"
 import { cn } from "@/lib/utils"
 
@@ -215,12 +215,20 @@ export default function DisponibiliteModal({
   // Calcul du total à payer au dépôt selon les services sélectionnés
   // Utilise la fonction centralisée calculateDepotTotal
   const servicesTotal = useMemo(() => {
+    // Déterminer le type de montant selon le service principal
+    const amountType: DepotAmountType = mainService === "gasSale" 
+      ? "gasSale" 
+      : mainService === "exchange" 
+        ? "exchange" 
+        : "reservation"
+
     // Déterminer quel frais d'échange/vente s'applique selon le service principal
     const applicableExchangeFee = mainService === "exchange" ? exchangeFee : 0
     const applicableGasSaleFee = mainService === "gasSale" ? gasSaleFee : 0
     const applicableDeliveryFee = hasDelivery ? deliveryFee : 0
 
     const depotTotal = calculateDepotTotal({
+      amountType,
       gasPrice: gasPrice > 0 ? gasPrice : null,
       quantity,
       exchangeFee: applicableExchangeFee > 0 ? applicableExchangeFee : null,
@@ -231,15 +239,42 @@ export default function DisponibiliteModal({
     // Construire le breakdown pour l'affichage
     const breakdown: { label: string; amount: number }[] = []
     
-    // Prix du gaz
-    if (gasPrice > 0) {
-      if (mainService === "gasSale") {
-        breakdown.push({ label: `Bouteille de gaz (${view.format ?? ""}) × ${quantity}`, amount: gasPrice * quantity })
-      } else if (mainService === "exchange") {
-        breakdown.push({ label: `Échange bouteille (${view.format ?? ""})`, amount: gasPrice })
-      } else {
-        breakdown.push({ label: `Bouteille de gaz (${view.format ?? ""}) × ${quantity}`, amount: gasPrice * quantity })
-      }
+    // Composante commerciale selon le type de service
+    switch (amountType) {
+      case "gasSale":
+        // Achat de bouteille complète : le prix de la bouteille complète (consigne + gaz)
+        // défini par le vendeur via gasSaleFee. NE PAS afficher gasPrice.
+        if (gasSaleFee > 0) {
+          breakdown.push({ 
+            label: `Bouteille complète (${view.format ?? ""}) × ${quantity}`, 
+            amount: gasSaleFee * quantity 
+          })
+        }
+        break
+        
+      case "exchange":
+        // Échange : prix du gaz sur la disponibilité + frais d'échange
+        if (gasPrice > 0) {
+          breakdown.push({ 
+            label: `Gaz (${view.format ?? ""}) × ${quantity}`, 
+            amount: gasPrice * quantity 
+          })
+        }
+        if (exchangeFee > 0) {
+          breakdown.push({ label: `Frais d'échange × ${quantity}`, amount: exchangeFee * quantity })
+        }
+        break
+        
+      case "reservation":
+      default:
+        // Recharge / achat de gaz : prix du gaz sur la disponibilité
+        if (gasPrice > 0) {
+          breakdown.push({ 
+            label: `Recharge gaz (${view.format ?? ""}) × ${quantity}`, 
+            amount: gasPrice * quantity 
+          })
+        }
+        break
     }
     
     // Frais de réservation (500 FCFA forfaitaire) - TOUJOURS affiché
@@ -248,17 +283,7 @@ export default function DisponibiliteModal({
       amount: RESERVATION_FEE_FLAT 
     })
     
-    // Frais d'échange (PAR BOUTEILLE)
-    if (mainService === "exchange" && exchangeFee > 0) {
-      breakdown.push({ label: `Frais d'échange × ${quantity}`, amount: exchangeFee * quantity })
-    }
-    
-    // Frais de vente bouteille (PAR BOUTEILLE)
-    if (mainService === "gasSale" && gasSaleFee > 0) {
-      breakdown.push({ label: `Frais de vente bouteille × ${quantity}`, amount: gasSaleFee * quantity })
-    }
-    
-    // Livraison (PAR BOUTEILLE)
+    // Livraison (PAR BOUTEILLE) - s'applique à tous les types
     if (hasDelivery && deliveryFee > 0) {
       breakdown.push({ label: `Livraison à domicile × ${quantity}`, amount: deliveryFee * quantity })
     }

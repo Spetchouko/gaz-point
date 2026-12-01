@@ -130,6 +130,7 @@ export async function GET(req: NextRequest) {
 
       // Calculer le montant total au dépôt (gaz + frais réservation 500 forfaitaire + services)
       const depotAmount = r.depotAmount ?? calculateDepotTotal({
+        amountType: "reservation",
         gasPrice: r.dispoPrice,
         quantity: r.quantity,
         exchangeFee: r.pointExchangeFee ?? null,

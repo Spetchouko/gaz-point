@@ -20,6 +20,7 @@ type CreateReservationInput = {
   format?: string | null
   quantity?: number
   amountType?: "reservation" | "consigne" | "mixed"
+  depotAmountType?: "reservation" | "exchange" | "gasSale"
 }
 
 type CreateReservationResponse = {
@@ -65,6 +66,7 @@ export async function createClientReservation(
         format: input.format ?? undefined,
         quantity: input.quantity ?? 1,
         amountType: input.amountType ?? "reservation",
+        depotAmountType: input.depotAmountType ?? "reservation",
       }),
     }
   )

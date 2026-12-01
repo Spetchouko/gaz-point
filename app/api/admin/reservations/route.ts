@@ -84,6 +84,7 @@ export async function GET(req: NextRequest) {
     const reservationsWithDepotAmount = reservations.map((r) => ({
       ...r,
       depotAmount: calculateDepotTotal({
+        amountType: "reservation",
         gasPrice: r.dispoPrice,
         quantity: r.quantity,
         exchangeFee: r.pointExchangeFee ?? null,

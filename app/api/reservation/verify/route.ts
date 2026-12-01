@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
 
     // Calculer depotAmount
     const depotAmount = calculateDepotTotal({
+      amountType: "reservation",
       gasPrice: res.dispoPrice,
       quantity: res.quantity,
       exchangeFee: res.pointExchangeFee ?? null,
