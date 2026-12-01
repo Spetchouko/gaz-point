@@ -37,15 +37,17 @@ export async function GET(req: NextRequest) {
       conditions.push(eq(user.isActive, false))
     }
 
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined
+
+    // Une seule requête pour le total filtré
     const [totalResult] = await db
       .select({ count: count() })
       .from(user)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .catch(() => [{ count: 0 }])
+      .where(whereClause)
 
-    const total = totalResult.count ?? 0
+    const total = Number(totalResult?.count ?? 0)
 
-    // Une seule requête groupée pour toutes les statistiques globales
+    // Une seule requête groupée pour toutes les statistiques globales (tous les utilisateurs, sans filtre)
     const [statsRow] = await db
       .select({
         total: sql<number>`count(*)::int`,
@@ -55,8 +57,14 @@ export async function GET(req: NextRequest) {
         collaborateurs: sql<number>`count(*) filter (where ${user.role} = 'collaborateur')::int`,
       })
       .from(user)
-      .catch(() => [])
-    const stats = statsRow ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 }
+
+    const stats = {
+      total: Number(statsRow?.total ?? 0),
+      clients: Number(statsRow?.clients ?? 0),
+      vendors: Number(statsRow?.vendors ?? 0),
+      admins: Number(statsRow?.admins ?? 0),
+      collaborateurs: Number(statsRow?.collaborateurs ?? 0),
+    }
 
     const users = await db
       .select({
@@ -72,7 +80,7 @@ export async function GET(req: NextRequest) {
         approvalStatus: user.approvalStatus,
       })
       .from(user)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .where(whereClause)
       .orderBy(desc(user.createdAt))
       .limit(Math.max(pageSize, 1))
       .offset((page - 1) * pageSize)

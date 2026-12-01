@@ -128,6 +128,7 @@ export default function AdminUsersPage() {
     async function loadUsers() {
       try {
         setLoading(true)
+        setError(null)
         const params = new URLSearchParams()
         if (filterStatus !== "all") params.set("status", filterStatus)
         if (filterRole !== "all") params.set("role", filterRole)
@@ -146,11 +147,9 @@ export default function AdminUsersPage() {
           setUsers(data.users ?? [])
           setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
           setStats(data.stats ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 })
-          setStats(data.stats ?? { total: 0, clients: 0, vendors: 0, admins: 0, collaborateurs: 0 })
-          setError(null)
         }
       } catch {
-        if (!cancelled) setError("Impossible de charger les utilisateurs")
+        if (!cancelled) setError("Impossible de charger les utilisateurs. Réessayez.")
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -261,21 +260,6 @@ export default function AdminUsersPage() {
     }
   }
 
-  const filteredUsers = users.filter((u) => {
-    if (debouncedSearch) {
-      const q = debouncedSearch.toLowerCase()
-      return u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
-    }
-    return true
-  }).filter((u) => {
-    if (filterStatus === "active") return u.isActive
-    if (filterStatus === "inactive") return !u.isActive
-    return true
-  }).filter((u) => {
-    if (filterRole !== "all") return u.role === filterRole
-    return true
-  })
-
   const formatDate = (dateString: string | null) => {
     if (!dateString) return "—"
     return new Date(dateString).toLocaleDateString("fr-FR", {
@@ -295,6 +279,7 @@ export default function AdminUsersPage() {
     return (
       <div className="flex flex-col items-center justify-center py-12">
         <Spinner size="lg" />
+        <p className="text-muted-foreground mt-4">Chargement des utilisateurs…</p>
       </div>
     )
   }
@@ -320,6 +305,14 @@ export default function AdminUsersPage() {
           <CardContent className="p-4">
             <AlertCircle className="size-4 mr-2 text-destructive" />
             <span className="text-sm text-destructive">{error}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              onClick={() => { setError(null); window.location.reload() }}
+            >
+              Réessayer
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -366,7 +359,7 @@ export default function AdminUsersPage() {
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
-                placeholder="Rechercher par nom ou email..."
+                placeholder="Rechercher par nom ou email…"
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
@@ -411,14 +404,14 @@ export default function AdminUsersPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredUsers.length === 0 ? (
+                {users.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-8 text-center text-muted-foreground">
                       Aucun utilisateur trouvé
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((u) => (
+                  users.map((u) => (
                     <tr key={u.id} className="border-b">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
@@ -496,7 +489,7 @@ export default function AdminUsersPage() {
               </tbody>
             </table>
           </div>
-        <TablePagination pagination={pagination} onPageChange={setPage} />
+          <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
 
@@ -550,7 +543,7 @@ export default function AdminUsersPage() {
                   <FormItem>
                     <FormLabel>Numéro de téléphone</FormLabel>
                     <FormControl>
-                      <Input type="tel" {...field} value={field.value ?? ""} placeholder="+237 ..." />
+                      <Input type="tel" {...field} value={field.value ?? ""} placeholder="+237 …" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

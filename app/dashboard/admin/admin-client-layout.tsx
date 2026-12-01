@@ -33,7 +33,6 @@ export function DashboardAdminClientLayout({
   const [apiPermissions, setApiPermissions] = useState<Set<string>>(
     () => new Set<string>()
   );
-  const router = useRouter();
 
   // Charger les permissions réelles depuis l'API protégée (collaborateur a des
   // permissions assignées, admin a tous les modules). Les permissions admin sont
@@ -70,19 +69,12 @@ export function DashboardAdminClientLayout({
     };
   }, []);
 
-  // Si la session est définitivement invalide (expiration en cours de navigation),
-  // rediriger vers la connexion admin. Pendant le chargement, on affiche le contenu
-  // pour éviter le clignotement : le middleware a déjà protégé la route côté serveur.
-  useEffect(() => {
-    if (isLoading) {
-      return;
-    }
-    if (!isAuthenticated || !user) {
-      router.push("/connexion-admin");
-      return;
-    }
-  }, [isLoading, isAuthenticated, user, router]);
-
+  // Aucune redirection côté client : la protection de route est assurée
+  // côté serveur par requireAdmin() dans AdminLayout. Un redirect client
+  // supplémentaire provoquerait un flicker vers /connexion-admin à chaque
+  // rechargement transitoire de la session Better Auth (focus fenêtre,
+  // navigation entre pages). Si la session expire réellement, les appels API
+  // suivants renverront 401/403 et pourront être gérés au cas par cas.
   const dashboardUser: DashboardUser | undefined = sessionUser
     ? {
         id: sessionUser.id,

@@ -7,25 +7,16 @@ import {
   Users,
   Store,
   Package,
-  Clock,
   Calendar,
-  CheckCircle2,
-  Activity,
+  Clock,
   AlertCircle,
-  TrendingUp,
-  TrendingDown,
   MapPin,
-  Archive,
-  Shield,
-  BarChart3,
-  Calendar as CalendarIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -45,7 +36,6 @@ import {
   Tooltip,
 } from "recharts";
 import { AdminPageHeader, AdminStatCard, AdminCard, AdminBadge } from "@/app/_components/dashboard/admin";
-import { HealthStatus } from "@/app/_components/dashboard/admin/HealthStatus";
 
 interface OverviewStats {
   users: {
@@ -77,48 +67,21 @@ interface OverviewStats {
     cancelled: number;
     month: number;
   };
-  visitors: {
-    unique: number;
-  };
   revenue: {
     confirmed: number;
   };
-  period: { from: string; to: string };
   charts: {
     reservationsByDay: Array<{ date: string; count: number }>;
     usersByDay: Array<{ date: string; count: number }>;
   };
 }
 
-/** Activité récente éventuellement fournie par l'API */
-interface RecentActivityItem {
-  id: string;
-  type: string;
-  createdAt: string;
-}
-
-function isRecentActivity(value: unknown): value is RecentActivityItem[] {
-  return Array.isArray(value);
-}
-
-/** Formatage français des dates */
 const formatDateFr = (iso: string) => {
   return new Date(iso).toLocaleDateString("fr-FR", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
   });
-};
-
-/** Détermine la tendance comparant deux valeurs */
-const computeTrend = (current: number, previous: number) => {
-  if (previous === 0) {
-    return { change: null, trend: null };
-  }
-  const change = Math.round(((current - previous) / previous) * 100);
-  if (change > 0) return { change, trend: "up" };
-  if (change < 0) return { change, trend: "down" };
-  return { change: 0, trend: "neutral" };
 };
 
 export default function AdminOverviewPage() {
@@ -167,7 +130,7 @@ export default function AdminOverviewPage() {
     return (
       <div className="flex flex-col items-center justify-center py-12">
         <Spinner size="lg" />
-        <p className="text-muted-foreground mt-4">Chargement des statistiques...</p>
+        <p className="text-muted-foreground mt-4">Chargement des statistiques…</p>
       </div>
     );
   }
@@ -175,9 +138,7 @@ export default function AdminOverviewPage() {
   if (error || !stats) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
-        <div className="size-12 text-muted-foreground mb-4">
-          <Activity className="size-12 animate-pulse" />
-        </div>
+        <AlertCircle className="size-12 text-muted-foreground mb-4" />
         <p className="text-sm text-muted-foreground">{error || "Erreur inconnue"}</p>
         <Button onClick={() => window.location.reload()} variant="outline">
           Réessayer
@@ -188,19 +149,15 @@ export default function AdminOverviewPage() {
 
   const u = stats.users;
   const p = stats.points;
-  const recentActivity =
-    "recentActivity" in stats && isRecentActivity(stats.recentActivity)
-      ? stats.recentActivity
-      : [];
   const d = stats.disponibilites;
   const r = stats.reservations;
   const rev = stats.revenue;
 
   return (
-    <div className="admin-section">
+    <div className="admin-section space-y-8">
       {/* Page Header */}
       <AdminPageHeader
-        title="Tableau de bord"
+        title="Vue d'ensemble"
         subtitle="Statistiques et activité de la plateforme GazPoints"
         icon={<LayoutDashboard className="size-5" />}
         actions={
@@ -247,9 +204,8 @@ export default function AdminOverviewPage() {
         </div>
       )}
 
-      {/* Stats Grid */}
-      <div className="admin-grid admin-grid--6">
-        {/* Card 1: Utilisateurs */}
+      {/* Indicateurs principaux */}
+      <div className="admin-grid admin-grid--4">
         <AdminStatCard
           title="Utilisateurs"
           value={u.total}
@@ -257,84 +213,72 @@ export default function AdminOverviewPage() {
           iconColor="blue"
           label="Utilisateurs inscrits"
           badge={{ label: `${u.clients} clients`, variant: "info" }}
-          trend={{ value: u.newUsersPeriod, label: "nouveaux ce mois", up: u.newUsersPeriod > 0 }}
           link="/dashboard/admin/utilisateurs"
         />
-
-        {/* Card 2: Vendeurs - nouveaux inscriptions ce mois */}
         <AdminStatCard
-          title="Vendeurs"
-          value={u.newVendorsPeriod}
+          title="Vendeurs actifs"
+          value={u.vendors}
           icon={<Store className="size-5" />}
           iconColor="orange"
-          label="Nouveaux vendeurs ce mois"
-          badge={{ label: `${u.vendors} vendeurs au total`, variant: "info" }}
-          trend={{ value: u.newVendorsPeriod, label: "nouvelles inscriptions", up: u.newVendorsPeriod > 0 }}
+          label={`${u.newVendorsPeriod} nouveaux ce mois`}
+          badge={{ label: `${u.active} actifs`, variant: "success" }}
           link="/dashboard/admin/vendeurs"
         />
-
-        {/* Card 3: Points de vente créés ce mois */}
         <AdminStatCard
           title="Points de vente"
-          value={p.createdPeriod}
+          value={p.total}
           icon={<MapPin className="size-5" />}
           iconColor="green"
-          label="Créés ce mois"
-          badge={{ label: `${p.total} au total`, variant: "success" }}
-          trend={{ value: p.createdPeriod, label: "créés ce mois", up: p.createdPeriod >= 0 }}
+          label={`${p.createdPeriod} créés ce mois`}
+          badge={{ label: `${p.active} actifs`, variant: "info" }}
           link="/dashboard/admin/points-de-vente"
         />
-
-        {/* Card 4: Disponibilités publiées ce mois */}
         <AdminStatCard
           title="Disponibilités"
-          value={d.publishedPeriod}
+          value={d.total}
           icon={<Package className="size-5" />}
           iconColor="purple"
-          label="Publiées ce mois"
+          label={`${d.publishedPeriod} publiées ce mois`}
           badge={{ label: `${d.active} actives`, variant: "info" }}
-          trend={{ value: d.publishedPeriod, label: "publiées ce mois", up: d.publishedPeriod >= 0 }}
           link="/dashboard/admin/disponibilites"
         />
-
-        {/* Card 5: Réservations */}
         <AdminStatCard
           title="Réservations"
-          value={r.month}
+          value={r.total}
           icon={<Calendar className="size-5" />}
           iconColor="red"
-          label="${r.total} ce mois"
+          label={`${r.month} ce mois`}
           badge={{
             variant: "warning",
-            label: `${r.confirmed} confirmées • ${r.pending} en attente • ${r.cancelled} annulées`,
+            label: `${r.confirmed} confirmées • ${r.pending} en attente`,
           }}
-          trend={{ value: r.month, label: "ce mois", up: r.month >= 0 }}
           link="/dashboard/admin/reservations"
         />
-
-        {/* Card 6: Revenus réels encaissés */}
         <AdminStatCard
-          title="Revenus"
-          value={rev.confirmed.toLocaleString()}
-          icon={<Package className="size-5" />}
-          iconColor="emerald"
-          label="FCFA encaissés"
-          badge={{ label: "Réservations validées", variant: "success" }}
-          trend={{ value: 0, label: "vs période précédente", up: true }}
-          link="/dashboard/admin/analytics"
+          title="En attente de validation"
+          value={r.pending}
+          icon={<Clock className="size-5" />}
+          iconColor="orange"
+          label="Réservations à traiter"
+          badge={{ label: "Requiert une action", variant: "warning" }}
+          link="/dashboard/admin/reservations?status=pending"
         />
       </div>
 
       <Separator className="admin-separator" />
 
-      {/* Charts Section */}
-      <section className="admin-grid admin-grid--2">
-        {/* Reservations Chart */}
-        <AdminCard title="Réservations par jour" description="Évolution des réservations sur la période sélectionnée" icon={<CalendarIcon className="size-5" />}>
+      {/* Activité récente + Graphiques */}
+      <div className="admin-grid admin-grid--2">
+        {/* Graphique réservations */}
+        <AdminCard
+          title="Réservations par jour"
+          description="Évolution des réservations sur la période sélectionnée"
+          icon={<Calendar className="size-5" />}
+        >
           <div className="h-72 w-full">
             {stats.charts.reservationsByDay.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
-                <CalendarIcon className="size-12 mb-2 text-muted-foreground/30" />
+                <Calendar className="size-12 mb-2 text-muted-foreground/30" />
                 <p className="text-sm">Aucune réservation sur cette période</p>
               </div>
             ) : (
@@ -348,7 +292,6 @@ export default function AdminOverviewPage() {
                       backgroundColor: "#fff",
                       border: "1px solid #e5e5e5",
                       borderRadius: "8px",
-                      boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                     }}
                     formatter={(value) => [
                       Number(value ?? 0).toLocaleString(),
@@ -362,8 +305,12 @@ export default function AdminOverviewPage() {
           </div>
         </AdminCard>
 
-        {/* Users Chart */}
-        <AdminCard title="Nouveaux utilisateurs par jour" description="Inscriptions (clients, vendeurs, collaborateurs) sur la période" icon={<Users className="size-5" />}>
+        {/* Graphique inscriptions */}
+        <AdminCard
+          title="Nouvelles inscriptions"
+          description="Clients, vendeurs et collaborateurs sur la période"
+          icon={<Users className="size-5" />}
+        >
           <div className="h-72 w-full">
             {stats.charts.usersByDay.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
@@ -381,7 +328,6 @@ export default function AdminOverviewPage() {
                       backgroundColor: "#fff",
                       border: "1px solid #e5e5e5",
                       borderRadius: "8px",
-                      boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
                     }}
                     formatter={(value) => [
                       Number(value ?? 0).toLocaleString(),
@@ -402,121 +348,11 @@ export default function AdminOverviewPage() {
             )}
           </div>
         </AdminCard>
-      </section>
+      </div>
 
-      {/* Quick Actions, System Health & Recent Activity - Horizontal on desktop */}
-      <section className="admin-grid admin-grid--3">
-        {/* Actions rapides */}
-        <AdminCard title="Actions rapides" icon={<Archive className="size-5" />}>
-          <div className="space-y-2.5">
-            <Link href="/dashboard/admin/utilisateurs">
-              <Button variant="outline" className="w-full justify-start gap-2.5 h-auto py-2.5 text-sm">
-                <Users className="size-4 text-blue-600 shrink-0" />
-                <div className="text-left min-w-0">
-                  <p className="font-medium truncate">Gérer les utilisateurs</p>
-                  <p className="text-xs text-muted-foreground truncate">{u.total} utilisateurs</p>
-                </div>
-              </Button>
-            </Link>
-            <Link href="/dashboard/admin/vendeurs">
-              <Button variant="outline" className="w-full justify-start gap-2.5 h-auto py-2.5 text-sm">
-                <Store className="size-4 text-orange-600 shrink-0" />
-                <div className="text-left min-w-0">
-                  <p className="font-medium truncate">Gérer les vendeurs</p>
-                  <p className="text-xs text-muted-foreground truncate">{u.newVendorsPeriod} nouveaux ce mois</p>
-                </div>
-              </Button>
-            </Link>
-            <Link href="/dashboard/admin/reservations">
-              <Button variant="outline" className="w-full justify-start gap-2.5 h-auto py-2.5 text-sm">
-                <Calendar className="size-4 text-red-600 shrink-0" />
-                <div className="text-left min-w-0">
-                  <p className="font-medium truncate">Gérer les réservations</p>
-                  <p className="text-xs text-muted-foreground truncate">{r.month} ce mois</p>
-                </div>
-              </Button>
-            </Link>
-            <Link href="/dashboard/admin/analytics">
-              <Button variant="outline" className="w-full justify-start gap-2.5 h-auto py-2.5 text-sm">
-                <BarChart3 className="size-4 text-emerald-600 shrink-0" />
-                <div className="text-left min-w-0">
-                  <p className="font-medium truncate">Voir les rapports</p>
-                  <p className="text-xs text-muted-foreground truncate">Statistiques & exports</p>
-                </div>
-              </Button>
-            </Link>
-          </div>
-        </AdminCard>
-
-        {/* Santé du système */}
-        <HealthStatus />
-
-        {/* Activité récente */}
-        <AdminCard title="Activité récente" icon={<Activity className="size-5" />}>
-          <div className="space-y-2.5">
-            {recentActivity.length > 0 ? (
-              recentActivity.slice(0, 10).map((item) => {
-                const typeIcons: Record<string, React.ReactNode> = {
-                  signup: <Users className="size-3.5" />,
-                  point_created: <Package className="size-3.5" />,
-                  disponibilite_published: <Clock className="size-3.5" />,
-                  reservation_new: <Calendar className="size-3.5" />,
-                  reservation_confirmed: <CheckCircle2 className="size-3.5" />,
-                  reservation_cancelled: <AlertCircle className="size-3.5" />,
-                  account_modified: <Archive className="size-3.5" />,
-                };
-
-                const typeLabels: Record<string, string> = {
-                  signup: "Nouvelle inscription",
-                  point_created: "Nouveau point de vente",
-                  disponibilite_published: "Nouvelle disponibilité",
-                  reservation_new: "Nouvelle réservation",
-                  reservation_confirmed: "Réservation confirmée",
-                  reservation_cancelled: "Réservation annulée",
-                  account_modified: "Modification de compte",
-                };
-
-                const typeClasses: Record<string, string> = {
-                  signup: "bg-blue-100 text-blue-600",
-                  point_created: "bg-green-100 text-green-600",
-                  disponibilite_published: "bg-purple-100 text-purple-600",
-                  reservation_new: "bg-red-100 text-red-600",
-                  reservation_confirmed: "bg-emerald-100 text-emerald-600",
-                  reservation_cancelled: "bg-red-100 text-red-600",
-                  account_modified: "bg-orange-100 text-orange-600",
-                };
-
-                const Icon = typeIcons[item.type];
-                const label = typeLabels[item.type];
-                const cls = typeClasses[item.type];
-
-                return (
-                  <div key={item.id} className="flex items-center gap-2.5 text-sm">
-                    <div className={`flex size-7 shrink-0 items-center justify-center rounded-full ${cls}`}>
-                      {Icon}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium truncate">{label}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {new Date(item.createdAt).toLocaleString("fr-FR")}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="flex h-14 items-center justify-center text-muted-foreground">
-                <Activity className="size-6" />
-                <p className="text-sm">Aucune activité récente</p>
-              </div>
-            )}
-          </div>
-        </AdminCard>
-      </section>
-
-      {/* Pending Reservations Alert - Full width below */}
+      {/* Alerte réservations en attente */}
       {r.pending > 0 && (
-        <AdminCard className="border-amber-200 bg-amber-50 mt-4">
+        <AdminCard className="border-amber-200 bg-amber-50">
           <div className="flex items-start gap-3">
             <div className="flex size-10 items-center justify-center rounded-lg bg-amber-100 text-amber-600 shrink-0">
               <AlertCircle className="size-5" />
