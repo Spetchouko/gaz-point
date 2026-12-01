@@ -39,13 +39,23 @@ const DEPOT_FIELD_TO_COLUMN: Record<string, string> = {
   gasSaleFee: "gas_sale_fee",
   gasSaleBrands: "gas_sale_brands",
   gasSaleFormats: "gas_sale_formats",
+  consigneEnabled: "consigne_enabled",
+  consigneFee: "consigne_fee",
+  consigneBrands: "consigne_brands",
+  consigneFormats: "consigne_formats",
   vendorId: "vendor_id",
   isActive: "is_active",
   createdAt: "created_at",
   updatedAt: "updated_at",
 }
 
-/** Jeu minimal de colonnes à utiliser si l'introspection échoue. */
+/** Jeu minimal de colonnes GARANTIES d'exister (table de base uniquement).
+ * 
+ * Les colonnes des migrations 0017 et 0020 ne sont PAS incluses car elles
+ * n'ont pas été appliquées sur toutes les bases Neon. L'introspection
+ * dynamique (information_schema) est la source de vérité principale.
+ * Ce fallback ne sert qu'en cas d'échec total d'introspection.
+ */
 const FALLBACK_COLUMNS = new Set([
   "id",
   "name",
@@ -58,12 +68,6 @@ const FALLBACK_COLUMNS = new Set([
   "is_active",
   "created_at",
   "updated_at",
-  "delivery_enabled",
-  "delivery_fee",
-  "exchange_enabled",
-  "exchange_brands",
-  "exchange_formats",
-  "gas_sale_enabled",
 ])
 
 let columnsPromise: Promise<Set<string>> | null = null
@@ -73,8 +77,24 @@ function rowsOf(result: unknown): RawRow[] {
   return Array.isArray(rows) ? (rows as RawRow[]) : []
 }
 
+/**
+ * Réinitialise le cache d'introspection (utile pour les tests ou si la connexion
+ * a été rétablie après un échec initial).
+ */
+export function resetDepotColumnsCache(): void {
+  columnsPromise = null
+}
+
 export async function getSupportedDepotColumns(): Promise<Set<string>> {
-  columnsPromise ??= (async () => {
+  // Si une promesse existe, la réutiliser (même si elle a échoué, on ne retente pas
+  // automatiquement pour éviter les boucles. resetDepotColumnsCache() permet de forcer
+  // une nouvelle tentative si nécessaire).
+  if (columnsPromise) {
+    return columnsPromise
+  }
+
+  // Créer une nouvelle promesse
+  columnsPromise = (async () => {
     try {
       const result = await db.execute(
         sql`select column_name from information_schema.columns where table_name = 'point_de_vente'`
@@ -165,6 +185,10 @@ export function normalizeDepotRow(row: RawRow) {
     gasSaleFee: row.gas_sale_fee == null ? null : asNumber(row.gas_sale_fee),
     gasSaleBrands: asStringArray(row.gas_sale_brands),
     gasSaleFormats: asStringArray(row.gas_sale_formats),
+    consigneEnabled: Boolean(row.consigne_enabled),
+    consigneFee: row.consigne_fee == null ? null : asNumber(row.consigne_fee),
+    consigneBrands: asStringArray(row.consigne_brands),
+    consigneFormats: asStringArray(row.consigne_formats),
     vendorId: String(row.vendor_id ?? ""),
     isActive: Boolean(row.is_active),
     createdAt: toIso(row.created_at),

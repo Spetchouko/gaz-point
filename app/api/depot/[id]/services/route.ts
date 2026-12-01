@@ -14,6 +14,7 @@ import {
   filterSupportedDepotFields,
   getDepotRowById,
 } from "@/lib/vendor-depot-compat"
+import { isBuildPhase } from "@/lib/env"
 
 type ServicesPatchBody = {
   deliveryEnabled?: unknown
@@ -151,8 +152,57 @@ export async function PATCH(
     return NextResponse.json({ point: updated })
   } catch (err) {
     console.error("[depot/services] error:", err)
+
+    const isDev = !isBuildPhase && process.env.NODE_ENV !== "production"
+    
+    let errorMessage = "Erreur lors de la mise à jour des services"
+    let errorDetails: Record<string, unknown> | undefined
+
+    if (isDev && err instanceof Error) {
+      errorMessage = err.message
+      errorDetails = {
+        name: err.name,
+        stack: err.stack,
+        cause: err.cause,
+      }
+
+      const pgError = err as unknown as { code?: string; constraint?: string; detail?: string; table?: string; column?: string }
+      if (pgError.code) {
+        errorDetails.pgCode = pgError.code
+        errorDetails.pgConstraint = pgError.constraint
+        errorDetails.pgDetail = pgError.detail
+        errorDetails.pgTable = pgError.table
+        errorDetails.pgColumn = pgError.column
+
+        switch (pgError.code) {
+          case "23505":
+            errorMessage = "Conflit lors de la mise à jour des services"
+            break
+          case "23503":
+            errorMessage = "Référence invalide (point introuvable)"
+            break
+          case "23502":
+            errorMessage = `Champ obligatoire manquant: ${pgError.column ?? "inconnu"}`
+            break
+          case "22P02":
+            errorMessage = "Format de données invalide pour l'un des champs"
+            break
+          case "42703":
+            errorMessage = `Colonne manquante en base: ${pgError.column ?? "inconnue"}. Migration requise.`
+            break
+          case "42P01":
+            errorMessage = "Table point_de_vente introuvable. Migration requise."
+            break
+          case "08006":
+          case "08001":
+            errorMessage = "Perte de connexion à la base de données. Réessayez."
+            break
+        }
+      }
+    }
+
     return NextResponse.json(
-      { error: "Erreur lors de la mise à jour des services" },
+      { error: errorMessage, details: errorDetails },
       { status: 500 }
     )
   }

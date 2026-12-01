@@ -246,6 +246,20 @@ export async function PATCH(req: NextRequest, context: ReservationRouteContext) 
       }
     }
 
+    // Libère le stock réservé quand la réservation est annulée.
+    // Le PATCH client d'annulation (et l'action vendeur) passent par ici :
+    // sans cette libération, le stock reste bloqué indûment.
+    if (body.status === "cancelled" && res.disponibiliteId) {
+      await db
+        .update(disponibilite)
+        .set({
+          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${res.quantity})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(disponibilite.id, res.disponibiliteId))
+        .catch(() => undefined)
+    }
+
     // Mettre à jour la réservation
     const [updated] = await db
       .update(reservation)

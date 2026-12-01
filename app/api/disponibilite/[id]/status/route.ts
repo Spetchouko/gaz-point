@@ -21,11 +21,21 @@ export async function PATCH(
 
     const { id } = await params
     const body = (await req.json().catch(() => null)) as {
-      status?: "disponible" | "indisponible"
+      status?: "disponible" | "a_confirmer" | "indisponible"
     } | null
 
     if (!body?.status) {
       return NextResponse.json({ error: "Statut requis" }, { status: 400 })
+    }
+    if (
+      body.status !== "disponible" &&
+      body.status !== "a_confirmer" &&
+      body.status !== "indisponible"
+    ) {
+      return NextResponse.json(
+        { error: "Statut invalide (disponible, à confirmer, indisponible)" },
+        { status: 400 }
+      )
     }
 
     // Vérifie que la disponibilité appartient au vendeur

@@ -19,6 +19,10 @@ export type DepotFormState = {
   gasSaleFee: string
   gasSaleBrands: string[]
   gasSaleFormats: string[]
+  consigneEnabled: boolean
+  consigneFee: string
+  consigneBrands: string[]
+  consigneFormats: string[]
 }
 
 const EMPTY_DEPOT_FORM: DepotFormState = {
@@ -38,6 +42,10 @@ const EMPTY_DEPOT_FORM: DepotFormState = {
   gasSaleFee: "",
   gasSaleBrands: [],
   gasSaleFormats: [],
+  consigneEnabled: false,
+  consigneFee: "",
+  consigneBrands: [],
+  consigneFormats: [],
 }
 
 /**
@@ -70,5 +78,9 @@ export function buildDepotFormState(
     gasSaleFee: depot.gasSaleFee != null ? String(depot.gasSaleFee) : "",
     gasSaleBrands: [...(depot.gasSaleBrands ?? [])],
     gasSaleFormats: [...(depot.gasSaleFormats ?? [])],
+    consigneEnabled: Boolean(depot.consigneEnabled),
+    consigneFee: depot.consigneFee != null ? String(depot.consigneFee) : "",
+    consigneBrands: [...(depot.consigneBrands ?? [])],
+    consigneFormats: [...(depot.consigneFormats ?? [])],
   }
 }

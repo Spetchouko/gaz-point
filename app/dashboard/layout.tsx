@@ -33,14 +33,29 @@ export default function DashboardClientLayoutWrapper({
   const pathname = usePathname();
   const redirectingToLoginRef = useRef(false);
 
-  // Rafraîchir automatiquement la session au focus de la fenêtre
-  // pour détecter les changements faits dans d'autres onglets
-  useAutoRefreshSession()
+  // Les espaces admin, vendeur et collaborateur ont leur propre coquille
+  // (sidebar + en-tête + footer) dans leur layout dédié. La protection de
+  // ces routes est assurée côté serveur par requireVendor()/requireAdmin()/
+  // requireCollaborator() dans leurs layouts respectifs. Aucun effet de
+  // redirection client n'est nécessaire pour ces routes : l'exécuter
+  // provoquerait des redirections intempestives vers /connexion à chaque
+  // fois que Better Auth retourne temporairement null lors d'une navigation
+  // (re-fetch de session, focus de fenêtre, blip réseau sur Neon).
+  const hasDedicatedShell =
+    pathname.startsWith("/dashboard/admin") ||
+    pathname.startsWith("/dashboard/vendeur") ||
+    pathname.startsWith("/dashboard/collaborateur");
 
-  // La session client peut rester temporairement indisponible pendant un
-  // rafraîchissement. La redirection vers la connexion n'est donc déclenchée
-  // qu'après une confirmation serveur explicite (HTTP 401).
+  // Le rafraîchissement automatique au focus n'est activé que pour les
+  // routes client. Les routes dédiées sont protégées côté serveur.
+  useAutoRefreshSession(!hasDedicatedShell);
+
+  // Confirmation de l'absence de session : uniquement pour les routes
+  // client. Une erreur temporaire de récupération de session ne doit jamais
+  // être interprétée comme une déconnexion pour les routes protégées
+  // côté serveur (vendor/admin/collaborateur).
   useEffect(() => {
+    if (hasDedicatedShell) return;
     if (isLoading) return;
     if (isAuthenticated) {
       redirectingToLoginRef.current = false;
@@ -80,16 +95,7 @@ export default function DashboardClientLayoutWrapper({
       cancelled = true;
       controller.abort();
     };
-  }, [isLoading, isAuthenticated, pathname, router]);
-
-  // Les espaces admin, vendeur et collaborateur ont leur propre coquille
-  // (sidebar + en-tête + footer) dans leur layout dédié. La coquille générique
-  // du dashboard ne doit pas être rendue sur ces routes, sinon deux coquilles
-  // et deux footers s'affichent en même temps.
-  const hasDedicatedShell =
-    pathname.startsWith("/dashboard/admin") ||
-    pathname.startsWith("/dashboard/vendeur") ||
-    pathname.startsWith("/dashboard/collaborateur");
+  }, [hasDedicatedShell, isLoading, isAuthenticated, pathname, router]);
 
   if (hasDedicatedShell) {
     return <>{children}</>;

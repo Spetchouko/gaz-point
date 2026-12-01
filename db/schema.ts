@@ -125,6 +125,11 @@ export const pointDeVente = pgTable(
     gasSaleFee: integer("gas_sale_fee"), // FCFA, null si non renseigné
     gasSaleBrands: text("gas_sale_brands").array().default([]), // Marques vendues (bouteille chargée)
     gasSaleFormats: text("gas_sale_formats").array().default([]), // Formats vendus (bouteille chargée)
+    // Consigne de bouteilles
+    consigneEnabled: boolean("consigne_enabled").default(false).notNull(), // Consigne activée
+    consigneFee: integer("consigne_fee"), // FCFA, frais de consigne
+    consigneBrands: text("consigne_brands").array().default([]), // Marques acceptées en consigne
+    consigneFormats: text("consigne_formats").array().default([]), // Formats acceptés en consigne
     vendorId: text("vendor_id").references(() => user.id, { onDelete: "set null" }),
     isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -164,6 +169,7 @@ export const disponibilite = pgTable(
     delivery: boolean("delivery").default(false).notNull(), // Livraison à domicile
     exchange: boolean("exchange").default(false).notNull(), // Échange de bouteille (prix à discuter au dépôt)
     gasSale: boolean("gas_sale").default(false).notNull(), // Vente de bouteille de gaz chargée (prix à discuter au dépôt)
+    consigne: boolean("consigne").default(false).notNull(), // Consigne de bouteilles
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()

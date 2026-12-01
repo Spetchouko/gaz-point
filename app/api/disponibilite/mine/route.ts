@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { and, count, desc, eq, inArray } from "drizzle-orm"
+import { and, count, desc, eq, inArray, or } from "drizzle-orm"
 import { db } from "@/db"
 import {
   brand,
@@ -13,6 +13,25 @@ import { getProUser } from "@/lib/session"
 import { normalizeCatalogValue } from "@/lib/vendor-catalog"
 import { invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
+/** Statuts métier autorisés à la création (cf. AvailabilityStatus du schéma). */
+const VALID_STATUSES = ["disponible", "a_confirmer", "indisponible"] as const
+type ValidStatus = (typeof VALID_STATUSES)[number]
+
+function parsePage(value: string | null, fallback: number): number {
+  const parsed = Number.parseInt(value ?? "", 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+/**
+ * GET /api/disponibilite/mine
+ *
+ * Liste paginée des disponibilités du vendeur connecté, jointes à leur point
+ * de vente (pointName / pointDistrict / pointAddress) pour l'affichage.
+ *
+ * Propriété : la disponibilité appartient au vendeur si elle porte son
+ * `vendor_id` OU si son point de vente lui appartient (les anciennes lignes
+ * ont un `vendor_id` NULL après une suppression de compte).
+ */
 export async function GET(req: NextRequest) {
   try {
     const auth = await getProUser()
@@ -25,17 +44,8 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url)
-    const page = Math.max(
-      1,
-      Number.parseInt(searchParams.get("page") ?? "1", 10) || 1
-    )
-    const pageSize = Math.min(
-      200,
-      Math.max(
-        1,
-        Number.parseInt(searchParams.get("pageSize") ?? "100", 10) || 100
-      )
-    )
+    const page = parsePage(searchParams.get("page"), 1)
+    const pageSize = Math.min(200, parsePage(searchParams.get("pageSize"), 100))
 
     const points = await db
       .select({ id: pointDeVente.id })
@@ -43,19 +53,16 @@ export async function GET(req: NextRequest) {
       .where(eq(pointDeVente.vendorId, user.id))
 
     const pointIds = points.map((point) => point.id)
-    if (pointIds.length === 0) {
-      return NextResponse.json({
-        disponibilites: [],
-        pagination: { total: 0, page, pageSize, totalPages: 0 },
-      })
-    }
+    const ownership =
+      pointIds.length > 0
+        ? or(eq(disponibilite.vendorId, user.id), inArray(disponibilite.pointId, pointIds))
+        : eq(disponibilite.vendorId, user.id)
 
     const [totalResult] = await db
-      .select({ count: count() })
+      .select({ value: count() })
       .from(disponibilite)
-      .where(inArray(disponibilite.pointId, pointIds))
-
-    const total = Number(totalResult?.count ?? 0)
+      .where(ownership)
+    const total = Number(totalResult?.value ?? 0)
 
     const disponibilites = await db
       .select({
@@ -80,9 +87,14 @@ export async function GET(req: NextRequest) {
         gasSale: disponibilite.gasSale,
         createdAt: disponibilite.createdAt,
         updatedAt: disponibilite.updatedAt,
+        // Jointure : nom, quartier et adresse affichés sur la carte.
+        pointName: pointDeVente.name,
+        pointDistrict: pointDeVente.district,
+        pointAddress: pointDeVente.address,
       })
       .from(disponibilite)
-      .where(inArray(disponibilite.pointId, pointIds))
+      .leftJoin(pointDeVente, eq(disponibilite.pointId, pointDeVente.id))
+      .where(ownership)
       .orderBy(desc(disponibilite.createdAt))
       .limit(pageSize)
       .offset((page - 1) * pageSize)
@@ -105,6 +117,13 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/**
+ * POST /api/disponibilite/mine
+ *
+ * Crée (ou met à jour) une disponibilité du vendeur. Conserve la cohérence de
+ * l'inventaire : table `brand`, table `point_de_vente_bouteille` et inventaire
+ * d'onboarding sont mis à jour dans la même requête.
+ */
 export async function POST(req: NextRequest) {
   try {
     const auth = await getProUser()
@@ -120,7 +139,7 @@ export async function POST(req: NextRequest) {
       pointId?: string
       brand?: string
       format?: string
-      status?: "disponible" | "indisponible"
+      status?: string
       quantity?: number
       price?: number
       note?: string
@@ -128,7 +147,7 @@ export async function POST(req: NextRequest) {
 
     const brandName = body?.brand?.trim()
     const format = body?.format?.trim()
-    const status = body?.status ?? "disponible"
+    const status = (body?.status ?? "disponible") as string
 
     if (!body?.pointId || !brandName || !format) {
       return NextResponse.json(
@@ -142,8 +161,11 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       )
     }
-    if (status !== "disponible" && status !== "indisponible") {
-      return NextResponse.json({ error: "Statut invalide" }, { status: 400 })
+    if (!(VALID_STATUSES as readonly string[]).includes(status)) {
+      return NextResponse.json(
+        { error: "Statut invalide (disponible, à confirmer, indisponible)" },
+        { status: 400 }
+      )
     }
 
     const quantity =
@@ -193,7 +215,7 @@ export async function POST(req: NextRequest) {
     }
 
     const [existing] = await db
-      .select()
+      .select({ id: disponibilite.id })
       .from(disponibilite)
       .where(
         and(
@@ -238,11 +260,10 @@ export async function POST(req: NextRequest) {
           .returning()
 
     // Conserve la référence marque + grammage et la quantité réelle du dépôt.
-    const nameKey = brandKey
     const [existingBrand] = await db
       .select({ id: brand.id })
       .from(brand)
-      .where(eq(brand.nameKey, nameKey))
+      .where(eq(brand.nameKey, brandKey))
       .limit(1)
 
     const brandId =
@@ -253,7 +274,7 @@ export async function POST(req: NextRequest) {
           .values({
             id: randomUUID(),
             name: brandName,
-            nameKey,
+            nameKey: brandKey,
           })
           .onConflictDoNothing()
           .returning()
@@ -283,9 +304,7 @@ export async function POST(req: NextRequest) {
     }
 
     const [onboarding] = await db
-      .select({
-        inventory: vendorOnboarding.inventory,
-      })
+      .select({ inventory: vendorOnboarding.inventory })
       .from(vendorOnboarding)
       .where(eq(vendorOnboarding.userId, user.id))
       .limit(1)
@@ -308,7 +327,7 @@ export async function POST(req: NextRequest) {
         .where(eq(vendorOnboarding.userId, user.id))
     }
 
-    // Invalidate search cache so new/updated availability appears immediately
+    // Invalide le cache de recherche pour que la nouvelle ligne soit visible.
     await invalidateOnAvailabilityChange(user.id)
 
     return NextResponse.json(

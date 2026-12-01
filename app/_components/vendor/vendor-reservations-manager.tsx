@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type KeyboardEvent, type ClipboardEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -94,7 +94,10 @@ export function VendorReservationsManager({
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [error, setError] = useState<ActionError | null>(null)
   const [verifyOpen, setVerifyOpen] = useState(false)
-  const [code, setCode] = useState("")
+  const CODE_LENGTH = 12
+  const [codeChars, setCodeChars] = useState<string[]>(Array(CODE_LENGTH).fill(""))
+  const caseRefs = useRef<(HTMLInputElement | null)[]>(Array(CODE_LENGTH).fill(null))
+  const reservationCode = codeChars.join("")
   const [verifying, setVerifying] = useState(false)
   const [verified, setVerified] = useState<VerifiedReservation | null>(null)
   const [collecting, setCollecting] = useState(false)
@@ -204,7 +207,7 @@ export function VendorReservationsManager({
         )
       }
       setVerified(null)
-      setCode("")
+      setCodeChars(Array(CODE_LENGTH).fill(""))
       setVerifyOpen(false)
     }, "Retrait confirmé", reservationId)
   }
@@ -219,7 +222,7 @@ export function VendorReservationsManager({
 
   const handleVerify = (event: React.FormEvent) => {
     event.preventDefault()
-    const normalized = code.trim().toUpperCase()
+    const normalized = reservationCode.trim().toUpperCase()
     if (!isValidReservationCodeLength(normalized)) {
       setError({
         message: "Le code doit contenir 10 ou 12 caractères valides.",
@@ -263,6 +266,49 @@ export function VendorReservationsManager({
         setVerifying(false)
       }
     })()
+  }
+
+  const handleChange = (index: number, value: string) => {
+    const cleaned = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 1)
+    const next = [...codeChars]
+    next[index] = cleaned
+    setCodeChars(next)
+    setError(null)
+    if (cleaned && index < CODE_LENGTH - 1) {
+      caseRefs.current[index + 1]?.focus()
+    }
+  }
+
+  const handleKeyDown = (index: number, event: KeyboardEvent) => {
+    if (event.key === "Backspace") {
+      event.preventDefault()
+      const next = [...codeChars]
+      next[index] = ""
+      setCodeChars(next)
+      if (index > 0) {
+        caseRefs.current[index - 1]?.focus()
+      }
+    } else if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault()
+      caseRefs.current[index - 1]?.focus()
+    } else if (event.key === "ArrowRight" && index < CODE_LENGTH - 1) {
+      event.preventDefault()
+      caseRefs.current[index + 1]?.focus()
+    }
+  }
+
+  const handleContainerPaste = (event: ClipboardEvent) => {
+    event.preventDefault()
+    const pasted = event.clipboardData
+      .getData("text")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, CODE_LENGTH)
+    const next = pasted.split("")
+    while (next.length < CODE_LENGTH) next.push("")
+    setCodeChars(next.slice(0, CODE_LENGTH))
+    setError(null)
+    caseRefs.current[Math.min(pasted.length, CODE_LENGTH - 1)]?.focus()
   }
 
   return (
@@ -475,7 +521,7 @@ export function VendorReservationsManager({
           setVerifyOpen(open)
           if (!open) {
             setVerified(null)
-            setCode("")
+            setCodeChars(Array(CODE_LENGTH).fill(""))
           }
         }}
       >
@@ -486,21 +532,37 @@ export function VendorReservationsManager({
           <form ref={verifyFormRef} onSubmit={handleVerify} className="space-y-3">
             <div className="space-y-1.5">
               <Label htmlFor="reservation-code">Code de réservation</Label>
-              <Input
+              <div
                 id="reservation-code"
-                value={code}
-                onChange={(event) => {
-                  setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12))
-                  setError(null)
-                }}
-                placeholder="GP0101ABCD"
-                maxLength={12}
-                className="font-mono tracking-widest"
-                autoComplete="off"
-              />
+                role="combobox"
+                aria-label="Code de réservation (12 caractères alphanumériques)"
+                onPaste={handleContainerPaste}
+                className="flex flex-col sm:flex-row gap-1 sm:gap-2 justify-center items-center"
+              >
+                {codeChars.map((char, index) => (
+                  <input
+                    key={index}
+                    ref={(el) => {
+                      if (el) caseRefs.current[index] = el
+                    }}
+                    value={char}
+                    onChange={(event) => handleChange(index, event.target.value)}
+                    onKeyDown={(event) => handleKeyDown(index, event)}
+                    maxLength={1}
+                    autoComplete="off"
+                    spellCheck={false}
+                    inputMode="text"
+                    className="w-8 sm:w-10 h-8 sm:h-10 rounded-lg border border-border text-center font-mono text-sm sm:text-base uppercase focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary"
+                  />
+                ))}
+              </div>
               <p className="text-xs text-muted-foreground">10 ou 12 caractères requis.</p>
             </div>
-            <Button type="submit" size="sm" disabled={verifying || !isValidReservationCodeLength(code)}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={verifying || !isValidReservationCodeLength(reservationCode)}
+            >
               {verifying ? "Vérification…" : "Vérifier"}
             </Button>
           </form>

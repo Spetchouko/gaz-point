@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, adminAction, user } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { reservation, adminAction, user, disponibilite } from "@/db/schema"
+import { eq, sql } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 import { createNotification, buildNotificationLink } from "@/lib/notifications"
 
@@ -38,6 +38,8 @@ export async function PATCH(
         status: reservation.status,
         reservationCode: reservation.reservationCode,
         clientName: reservation.clientName,
+        disponibiliteId: reservation.disponibiliteId,
+        quantity: reservation.quantity,
       })
       .from(reservation)
       .where(eq(reservation.id, id))
@@ -58,6 +60,23 @@ export async function PATCH(
     }
 
     await db.update(reservation).set(updates).where(eq(reservation.id, id))
+
+    // Libère le stock réservé quand la réservation est annulée, afin que le
+    // stock de la disponibilité ne reste pas bloqué indûment.
+    if (
+      body.status === "cancelled" &&
+      existing.status !== "cancelled" &&
+      existing.disponibiliteId
+    ) {
+      await db
+        .update(disponibilite)
+        .set({
+          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${existing.quantity})`,
+          updatedAt: now,
+        })
+        .where(eq(disponibilite.id, existing.disponibiliteId))
+        .catch(() => undefined)
+    }
 
     // Créer notification pour le client selon le nouveau statut
     try {

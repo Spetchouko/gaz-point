@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq } from "drizzle-orm"
+import { and, count, eq } from "drizzle-orm"
 import { db } from "@/db"
-import { pointDeVente } from "@/db/schema"
+import { disponibilite, pointDeVente } from "@/db/schema"
 import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
 import { vendorOwnsDepot } from "@/lib/vendor-depot-access"
@@ -14,6 +14,7 @@ import {
   filterSupportedDepotFields,
   getDepotRowById,
 } from "@/lib/vendor-depot-compat"
+import { isBuildPhase } from "@/lib/env"
 
 type DepotPatchBody = {
   name?: unknown
@@ -34,6 +35,10 @@ type DepotPatchBody = {
   gasSaleFee?: unknown
   gasSaleBrands?: unknown
   gasSaleFormats?: unknown
+  consigneEnabled?: unknown
+  consigneFee?: unknown
+  consigneBrands?: unknown
+  consigneFormats?: unknown
 }
 
 function cleanText(value: unknown, max: number): string | null | undefined {
@@ -206,9 +211,29 @@ export async function PATCH(
       )
     }
 
+    if (typeof body.consigneEnabled === "boolean") updates.consigneEnabled = body.consigneEnabled
+
+    const consigneFee = parseOptionalFeeStrict(body.consigneFee)
+    if (consigneFee === "invalid") {
+      return NextResponse.json({ error: "Le prix du service de consigne est invalide" }, { status: 400 })
+    }
+    if (consigneFee !== undefined) updates.consigneFee = consigneFee
+
+    if (body.consigneBrands !== undefined) {
+      updates.consigneBrands = cleanCatalogValues(body.consigneBrands, MAX_VENDOR_BRANDS).filter(
+        (brand) => brand.length <= 50
+      )
+    }
+    if (body.consigneFormats !== undefined) {
+      updates.consigneFormats = cleanCatalogValues(body.consigneFormats, MAX_VENDOR_FORMATS).filter(
+        (format) => format.length <= 30
+      )
+    }
+
     const finalDeliveryEnabled = updates.deliveryEnabled ?? undefined
     const finalExchangeEnabled = updates.exchangeEnabled ?? undefined
     const finalGasSaleEnabled = updates.gasSaleEnabled ?? undefined
+    const finalConsigneEnabled = updates.consigneEnabled ?? undefined
     if (finalDeliveryEnabled === false) updates.deliveryFee = 0
     if (finalExchangeEnabled === false) {
       updates.exchangeFee = null
@@ -219,6 +244,11 @@ export async function PATCH(
       updates.gasSaleFee = null
       if (body.gasSaleBrands === undefined) updates.gasSaleBrands = []
       if (body.gasSaleFormats === undefined) updates.gasSaleFormats = []
+    }
+    if (finalConsigneEnabled === false) {
+      updates.consigneFee = null
+      if (body.consigneBrands === undefined) updates.consigneBrands = []
+      if (body.consigneFormats === undefined) updates.consigneFormats = []
     }
 
     // Certaines colonnes du schéma Drizzle ne sont pas migrées dans Neon :
@@ -234,8 +264,169 @@ export async function PATCH(
     return NextResponse.json({ point: updated })
   } catch (err) {
     console.error("[depot/patch] error:", err)
+
+    const isDev = !isBuildPhase && process.env.NODE_ENV !== "production"
+    
+    let errorMessage = "Erreur lors de la mise à jour du dépôt"
+    let errorDetails: Record<string, unknown> | undefined
+
+    if (isDev && err instanceof Error) {
+      errorMessage = err.message
+      errorDetails = {
+        name: err.name,
+        stack: err.stack,
+        cause: err.cause,
+      }
+
+      const pgError = err as unknown as { code?: string; constraint?: string; detail?: string; table?: string; column?: string }
+      if (pgError.code) {
+        errorDetails.pgCode = pgError.code
+        errorDetails.pgConstraint = pgError.constraint
+        errorDetails.pgDetail = pgError.detail
+        errorDetails.pgTable = pgError.table
+        errorDetails.pgColumn = pgError.column
+
+        switch (pgError.code) {
+          case "23505":
+            errorMessage = "Conflit: un point de vente avec ces caractéristiques existe déjà"
+            break
+          case "23503":
+            errorMessage = "Référence invalide (vendeur ou point introuvable)"
+            break
+          case "23502":
+            errorMessage = `Champ obligatoire manquant: ${pgError.column ?? "inconnu"}`
+            break
+          case "22P02":
+            errorMessage = "Format de données invalide pour l'un des champs"
+            break
+          case "42703":
+            errorMessage = `Colonne manquante en base: ${pgError.column ?? "inconnue"}. Migration requise.`
+            break
+          case "42P01":
+            errorMessage = "Table point_de_vente introuvable. Migration requise."
+            break
+          case "08006":
+          case "08001":
+            errorMessage = "Perte de connexion à la base de données. Réessayez."
+            break
+        }
+      }
+    }
+
     return NextResponse.json(
-      { error: "Erreur lors de la mise à jour du dépôt" },
+      { error: errorMessage, details: errorDetails },
+      { status: 500 }
+    )
+  }
+}
+
+/**
+ * DELETE /api/depot/[id]
+ * Supprime un point de vente appartenant au vendeur connecté.
+ *
+ * Règles de sécurité :
+ * - Le vendeur doit être authentifié et posséder le point de vente.
+ * - Les disponibilités associées ne sont pas supprimées automatiquement.
+ *   Si le point possède des disponibilités, la suppression est refusée avec
+ *   un message invitant à les traiter d'abord.
+ */
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const auth = await getProUser()
+    if (!auth) {
+      return NextResponse.json(
+        { error: "Accès réservé aux vendeurs" },
+        { status: 401 }
+      )
+    }
+    const { user, role } = auth
+    if (role !== "vendor") {
+      return NextResponse.json(
+        { error: "Accès réservé aux vendeurs" },
+        { status: 403 }
+      )
+    }
+
+    const { id } = await params
+
+    // Vérifier que le point existe et appartient au vendeur connecté.
+    const point = await getDepotRowById(id)
+    if (!vendorOwnsDepot(point, user.id)) {
+      return NextResponse.json(
+        { error: "Dépôt introuvable" },
+        { status: 404 }
+      )
+    }
+
+    // Vérifier s'il existe des disponibilités associées avant de supprimer.
+    // Les disponibilités ne sont pas supprimées automatiquement pour éviter
+    // toute perte de données.
+    const availabilityResult = await db
+      .select({ count: count() })
+      .from(disponibilite)
+      .where(eq(disponibilite.pointId, id))
+
+    const availabilityCount = Number(availabilityResult[0]?.count ?? 0)
+    if (availabilityCount > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Impossible de supprimer ce point de vente : des disponibilités y sont associées.",
+          hasDependencies: true,
+          dependencyCount: availabilityCount,
+        },
+        { status: 409 }
+      )
+    }
+
+    // Supprimer le point de vente.
+    await db
+      .delete(pointDeVente)
+      .where(and(eq(pointDeVente.id, id), eq(pointDeVente.vendorId, user.id)))
+
+    await invalidateOnPointChange(user.id)
+
+    return NextResponse.json({
+      success: true,
+      message: "Point de vente supprimé avec succès",
+    })
+  } catch (err) {
+    console.error("[depot/delete] error:", err)
+
+    const isDev = !isBuildPhase && process.env.NODE_ENV !== "production"
+
+    let errorMessage = "Erreur lors de la suppression du dépôt"
+    let errorDetails: Record<string, unknown> | undefined
+
+    if (isDev && err instanceof Error) {
+      errorMessage = err.message
+      errorDetails = {
+        name: err.name,
+        stack: err.stack,
+        cause: err.cause,
+      }
+
+      const pgError = err as unknown as {
+        code?: string
+        constraint?: string
+        detail?: string
+        table?: string
+        column?: string
+      }
+      if (pgError.code) {
+        errorDetails.pgCode = pgError.code
+        errorDetails.pgConstraint = pgError.constraint
+        errorDetails.pgDetail = pgError.detail
+        errorDetails.pgTable = pgError.table
+        errorDetails.pgColumn = pgError.column
+      }
+    }
+
+    return NextResponse.json(
+      { error: errorMessage, details: errorDetails },
       { status: 500 }
     )
   }

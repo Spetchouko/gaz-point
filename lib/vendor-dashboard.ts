@@ -38,6 +38,10 @@ export type VendorDepotDto = {
   gasSaleFee: number | null
   gasSaleBrands: string[]
   gasSaleFormats: string[]
+  consigneEnabled: boolean
+  consigneFee: number | null
+  consigneBrands: string[]
+  consigneFormats: string[]
   isActive: boolean
   createdAt: string
   updatedAt: string

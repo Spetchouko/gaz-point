@@ -278,8 +278,15 @@ export function DepotDetail({
             fee={depot.gasSaleFee}
             details={[...depot.gasSaleBrands, ...depot.gasSaleFormats]}
           />
+          <ServiceCard
+            title="Consigne"
+            icon={RefreshCcw}
+            active={depot.consigneEnabled}
+            fee={depot.consigneFee}
+            details={[...depot.consigneBrands, ...depot.consigneFormats]}
+          />
         </div>
-        {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && (
+        {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && !depot.consigneEnabled && (
           <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
             <MapPin className="size-4" aria-hidden />
             Aucun service supplémentaire n&apos;est activé pour ce point de vente.

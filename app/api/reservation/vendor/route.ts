@@ -37,7 +37,10 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    const conditions = [inArray(reservation.pointId, pointIds)]
+    const conditions = [
+      eq(reservation.vendorId, user.id),
+      inArray(reservation.pointId, pointIds),
+    ]
     if (status) {
       conditions.push(eq(reservation.status, status))
     }

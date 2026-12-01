@@ -1,14 +1,15 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import {
   ChevronRight,
   MapPin,
   Package,
-  Phone,
   Plus,
   Store,
   Truck,
+  Trash2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -19,6 +20,7 @@ import {
   VendorSectionCard,
 } from "@/app/_components/vendor/vendor-ui"
 import { cn } from "@/lib/utils"
+import { requestJson } from "@/lib/client-request"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 
 export const CREATE_HREF = "/dashboard/depot/points/nouveau"
@@ -31,6 +33,21 @@ export function DepotPointsPage({
   initialDepots: VendorDepotDto[]
   created?: boolean
 }) {
+  const [depots, setDepots] = useState<VendorDepotDto[]>(initialDepots)
+
+  // Supprimer localement un dépôt quand il est supprimé via l'API.
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const handleDepotDeleted = (event: Event) => {
+      const customEvent = event as CustomEvent<{ depotId: string }>
+      setDepots((prev) => prev.filter((d) => d.id !== customEvent.detail.depotId))
+    }
+
+    window.addEventListener("depot-deleted", handleDepotDeleted)
+    return () => window.removeEventListener("depot-deleted", handleDepotDeleted)
+  }, [])
+
   return (
     <div className="space-y-5">
       <VendorPageHeader
@@ -83,10 +100,10 @@ export function DepotPointsPage({
 
       <VendorSectionCard
         title="Mes établissements enregistrés"
-        description={`${initialDepots.length} ${initialDepots.length > 1 ? "établissements" : "établissement"} rattaché${initialDepots.length > 1 ? "s" : ""} à votre compte.`}
+        description={`${depots.length} ${depots.length > 1 ? "établissements" : "établissement"} rattaché${depots.length > 1 ? "s" : ""} à votre compte.`}
         contentClassName="p-0"
       >
-        {initialDepots.length === 0 ? (
+        {depots.length === 0 ? (
           <VendorEmptyState
             icon={Store}
             title="Aucun point de vente"
@@ -102,7 +119,7 @@ export function DepotPointsPage({
           />
         ) : (
           <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
-            {initialDepots.map((depot) => (
+            {depots.map((depot) => (
               <DepotCard key={depot.id} depot={depot} />
             ))}
           </div>
@@ -114,6 +131,32 @@ export function DepotPointsPage({
 
 function DepotCard({ depot }: { depot: VendorDepotDto }) {
   const detailHref = `${LIST_HREF}/${depot.id}`
+  const [deleting, setDeleting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const handleDelete = async () => {
+    setConfirmDelete(false)
+    setDeleting(true)
+    try {
+      await requestJson(`/api/depot/${depot.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      })
+      // Recharger la liste via le parent : on signale la suppression.
+      ;(window as any).dispatchEvent(
+        new CustomEvent("depot-deleted", { detail: { depotId: depot.id } })
+      )
+    } catch (err) {
+      console.error("[depot-card] Erreur suppression:", err)
+      alert(
+        err instanceof Error
+          ? err.message
+          : "Impossible de supprimer ce point de vente. Réessayez."
+      )
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   return (
     <Card className="group relative overflow-hidden border-border shadow-sm transition hover:border-primary/50 hover:shadow-md focus-within:border-primary/50">
@@ -177,10 +220,38 @@ function DepotCard({ depot }: { depot: VendorDepotDto }) {
           )}
           {depot.exchangeEnabled && <span>Échange</span>}
           {depot.gasSaleEnabled && <span>Vente de gaz</span>}
-          {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && (
+          {depot.consigneEnabled && <span>Consigne</span>}
+          {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && !depot.consigneEnabled && (
             <span>Aucun service activé</span>
           )}
         </div>
+
+        {/* Confirmation de suppression */}
+        {confirmDelete && (
+          <div className="mt-3 p-3 rounded-lg border border-destructive/20 bg-destructive/5">
+            <p className="text-sm text-destructive">
+              Supprimer « {depot.name} » ? Cette action est irréversible.
+            </p>
+            <div className="flex gap-2 mt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+              >
+                Annuler
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={handleDelete}
+                disabled={deleting}
+              >
+                {deleting ? "Suppression…" : "Supprimer"}
+              </Button>
+            </div>
+          </div>
+        )}
 
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
           <span className="pointer-events-auto">
@@ -192,20 +263,16 @@ function DepotCard({ depot }: { depot: VendorDepotDto }) {
               Modifier
             </Button>
           </span>
-          {depot.phone && (
-            <span className="pointer-events-auto">
-              <Button
-                variant="ghost"
-                size="sm"
-                render={
-                  <a href={`tel:${depot.phone.replace(/[^\d+]/g, "")}`} />
-                }
-              >
-                <Phone className="size-4" aria-hidden />
-                Appeler
-              </Button>
-            </span>
-          )}
+          <span className="pointer-events-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmDelete(true)}
+              disabled={deleting}
+            >
+              Supprimer
+            </Button>
+          </span>
         </div>
       </CardContent>
     </Card>

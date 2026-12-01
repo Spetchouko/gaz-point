@@ -10,6 +10,7 @@ import {
   LocateFixed,
   MapPin,
   Package,
+  RefreshCcw,
   Save,
   Store,
   Truck,
@@ -213,12 +214,14 @@ export function VendorDepotManager({
         await requestJson("/api/depot/create", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify(body),
         })
       } else if (depotId) {
         await requestJson(`/api/depot/${depotId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify(body),
         })
       } else {
@@ -232,6 +235,18 @@ export function VendorDepotManager({
           : `/dashboard/depot/points/${depotId}?updated=1`
       )
     } catch (submitError) {
+      // En développement, logger la réponse complète du serveur pour diagnostic
+      if (process.env.NODE_ENV !== "production") {
+        console.error("[vendor-depot-manager] Erreur soumission:", submitError)
+        if (submitError && typeof submitError === "object" && "kind" in submitError) {
+          const err = submitError as { status?: number | null; kind?: string; details?: unknown }
+          console.error("[vendor-depot-manager] Détails:", {
+            status: err.status,
+            kind: err.kind,
+            details: err.details,
+          })
+        }
+      }
       setError(
         submitError instanceof Error
           ? submitError.message
@@ -644,6 +659,76 @@ export function VendorDepotManager({
                   </div>
                 )}
               </div>
+
+              {/* Consigne */}
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+                      <RefreshCcw className="size-5" aria-hidden />
+                    </div>
+                    <div>
+                      <p className="font-medium text-foreground">Consigne de bouteilles</p>
+                      <p className="text-xs text-muted-foreground">
+                        Accepte les consignes de bouteilles vides contre des bouteilles chargées.
+                      </p>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={form.consigneEnabled}
+                    onCheckedChange={(checked) =>
+                      setForm((prev) => ({ ...prev, consigneEnabled: checked }))
+                    }
+                    disabled={saving}
+                  />
+                </div>
+                {form.consigneEnabled && (
+                  <div className="mt-4 pt-4 border-t border-border/50 space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="depot-consigne-fee">Prix de la consigne (FCFA)</Label>
+                        <Input
+                          id="depot-consigne-fee"
+                          type="number"
+                          min={0}
+                          value={form.consigneFee}
+                          onChange={(e) =>
+                            setForm((prev) => ({ ...prev, consigneFee: e.target.value }))
+                          }
+                          placeholder="Ex: 2000"
+                          disabled={saving}
+                          className="h-11"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                      Marques et formats acceptés en consigne
+                    </p>
+                    <div className="grid gap-5 lg:grid-cols-2">
+                      <BrandListInput
+                        values={form.consigneBrands}
+                        onChange={(values) =>
+                          setForm((prev) => ({ ...prev, consigneBrands: values }))
+                        }
+                        disabled={saving}
+                        label="Marques acceptées"
+                        hint="Marques que vous acceptez en consigne."
+                        options={form.brands.length > 0 ? form.brands : undefined}
+                      />
+                      <FormatListInput
+                        values={form.consigneFormats}
+                        onChange={(values) =>
+                          setForm((prev) => ({ ...prev, consigneFormats: values }))
+                        }
+                        disabled={saving}
+                        label="Formats acceptés"
+                        hint="Formats de bouteilles en consigne."
+                        options={form.formats.length > 0 ? form.formats : undefined}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </VendorSectionCard>
         )}
@@ -731,6 +816,7 @@ export function VendorDepotManager({
                   { label: "Livraison", active: form.deliveryEnabled, icon: Truck },
                   { label: "Échange", active: form.exchangeEnabled, icon: Store },
                   { label: "Vente de gaz", active: form.gasSaleEnabled, icon: Package },
+                  { label: "Consigne", active: form.consigneEnabled, icon: RefreshCcw },
                 ] as const].map((service) => {
                   const Icon = service.icon
                   return (
@@ -782,6 +868,14 @@ export function VendorDepotManager({
                   <span className="text-sm text-muted-foreground">Prix du service (achat complet)</span>
                   <span className="text-sm font-medium text-foreground">
                     {form.gasSaleFee} FCFA
+                  </span>
+                </div>
+              )}
+              {form.consigneEnabled && form.consigneFee.trim() && (
+                <div className="flex items-center justify-between py-2 border-t border-border/50">
+                  <span className="text-sm text-muted-foreground">Prix de la consigne</span>
+                  <span className="text-sm font-medium text-foreground">
+                    {form.consigneFee} FCFA
                   </span>
                 </div>
               )}

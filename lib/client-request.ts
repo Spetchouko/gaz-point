@@ -10,15 +10,17 @@ export type ClientRequestErrorKind =
 export class ClientRequestError extends Error {
   readonly status: number | null
   readonly kind: ClientRequestErrorKind
+  readonly details: unknown
 
   constructor(
     message: string,
-    options: { status?: number | null; kind: ClientRequestErrorKind }
+    options: { status?: number | null; kind: ClientRequestErrorKind; details?: unknown }
   ) {
     super(message)
     this.name = "ClientRequestError"
     this.status = options.status ?? null
     this.kind = options.kind
+    this.details = options.details
   }
 }
 
@@ -90,6 +92,7 @@ export async function requestJson<T>(
       throw new ClientRequestError(getErrorMessage(payload, response.status), {
         status: response.status,
         kind: "http",
+        details: payload,
       })
     }
 

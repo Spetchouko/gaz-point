@@ -5,6 +5,7 @@ import { pointDeVente } from "@/db/schema"
 import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
 import { vendorOwnsDepot } from "@/lib/vendor-depot-access"
+import { isBuildPhase } from "@/lib/env"
 
 export async function PATCH(
   req: NextRequest,
@@ -55,8 +56,45 @@ export async function PATCH(
     return NextResponse.json({ point: updated[0] })
   } catch (err) {
     console.error("[depot/toggle] error:", err)
+
+    const isDev = !isBuildPhase && process.env.NODE_ENV !== "production"
+    
+    let errorMessage = "Erreur lors du changement de statut"
+    let errorDetails: Record<string, unknown> | undefined
+
+    if (isDev && err instanceof Error) {
+      errorMessage = err.message
+      errorDetails = {
+        name: err.name,
+        stack: err.stack,
+        cause: err.cause,
+      }
+
+      const pgError = err as unknown as { code?: string; constraint?: string; detail?: string; table?: string; column?: string }
+      if (pgError.code) {
+        errorDetails.pgCode = pgError.code
+        errorDetails.pgConstraint = pgError.constraint
+        errorDetails.pgDetail = pgError.detail
+        errorDetails.pgTable = pgError.table
+        errorDetails.pgColumn = pgError.column
+
+        switch (pgError.code) {
+          case "23505":
+            errorMessage = "Conflit lors du changement de statut"
+            break
+          case "23503":
+            errorMessage = "Référence invalide (point introuvable)"
+            break
+          case "08006":
+          case "08001":
+            errorMessage = "Perte de connexion à la base de données. Réessayez."
+            break
+        }
+      }
+    }
+
     return NextResponse.json(
-      { error: "Erreur lors du changement de statut" },
+      { error: errorMessage, details: errorDetails },
       { status: 500 }
     )
   }

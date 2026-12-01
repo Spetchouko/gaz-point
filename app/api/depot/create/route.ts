@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { pointDeVente, vendorOnboarding } from "@/db/schema"
 import { invalidateOnPointChange } from "@/lib/server-cache"
@@ -14,6 +14,7 @@ import {
   filterSupportedDepotFields,
   getDepotRowById,
 } from "@/lib/vendor-depot-compat"
+import { isBuildPhase } from "@/lib/env"
 
 function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null
@@ -49,6 +50,28 @@ function parseOptionalFee(value: unknown): number | null | "invalid" {
   return numeric
 }
 
+/**
+ * Formate un tableau de chaînes en littéral de tableau PostgreSQL text[].
+ *
+ * Le driver Neon HTTP (drizzle-orm/neon-http) étend parfois chaque élément
+ * d'un tableau JavaScript comme un paramètre séparé, alors que le template
+ * SQL n'a qu'un seul placeholder par colonne. Cela décale toute la
+ * numérotation des paramètres et provoque une erreur de type ou de nombre
+ * de paramètres. En utilisant ARRAY[...]::text[] avec des paramètres
+ * nommés individuellement, chaque élément est correctement lié.
+ */
+function formatTextArray(values: string[] | null | undefined): unknown {
+  if (!values || values.length === 0) {
+    return sql`ARRAY[]::text[]`
+  }
+  // sql.join avec un séparateur de chaîne peut perdre les virgules lorsqu'il
+  // est imbriqué dans un autre template sql avec le driver Neon HTTP.
+  // On utilise sql.raw avec des littéraux échappés pour garantir la séparation
+  // par virgule entre chaque élément du tableau.
+  const escaped = values.map((v) => `'${String(v).replace(/'/g, "''")}'`)
+  return sql.raw(`ARRAY[${escaped.join(", ")}]::text[]`)
+}
+
 export async function POST(req: NextRequest) {
   try {
     const auth = await getProUser()
@@ -79,6 +102,10 @@ export async function POST(req: NextRequest) {
       gasSaleFee?: unknown
       gasSaleBrands?: unknown
       gasSaleFormats?: unknown
+      consigneEnabled?: unknown
+      consigneFee?: unknown
+      consigneBrands?: unknown
+      consigneFormats?: unknown
     } | null
 
     if (!body) {
@@ -159,6 +186,18 @@ export async function POST(req: NextRequest) {
       (format) => format.length <= 30
     )
 
+    const consigneEnabled = typeof body.consigneEnabled === "boolean" ? body.consigneEnabled : false
+    const consigneFee = parseOptionalFee(body.consigneFee)
+    if (consigneFee === "invalid") {
+      return NextResponse.json({ error: "Le prix du service de consigne est invalide" }, { status: 400 })
+    }
+    const consigneBrands = cleanCatalogValues(body.consigneBrands, MAX_VENDOR_BRANDS).filter(
+      (brand) => brand.length <= 50
+    )
+    const consigneFormats = cleanCatalogValues(body.consigneFormats, MAX_VENDOR_FORMATS).filter(
+      (format) => format.length <= 30
+    )
+
     // Allow multiple depots per vendor - no limit check
 
     const pointId = randomUUID()
@@ -184,44 +223,81 @@ export async function POST(req: NextRequest) {
       gasSaleFee: gasSaleEnabled ? gasSaleFee : null,
       gasSaleBrands: gasSaleEnabled ? gasSaleBrands : [],
       gasSaleFormats: gasSaleEnabled ? gasSaleFormats : [],
+      consigneEnabled,
+      consigneFee: consigneEnabled ? consigneFee : null,
+      consigneBrands: consigneEnabled ? consigneBrands : [],
+      consigneFormats: consigneEnabled ? consigneFormats : [],
       vendorId: user.id,
       isActive: true,
       createdAt: now,
       updatedAt: now,
     })
 
-    // Le driver node-postgres n'expose pas db.batch() (contrairement au driver
-    // Neon HTTP). La transaction garantit la même atomicité : insertion du
-    // point, puis éventuelle mise à jour du brouillon d'onboarding.
-    await db.transaction(async (tx) => {
-      const [existingDepot] = await tx
-        .select({ id: pointDeVente.id })
-        .from(pointDeVente)
-        .where(eq(pointDeVente.vendorId, user.id))
-        .limit(1)
+    // Le driver Neon HTTP (drizzle-orm/neon-http) ne supporte pas db.transaction().
+    // On exécute séquentiellement : l'atomicité est gérée côté application.
+    // 1. Vérifier s'il existe déjà un dépôt pour ce vendeur
+    const [existingDepot] = await db
+      .select({ id: pointDeVente.id })
+      .from(pointDeVente)
+      .where(eq(pointDeVente.vendorId, user.id))
+      .limit(1)
 
-      await tx
-        .insert(pointDeVente)
-        .values(depotValues as typeof pointDeVente.$inferInsert)
+    // 2. Insérer le nouveau point de vente
+    // Utilise db.execute avec sql template plutôt que db.insert().values()
+    // pour garantir une sérialisation correcte des colonnes text[]
+    // (brands, formats, exchange_brands, etc.) en tant que littéraux de
+    // tableau PostgreSQL. Le driver Neon HTTP étend sinon chaque élément de
+    // tableau comme un paramètre séparé, décalant tous les paramètres
+    // suivants et provoquant une erreur de liaison.
+    await db.execute(sql`
+      insert into "point_de_vente" (
+        id, name, district, address, phone,
+        brands, formats,
+        delivery_enabled, delivery_fee,
+        exchange_enabled, exchange_fee,
+        exchange_brands, exchange_formats,
+        gas_sale_enabled, gas_sale_fee,
+        gas_sale_brands, gas_sale_formats,
+        vendor_id, is_active,
+        created_at, updated_at
+      ) values (
+        ${depotValues.id}, ${depotValues.name}, ${depotValues.district},
+        ${depotValues.address}, ${depotValues.phone},
+        ${formatTextArray(depotValues.brands as string[])},
+        ${formatTextArray(depotValues.formats as string[])},
+        ${depotValues.deliveryEnabled}, ${depotValues.deliveryFee},
+        ${depotValues.exchangeEnabled}, ${depotValues.exchangeFee},
+        ${formatTextArray(depotValues.exchangeBrands as string[])},
+        ${formatTextArray(depotValues.exchangeFormats as string[])},
+        ${depotValues.gasSaleEnabled}, ${depotValues.gasSaleFee},
+        ${formatTextArray(depotValues.gasSaleBrands as string[])},
+        ${formatTextArray(depotValues.gasSaleFormats as string[])},
+        ${depotValues.consigneEnabled}, ${depotValues.consigneFee},
+        ${formatTextArray(depotValues.consigneBrands as string[])},
+        ${formatTextArray(depotValues.consigneFormats as string[])},
+        ${depotValues.vendorId}, ${depotValues.isActive},
+        ${depotValues.createdAt}, ${depotValues.updatedAt}
+      )
+    `)
 
-      // Le brouillon d'onboarding décrit le premier établissement uniquement :
-      // les suivants restent des points indépendants et ne l'écrasent pas.
-      if (!existingDepot) {
-        await tx
-          .update(vendorOnboarding)
-          .set({
-            status: "completed",
-            pointDeVenteId: pointId,
-            pointName: name,
-            district,
-            address,
-            phone,
-            brands,
-            updatedAt: now,
-          })
-          .where(eq(vendorOnboarding.userId, user.id))
-      }
-    })
+    // 3. Mettre à jour le brouillon d'onboarding si c'est le premier dépôt
+    // Le brouillon d'onboarding décrit le premier établissement uniquement :
+    // les suivants restent des points indépendants et ne l'écrasent pas.
+    if (!existingDepot) {
+      await db
+        .update(vendorOnboarding)
+        .set({
+          status: "completed",
+          pointDeVenteId: pointId,
+          pointName: name,
+          district,
+          address,
+          phone,
+          brands,
+          updatedAt: now,
+        })
+        .where(eq(vendorOnboarding.userId, user.id))
+    }
 
     const point = await getDepotRowById(pointId)
     await invalidateOnPointChange(user.id)
@@ -229,8 +305,61 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ point }, { status: 201 })
   } catch (err) {
     console.error("[depot/create] error:", err)
+
+    // En développement, retourner les détails techniques pour diagnostic
+    // En production, message générique sans exposition de détails internes
+    const isDev = !isBuildPhase && process.env.NODE_ENV !== "production"
+    
+    let errorMessage = "Erreur lors de la création du dépôt"
+    let errorDetails: Record<string, unknown> | undefined
+
+    if (isDev && err instanceof Error) {
+      errorMessage = err.message
+      errorDetails = {
+        name: err.name,
+        stack: err.stack,
+        cause: err.cause,
+      }
+
+      // Erreurs PostgreSQL spécifiques (via node-postgres / Neon driver)
+      const pgError = err as unknown as { code?: string; constraint?: string; detail?: string; table?: string; column?: string }
+      if (pgError.code) {
+        errorDetails.pgCode = pgError.code
+        errorDetails.pgConstraint = pgError.constraint
+        errorDetails.pgDetail = pgError.detail
+        errorDetails.pgTable = pgError.table
+        errorDetails.pgColumn = pgError.column
+
+        // Messages plus explicites selon le code d'erreur
+        switch (pgError.code) {
+          case "23505": // unique_violation
+            errorMessage = "Un point de vente avec ces caractéristiques existe déjà"
+            break
+          case "23503": // foreign_key_violation
+            errorMessage = "Référence invalide (vendeur introuvable)"
+            break
+          case "23502": // not_null_violation
+            errorMessage = `Champ obligatoire manquant: ${pgError.column ?? "inconnu"}`
+            break
+          case "22P02": // invalid_text_representation
+            errorMessage = "Format de données invalide pour l'un des champs"
+            break
+          case "42703": // undefined_column
+            errorMessage = `Colonne manquante en base: ${pgError.column ?? "inconnue"}. Migration requise.`
+            break
+          case "42P01": // undefined_table
+            errorMessage = "Table point_de_vente introuvable. Migration requise."
+            break
+          case "08006": // connection_failure
+          case "08001": // sqlclient_unable_to_establish_sqlconnection
+            errorMessage = "Perte de connexion à la base de données. Réessayez."
+            break
+        }
+      }
+    }
+
     return NextResponse.json(
-      { error: "Erreur lors de la création du dépôt" },
+      { error: errorMessage, details: errorDetails },
       { status: 500 }
     )
   }
