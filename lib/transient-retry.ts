@@ -64,6 +64,26 @@ export type TransientRetryOptions = {
   attempts?: number
   /** Délai de base entre deux essais, multiplié par le numéro d'essai. */
   delayMs?: number
+  /**
+   * Retente également sur un timeout (`withTimeoutPerAttempt`).
+   *
+   * Un timeout signifie « l'opération a pris trop de temps », pas « elle a
+   * échoué ». Désactivé par défaut pour ne pas allonger les budgets serrés
+   * (Vercel 10s) des routes qui n'en ont pas besoin.
+   */
+  retryOnTimeout?: boolean
+}
+
+/** Vrai si l'erreur est un timeout (propre ou imbriquée dans `cause`). */
+function isTimeoutError(error: unknown): boolean {
+  let current: unknown = error
+  let depth = 0
+  while (current instanceof Error && depth < 6) {
+    if (/timeout/i.test(current.message)) return true
+    current = (current as { cause?: unknown }).cause
+    depth++
+  }
+  return false
 }
 
 /**
@@ -78,6 +98,7 @@ export async function withTransientRetry<T>(
 ): Promise<T> {
   const attempts = Math.max(1, options.attempts ?? 3)
   const delayMs = options.delayMs ?? 250
+  const retryOnTimeout = options.retryOnTimeout === true
 
   let lastError: unknown
 
@@ -89,7 +110,9 @@ export async function withTransientRetry<T>(
 
       // Une redirection n'est pas une erreur : on la laisse traverser.
       if (isNextRedirect(error)) throw error
-      if (!isTransientError(error) || attempt === attempts) throw error
+      const retriable =
+        isTransientError(error) || (retryOnTimeout && isTimeoutError(error))
+      if (!retriable || attempt === attempts) throw error
 
       await new Promise((resolve) => setTimeout(resolve, delayMs * attempt))
     }

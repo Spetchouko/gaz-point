@@ -87,14 +87,30 @@ async function handleAuthPost(req: Request): Promise<Response> {
       // Fire-and-forget logging without blocking the response
       responseClone.json().then((body: unknown) => {
         const b = body as Record<string, unknown> | null;
+        const errorCode = (b?.error as Record<string, unknown> | undefined)?.code as string | undefined || (b?.code as string | undefined);
+        const errorMessage = (b?.error as Record<string, unknown> | undefined)?.message as string | undefined || (b?.message as string | undefined);
+        
         console.log("[AUTH] Response", {
           path,
           status: response.status,
           durationMs: duration,
           hasError: !response.ok,
-          errorCode: (b?.error as Record<string, unknown> | undefined)?.code as string | undefined || (b?.code as string | undefined),
-          errorMessage: (b?.error as Record<string, unknown> | undefined)?.message as string | undefined || (b?.message as string | undefined),
+          errorCode,
+          errorMessage,
         });
+        
+        // Enhanced logging for sign-in failures
+        if (!response.ok && path === "/api/auth/sign-in/email") {
+          console.warn("[AUTH] Sign-in failed", {
+            path,
+            status: response.status,
+            durationMs: duration,
+            errorCode,
+            errorMessage,
+            ip: getClientIp(req),
+            userAgent: req.headers.get("user-agent")?.substring(0, 100),
+          });
+        }
       }).catch(() => {
         // Ignore JSON parse errors for non-JSON responses
       });
@@ -108,6 +124,7 @@ async function handleAuthPost(req: Request): Promise<Response> {
       durationMs: duration,
       errorName: error instanceof Error ? error.name : "Unknown",
       errorMessage: error instanceof Error ? error.message : String(error),
+      errorStack: error instanceof Error ? error.stack : undefined,
       isTransient: isTransientErrorForLogging(error),
     });
     throw error;

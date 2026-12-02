@@ -542,6 +542,36 @@ export const vendorSubscription = pgTable(
   ]
 )
 
+export const vendorPromoAccess = pgTable(
+  "vendor_promo_access",
+  {
+    id: text("id").primaryKey(),
+    vendorId: text("vendor_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    grantedBy: text("granted_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    revokedBy: text("revoked_by").references(() => user.id, { onDelete: "set null" }),
+    status: text("status").default("active").notNull(), // 'active' | 'revoked' | 'expired'
+    periodStart: timestamp("period_start").notNull(),
+    periodEnd: timestamp("period_end").notNull(),
+    durationDays: integer("duration_days").default(30).notNull(),
+    reason: text("reason"), // optional note from admin
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+    revokedAt: timestamp("revoked_at"),
+  },
+  (table) => [
+    index("vendor_promo_access_vendor_id_idx").on(table.vendorId),
+    index("vendor_promo_access_status_idx").on(table.status),
+    index("vendor_promo_access_period_end_idx").on(table.periodEnd),
+  ]
+)
+
 export const notification = pgTable("notification", {
   id: text("id").primaryKey(),
   userId: text("user_id")
@@ -624,7 +654,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, vendorOnboarding, notification },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, vendorOnboarding, notification, vendorPromoAccess },
   (r) => ({
     user: {
       sessions: r.many.session(),
@@ -644,6 +674,10 @@ export const relations = defineRelations(
       vendorOnboarding: r.one.vendorOnboarding({
         from: r.user.id,
         to: r.vendorOnboarding.userId,
+      }),
+      promoAccess: r.many.vendorPromoAccess({
+        from: r.user.id,
+        to: r.vendorPromoAccess.vendorId,
       }),
     },
     session: {
@@ -756,6 +790,20 @@ export const relations = defineRelations(
     vendorSubscription: {
       vendor: r.one.user({
         from: r.vendorSubscription.vendorId,
+        to: r.user.id,
+      }),
+    },
+    vendorPromoAccess: {
+      vendor: r.one.user({
+        from: r.vendorPromoAccess.vendorId,
+        to: r.user.id,
+      }),
+      grantedByAdmin: r.one.user({
+        from: r.vendorPromoAccess.grantedBy,
+        to: r.user.id,
+      }),
+      revokedByAdmin: r.one.user({
+        from: r.vendorPromoAccess.revokedBy,
         to: r.user.id,
       }),
     },

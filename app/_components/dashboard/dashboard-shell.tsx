@@ -9,6 +9,7 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Clock,
   LogOut,
   Menu,
   Package,
@@ -16,6 +17,7 @@ import {
   User,
   BarChart3,
   LayoutDashboard,
+  Lock,
 } from "lucide-react";
 import type { DashboardUser } from "@/lib/auth-session";
 import { authClient } from "@/lib/auth-client";
@@ -47,6 +49,14 @@ type DashboardShellProps = {
   permissions?: Set<string>;
   // Custom header actions for admin (e.g., Utilisateurs, Vendeurs buttons)
   headerActions?: React.ReactNode;
+  // Vendor subscription status
+  subscriptionStatus?: "active" | "inactive" | "past_due" | "cancelled" | "missing";
+  subscriptionEndDate?: string | null;
+  // Vendor promo access status
+  promoStatus?: "active" | "revoked" | "expired" | "none";
+  promoEndDate?: string | null;
+  // Source of current access: "subscription" | "promo" | "none"
+  accessSource?: "subscription" | "promo" | "none";
 };
 
 export function DashboardShell({
@@ -57,6 +67,11 @@ export function DashboardShell({
   navGroups,
   permissions = new Set<string>(),
   headerActions,
+  subscriptionStatus,
+  subscriptionEndDate,
+  promoStatus,
+  promoEndDate,
+  accessSource,
 }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -73,6 +88,14 @@ export function DashboardShell({
   const navItems = getDashboardNavItems(role);
   const { unreadCount } = useNotificationUnreadCount(isAuthenticated);
   const buttonDisabled = status === "loading";
+
+  // Vendor access: true if either subscription OR promo is active
+  const hasAccess = role === "vendor" 
+    ? (subscriptionStatus === "active" || promoStatus === "active") 
+    : true;
+  const computedAccessSource = role === "vendor"
+    ? (subscriptionStatus === "active" ? "subscription" : promoStatus === "active" ? "promo" : "none")
+    : "none";
 
   // Le shell vendeur desserve des routes dynamiques dont le rendu RSC peut être
   // annulé par le navigateur (survol/refresh/navigation). Désactiver le prefetch
@@ -218,6 +241,47 @@ export function DashboardShell({
             navItems.map((item) => {
               const active = isActive(item.href);
               const Icon = item.icon;
+              const isSubscriptionPage = item.href === "/dashboard/vendeur/abonnement";
+              // Vendor has access if subscription is active OR promo is active
+              const hasAccess = subscriptionStatus === "active" || promoStatus === "active";
+              const isLocked = item.subscriptionRequired && !hasAccess;
+
+              if (isLocked && !isSubscriptionPage) {
+                // Render locked item with visual indicator
+                return (
+                  <div
+                    key={item.href}
+                    className={cn(
+                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium",
+                      "text-muted-foreground/50",
+                      sidebarCollapsed && "justify-center px-2",
+                      "relative cursor-not-allowed"
+                    )}
+                    aria-disabled="true"
+                    title="Fonctionnalité réservée aux abonnés"
+                  >
+                    <div className="relative flex size-4 shrink-0" aria-hidden>
+                      <Icon className="size-4" />
+                      {!sidebarCollapsed && (
+                        <Lock
+                          className="absolute -top-0.5 -right-0.5 size-3.5 text-destructive/70"
+                          aria-hidden
+                        />
+                      )}
+                    </div>
+                    {!sidebarCollapsed && (
+                      <span className="relative">
+                        {item.label}
+                        <span className="ml-1.5 inline-flex size-3.5 items-center justify-center rounded-full bg-destructive/10 text-destructive/70">
+                          <Lock className="size-2.5" aria-hidden />
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                );
+              }
+
+              // Normal active link (subscription page always accessible)
               return (
                 <Link
                   key={item.href}
@@ -235,6 +299,12 @@ export function DashboardShell({
                 >
                   <Icon className={cn("size-4 shrink-0", sidebarCollapsed && "mx-auto")} aria-hidden />
                   {!sidebarCollapsed && <span>{item.label}</span>}
+                  {isSubscriptionPage && !hasAccess && !sidebarCollapsed && (
+                    <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                      <Lock className="size-2.5" aria-hidden />
+                      Action requise
+                    </span>
+                  )}
                 </Link>
               );
             })
@@ -418,6 +488,33 @@ export function DashboardShell({
                     {secondaryAction.label}
                   </Button>
                 )}
+                {/* Subscription countdown indicator for vendor */}
+                {role === "vendor" && hasAccess && subscriptionEndDate && (
+                  (() => {
+                    const days = Math.ceil(
+                      (new Date(subscriptionEndDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+                    )
+                    if (days > 7 || days < 0) return null
+                    return (
+                      <div
+                        className={cn(
+                          "flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors",
+                          days <= 1
+                            ? "bg-destructive/10 text-destructive"
+                            : days <= 3
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-orange-100 text-orange-800"
+                        )}
+                        aria-label={days <= 1 ? "Abonnement expire aujourd'hui" : `Abonnement expire dans ${days} jour${days > 1 ? "s" : ""}`}
+                      >
+                        <Clock className="size-3.5" aria-hidden />
+                        <span className="hidden sm:inline">
+                          {days <= 0 ? "Expiré" : `${days} j`}
+                        </span>
+                      </div>
+                    )
+                  })()
+                )}
               </>
             )}
             {headerActions}
@@ -476,6 +573,87 @@ export function DashboardShell({
 
         <main ref={mainRef} className="flex-1 overflow-auto">
           <div className="container mx-auto px-4 py-6 sm:px-6 lg:px-8">
+            {role === "vendor" && (
+              <>
+                {/* Warning when NO access at all (neither subscription nor promo) */}
+                {!hasAccess && (
+                  <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4" role="alert">
+                    <div className="flex items-start gap-3">
+                      <svg className="mt-0.5 size-5 shrink-0 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                        <circle cx={12} cy={12} r={10} />
+                        <line x1={12} y1={8} x2={12} y2={12} />
+                        <line x1={12} y1={16} x2={12.01} y2={16} />
+                      </svg>
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-amber-800">
+                          {subscriptionStatus === "missing"
+                            ? "Aucun abonnement actif"
+                            : subscriptionStatus === "past_due"
+                            ? "Abonnement expiré"
+                            : subscriptionStatus === "cancelled"
+                            ? "Abonnement annulé"
+                            : "Abonnement inactif"}
+                        </p>
+                        <p className="text-sm text-amber-700 mt-1">
+                          Vous devez avoir un abonnement valide ou un accès promotionnel pour accéder aux fonctionnalités du dashboard vendeur.
+                          {subscriptionEndDate && (
+                            <span className="ml-1">Abonnement expire le {new Date(subscriptionEndDate).toLocaleDateString("fr-FR")}</span>
+                          )}
+                          {promoEndDate && (
+                            <span className="ml-1">Accès promo expire le {new Date(promoEndDate).toLocaleDateString("fr-FR")}</span>
+                          )}
+                        </p>
+                        <div className="mt-3">
+                          <a
+                            href="/dashboard/vendeur/abonnement"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-amber-800 hover:underline"
+                          >
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                              <rect x={1} y={4} width={22} height={16} rx={2} ry={2} />
+                              <line x1={1} y1={10} x2={23} y2={10} />
+                            </svg>
+                            Gérer mon abonnement
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {/* Info banner when promo access is active but subscription is not */}
+                {hasAccess && computedAccessSource === "promo" && subscriptionStatus !== "active" && (
+                  <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4" role="status">
+                    <div className="flex items-start gap-3">
+                      <svg className="mt-0.5 size-5 shrink-0 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                        <circle cx={12} cy={12} r={10} />
+                        <line x1={12} y1={16} x2={12} y2={12} />
+                        <line x1={8} y1={12} x2={16} y2={12} />
+                      </svg>
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-blue-800">Accès promotionnel actif</p>
+                        <p className="text-sm text-blue-700 mt-1">
+                          Vous bénéficiez d'un accès gratuit accordé par l'administrateur.
+                          {promoEndDate && (
+                            <span className="ml-1">Expire le {new Date(promoEndDate).toLocaleDateString("fr-FR")}</span>
+                          )}
+                        </p>
+                        <div className="mt-3">
+                          <a
+                            href="/dashboard/vendeur/abonnement"
+                            className="inline-flex items-center gap-1 text-sm font-medium text-blue-800 hover:underline"
+                          >
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                              <rect x={1} y={4} width={22} height={16} rx={2} ry={2} />
+                              <line x1={1} y1={10} x2={23} y2={10} />
+                            </svg>
+                            Voir mon abonnement
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
             {children}
           </div>
         </main>

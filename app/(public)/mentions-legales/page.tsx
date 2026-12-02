@@ -44,7 +44,7 @@ const document: LegalDocument = {
       ],
       items: [
         { term: "Nom", value: "GazPoints" },
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Adresse", value: "Douala, Cameroun" },
       ],
     },
@@ -118,7 +118,7 @@ const document: LegalDocument = {
         "Pour toute question relative aux présentes mentions légales :",
       ],
       items: [
-        { term: "Email", value: "contact@gazpoints.com" },
+        { term: "Email", value: "gazpoints@gmail.com" },
         { term: "Formulaire", value: "https://gazpoints.com/contact" },
         { term: "Adresse", value: "Douala, Cameroun" },
       ],

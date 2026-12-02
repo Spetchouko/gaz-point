@@ -80,15 +80,26 @@ async function withTimeoutPerAttempt<T>(
  * entre deux visiteurs ou entre deux requêtes.
  */
 const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
+  // Cookie de session présent ⇒ l'utilisateur EST probablement connecté.
+  // Sert à distinguer « session non vérifiable » de « session absente » dans
+  // le catch ci-dessous (voir plus bas).
+  let hasSessionCookie = false
+
   try {
-    // Timeout court (3s) et une seule tentative pour respecter le budget Vercel (10s total).
-    // Une requête SELECT by PK doit prendre < 100ms sur connexion saine.
-    const session = await withTransientRetry(async () =>
-      withTimeoutPerAttempt(
-        async () => auth.api.getSession({ headers: await getHeaders() }),
-        3000
-      ),
-      { attempts: 1, delayMs: 0 }
+    const headers = await getHeaders()
+    hasSessionCookie =
+      headers.get("cookie")?.includes("better-auth.session_token") === true
+
+    // Timeout court (3s) et UNE SEULE relance pour respecter le budget
+    // Vercel (10s total). La relance n'intervient qu'après un échec : une
+    // requête SELECT by PK saine prend < 100ms.
+    //
+    // SANS cette relance, un blip Neon (fetch failed / timeout) faisait
+    // retourner `null`, donc redirect("/connexion") : un vendeur connecté
+    // était déconnecté involontairement à la moindre anomalie transitoire.
+    const session = await withTransientRetry(
+      async () => withTimeoutPerAttempt(() => auth.api.getSession({ headers }), 3000),
+      { attempts: 2, delayMs: 150, retryOnTimeout: true }
     )
     const userId = session?.user?.id
     if (!userId) return null
@@ -135,6 +146,16 @@ const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
     }
   } catch (err) {
     console.error("[session] getCurrentUser error:", err)
+    // Une erreur de lecture (réseau, timeout, DB indisponible) n'est PAS une
+    // preuve d'absence de session : retourner `null` provoquerait
+    // redirect("/connexion") et déconnecterait un utilisateur connecté.
+    //
+    // - Cookie de session présent : on remonte l'erreur, la route affiche une
+    //   page « réessayez » et la session reste intacte (jamais de déconnexion
+    //   involontaire).
+    // - Aucun cookie : l'utilisateur n'est de toute façon pas connecté, on
+    //   retourne `null` pour que la redirection de connexion reste propre.
+    if (hasSessionCookie) throw err
     return null
   }
 })

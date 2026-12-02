@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { eq, sql } from "drizzle-orm"
+import { eq, sql, type SQLChunk } from "drizzle-orm"
 import { db } from "@/db"
 import { pointDeVente, vendorOnboarding } from "@/db/schema"
 import { invalidateOnPointChange } from "@/lib/server-cache"
@@ -243,41 +243,86 @@ export async function POST(req: NextRequest) {
       .limit(1)
 
     // 2. Insérer le nouveau point de vente
-    // Utilise db.execute avec sql template plutôt que db.insert().values()
-    // pour garantir une sérialisation correcte des colonnes text[]
-    // (brands, formats, exchange_brands, etc.) en tant que littéraux de
-    // tableau PostgreSQL. Le driver Neon HTTP étend sinon chaque élément de
-    // tableau comme un paramètre séparé, décalant tous les paramètres
-    // suivants et provoquant une erreur de liaison.
-    await db.execute(sql`
-      insert into "point_de_vente" (
-        id, name, district, address, phone,
-        brands, formats,
-        delivery_enabled, delivery_fee,
-        exchange_enabled, exchange_fee,
-        exchange_brands, exchange_formats,
-        gas_sale_enabled, gas_sale_fee,
-        gas_sale_brands, gas_sale_formats,
-        vendor_id, is_active,
-        created_at, updated_at
-      ) values (
-        ${depotValues.id}, ${depotValues.name}, ${depotValues.district},
-        ${depotValues.address}, ${depotValues.phone},
-        ${formatTextArray(depotValues.brands as string[])},
-        ${formatTextArray(depotValues.formats as string[])},
-        ${depotValues.deliveryEnabled}, ${depotValues.deliveryFee},
-        ${depotValues.exchangeEnabled}, ${depotValues.exchangeFee},
-        ${formatTextArray(depotValues.exchangeBrands as string[])},
-        ${formatTextArray(depotValues.exchangeFormats as string[])},
-        ${depotValues.gasSaleEnabled}, ${depotValues.gasSaleFee},
-        ${formatTextArray(depotValues.gasSaleBrands as string[])},
-        ${formatTextArray(depotValues.gasSaleFormats as string[])},
-        ${depotValues.consigneEnabled}, ${depotValues.consigneFee},
-        ${formatTextArray(depotValues.consigneBrands as string[])},
-        ${formatTextArray(depotValues.consigneFormats as string[])},
-        ${depotValues.vendorId}, ${depotValues.isActive},
-        ${depotValues.createdAt}, ${depotValues.updatedAt}
+    // Construit l'INSERT dynamiquement selon les colonnes réellement présentes
+    // dans Neon (via filterSupportedDepotFields + introspection). Cela évite
+    // d'écrire dans des colonnes absentes (exchange_fee, gas_sale_fee,
+    // gas_sale_brands, gas_sale_formats, latitude, longitude) qui provoqueraient
+    // une erreur "column does not exist". Même approche que la route PATCH.
+    //
+    // Le driver Neon HTTP (drizzle-orm/neon-http) ne supporte pas db.transaction().
+    // On utilise db.execute avec sql template pour garantir une sérialisation
+    // correcte des colonnes text[] (brands, formats, etc.) en tant que littéraux
+    // de tableau PostgreSQL.
+    const DEPOT_COLUMN_MAP: Record<string, string> = {
+      id: "id",
+      name: "name",
+      district: "district",
+      address: "address",
+      phone: "phone",
+      latitude: "latitude",
+      longitude: "longitude",
+      brands: "brands",
+      formats: "formats",
+      deliveryEnabled: "delivery_enabled",
+      deliveryFee: "delivery_fee",
+      exchangeEnabled: "exchange_enabled",
+      exchangeFee: "exchange_fee",
+      exchangeBrands: "exchange_brands",
+      exchangeFormats: "exchange_formats",
+      gasSaleEnabled: "gas_sale_enabled",
+      gasSaleFee: "gas_sale_fee",
+      gasSaleBrands: "gas_sale_brands",
+      gasSaleFormats: "gas_sale_formats",
+      consigneEnabled: "consigne_enabled",
+      consigneFee: "consigne_fee",
+      consigneBrands: "consigne_brands",
+      consigneFormats: "consigne_formats",
+      vendorId: "vendor_id",
+      isActive: "is_active",
+      createdAt: "created_at",
+      updatedAt: "updated_at",
+    }
+
+    const ARRAY_FIELDS = new Set([
+      "brands",
+      "formats",
+      "exchangeBrands",
+      "exchangeFormats",
+      "gasSaleBrands",
+      "gasSaleFormats",
+      "consigneBrands",
+      "consigneFormats",
+    ])
+
+    const insertColumns: string[] = []
+    const insertValues: Array<string | number | boolean | unknown> = []
+
+    for (const [key, value] of Object.entries(depotValues)) {
+      if (value === undefined || value === null) continue
+      const column = DEPOT_COLUMN_MAP[key]
+      if (!column) continue
+
+      insertColumns.push(column)
+      if (ARRAY_FIELDS.has(key)) {
+        insertValues.push(formatTextArray(value as string[]))
+      } else {
+        insertValues.push(value)
+      }
+    }
+
+    if (insertColumns.length === 0) {
+      return NextResponse.json(
+        { error: "Aucune colonne supportée pour l'insertion" },
+        { status: 500 }
       )
+    }
+
+    const columnFragments = insertColumns.map((c) => sql.raw(`"${c}"`))
+    await db.execute(sql`
+      INSERT INTO "point_de_vente" (${sql.join(
+        columnFragments,
+        sql.raw(", ")
+      )}) VALUES (${sql.join(insertValues as SQLChunk[], sql.raw(", "))})
     `)
 
     // 3. Mettre à jour le brouillon d'onboarding si c'est le premier dépôt

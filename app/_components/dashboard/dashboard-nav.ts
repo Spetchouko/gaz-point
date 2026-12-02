@@ -1,5 +1,6 @@
 import {
   Calendar,
+  CreditCard,
   History,
   Home,
   LayoutDashboard,
@@ -16,6 +17,7 @@ import {
   BarChart3,
   MapPin,
   Archive,
+  Gift,
   type LucideIcon,
 } from "lucide-react"
 
@@ -25,6 +27,7 @@ export type DashboardNavItem = {
   href: string
   label: string
   icon: LucideIcon
+  subscriptionRequired?: boolean
 }
 
 export type DashboardNavGroup = {
@@ -96,36 +99,54 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/depot/points",
     label: "Mes points de vente",
     icon: Store,
+    subscriptionRequired: true,
   },
   {
     href: "/dashboard/depot/disponibilites",
     label: "Mes disponibilités",
     icon: Package,
+    subscriptionRequired: true,
   },
   {
     href: "/dashboard/depot/disponibilites-enregistrees",
     label: "Disponibilités enregistrées",
     icon: Archive,
+    subscriptionRequired: true,
+  },
+  {
+    href: "/dashboard/vendeur/resultats-recherche",
+    label: "Rechercher du gaz",
+    icon: Search,
+    subscriptionRequired: true,
   },
   {
     href: "/dashboard/depot/reservations",
     label: "Mes réservations",
     icon: Calendar,
+    subscriptionRequired: true,
   },
   {
     href: "/dashboard/depot/services",
     label: "Mes services",
     icon: Truck,
+    subscriptionRequired: true,
   },
   {
     href: "/dashboard/vendeur/historique",
     label: "Historique",
     icon: History,
+    subscriptionRequired: true,
   },
   {
     href: "/dashboard/vendeur/notifications",
     label: "Notifications",
     icon: Bell,
+    subscriptionRequired: true,
+  },
+  {
+    href: "/dashboard/vendeur/abonnement",
+    label: "Abonnement",
+    icon: CreditCard,
   },
   {
     href: "/dashboard/avis",
@@ -179,6 +200,13 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         href: "/dashboard/admin/vendeurs",
         label: "Vendeurs",
         icon: Store,
+        requiredPermission: "vendeurs",
+      },
+      {
+        key: "acces-promo",
+        href: "/dashboard/admin/vendeurs/acces-promo",
+        label: "Accès promotionnels",
+        icon: Gift,
         requiredPermission: "vendeurs",
       },
       {

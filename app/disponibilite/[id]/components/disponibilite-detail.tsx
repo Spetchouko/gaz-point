@@ -289,11 +289,15 @@ export default function DisponibiliteDetailPage({
                 {point.deliveryEnabled && (
                   <Badge variant="secondary" className="text-xs flex items-center gap-1.5">
                     <Truck className="size-3" />
-                    Livraison
-                    {point.deliveryFee != null && point.deliveryFee > 0 && (
-                      <span className="text-xs text-muted-foreground ml-1">
-                        ({point.deliveryFee.toLocaleString()} FCFA)
-                      </span>
+                    {point.deliveryFee != null && point.deliveryFee > 0 ? (
+                      <>
+                        Livraison à partir de
+                        <span className="text-xs text-muted-foreground ml-1">
+                          · {point.deliveryFee.toLocaleString()} FCFA
+                        </span>
+                      </>
+                    ) : (
+                      "Livraison"
                     )}
                   </Badge>
                 )}

@@ -7,6 +7,9 @@ import {
   isStaffRole,
   type AccountAccessStatus,
 } from "@/lib/auth-routing"
+import { db } from "@/db"
+import { vendorSubscription } from "@/db/schema"
+import { eq } from "drizzle-orm"
 
 export const dynamic = "force-dynamic"
 
@@ -91,11 +94,36 @@ export async function POST(req: NextRequest) {
     return clearRegisterRoleCookie(staffOnlyResponse())
   }
 
+  let redirectTo = access.redirectTo
+
+  if (access.role === "vendor") {
+    const { hasActiveSubscription } = await getVendorSubscriptionStatus(access.account!.id)
+    if (!hasActiveSubscription) {
+      redirectTo = "/dashboard/vendeur/abonnement"
+    }
+  }
+
   const response = NextResponse.json(
-    { ok: true, role: access.role, redirectTo: access.redirectTo },
+    { ok: true, role: access.role, redirectTo },
     { headers: { "Cache-Control": "no-store" } }
   )
   return clearRegisterRoleCookie(response)
+}
+
+async function getVendorSubscriptionStatus(vendorId: string) {
+  const [sub] = await db
+    .select()
+    .from(vendorSubscription)
+    .where(eq(vendorSubscription.vendorId, vendorId))
+    .limit(1)
+
+  if (!sub) return { hasActiveSubscription: false, status: "missing" as const }
+
+  const now = new Date()
+  const periodEnd = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null
+  const isActive = sub.status === "active" && periodEnd && periodEnd > now
+
+  return { hasActiveSubscription: isActive, status: sub.status }
 }
 
 export async function GET(req: NextRequest) {
@@ -108,7 +136,16 @@ export async function GET(req: NextRequest) {
     access.role &&
     (audience === "standard" || isStaffRole(access.role))
   ) {
-    const response = NextResponse.redirect(new URL(access.redirectTo, req.url))
+    let redirectTo = access.redirectTo
+
+    if (access.role === "vendor") {
+      const { hasActiveSubscription } = await getVendorSubscriptionStatus(access.account!.id)
+      if (!hasActiveSubscription) {
+        redirectTo = "/dashboard/vendeur/abonnement"
+      }
+    }
+
+    const response = NextResponse.redirect(new URL(redirectTo, req.url))
     return clearRegisterRoleCookie(response)
   }
 
