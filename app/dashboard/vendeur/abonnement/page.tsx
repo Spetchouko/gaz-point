@@ -12,7 +12,6 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { PaymentModal } from "@/components/ui/payment-modal"
 import {
   Loader2,
   CreditCard,
@@ -50,10 +49,8 @@ export default function VendorSubscriptionPage() {
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [paying, setPaying] = useState(false)
+  const [paymentError, setPaymentError] = useState<string | null>(null)
   const [securityExpanded, setSecurityExpanded] = useState(false)
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false)
-  const [paymentModalLoading, setPaymentModalLoading] = useState(false)
-  const [paymentModalError, setPaymentModalError] = useState<string | null>(null)
 
   useEffect(() => {
     async function loadSubscription() {
@@ -75,33 +72,28 @@ export default function VendorSubscriptionPage() {
     loadSubscription()
   }, [])
 
-  const handlePaySubscription = () => {
-    setPaymentModalError(null)
-    setPaymentModalOpen(true)
-  }
-
-  const handlePaymentModalSubmit = async (credentials: { username: string; password: string }) => {
-    setPaymentModalLoading(true)
-    setPaymentModalError(null)
+  /**
+   * Initie le paiement côté serveur (aucun identifiant CamPay saisi côté
+   * client), puis redirige vers la page de paiement sécurisée CamPay.
+   */
+  const handlePaySubscription = async () => {
+    setPaymentError(null)
+    setPaying(true)
     try {
       const res = await fetch("/api/vendor/subscription/initiate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          campayUsername: credentials.username,
-          campayPassword: credentials.password,
-        }),
       })
-      const data = await res.json()
-      if (!res.ok || !data.checkoutUrl) {
-        throw new Error(data.error || "Impossible d'initialiser le paiement")
+      const data = (await res.json().catch(() => null)) as
+        | { checkoutUrl?: string; error?: string }
+        | null
+      if (!res.ok || !data?.checkoutUrl) {
+        throw new Error(data?.error || "Impossible d'initialiser le paiement")
       }
-      setPaymentModalOpen(false)
       window.location.href = data.checkoutUrl
     } catch (err) {
-      setPaymentModalError(err instanceof Error ? err.message : "Erreur lors du paiement")
-    } finally {
-      setPaymentModalLoading(false)
+      setPaymentError(err instanceof Error ? err.message : "Erreur lors du paiement")
+      setPaying(false)
     }
   }
 
@@ -247,38 +239,41 @@ export default function VendorSubscriptionPage() {
               )
             })()}
 
-            {/* Payment Button - Centered below days remaining */}
-            {(() => {
-              const days = subscription?.daysRemaining ?? null
-              if (days === null || days < 0) return null
-              return (
-                <div className="sm:col-span-2 lg:col-span-4 flex justify-center">
-                  <Button
-                    onClick={handlePaySubscription}
-                    disabled={paymentModalLoading || isActive}
-                    className="w-full sm:w-auto min-w-[280px] h-12 gap-2"
-                    size="lg"
-                  >
-                    {paymentModalLoading ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        Initialisation du paiement…
-                      </>
-                    ) : isActive ? (
-                      <>
-                        <CheckCircle2 className="size-4" />
-                        Abonnement actif
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="size-4" />
-                        Payer mon abonnement
-                      </>
-                    )}
-                  </Button>
+            {/* Payment Button — visible tant que l'abonnement n'est pas actif */}
+            <div className="sm:col-span-2 lg:col-span-4 flex flex-col items-center gap-3">
+              <Button
+                onClick={() => void handlePaySubscription()}
+                disabled={paying || isActive}
+                className="w-full sm:w-auto min-w-[280px] h-12 gap-2"
+                size="lg"
+              >
+                {paying ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Initialisation du paiement…
+                  </>
+                ) : isActive ? (
+                  <>
+                    <CheckCircle2 className="size-4" />
+                    Abonnement actif
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="size-4" />
+                    Payer mon abonnement
+                  </>
+                )}
+              </Button>
+              {paymentError && (
+                <div
+                  className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive max-w-md"
+                  role="alert"
+                >
+                  <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                  <span>{paymentError}</span>
                 </div>
-              )
-            })()}
+              )}
+            </div>
           </div>
 
           {/* Renewal Info */}
@@ -497,15 +492,6 @@ export default function VendorSubscriptionPage() {
           Retour au tableau de bord
         </Link>
       </div>
-
-      {/* Payment Modal */}
-      <PaymentModal
-        open={paymentModalOpen}
-        onClose={() => setPaymentModalOpen(false)}
-        onSubmit={handlePaymentModalSubmit}
-        isLoading={paymentModalLoading}
-        error={paymentModalError}
-      />
     </div>
   )
 }

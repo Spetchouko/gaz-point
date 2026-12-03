@@ -1,206 +1,335 @@
-"use server"
-
+import { createHmac, timingSafeEqual } from "node:crypto"
 import { validatePaymentCheckoutUrl } from "./payment-checkout"
+
+/**
+ * Client API CamPay (fournisseur officiel des paiements Mobile Money
+ * GazPoints — MTN MoMo / Orange Money).
+ *
+ * Références : documentation officielle CamPay
+ * (https://documenter.getpostman.com/view/2391374/T1LV8PVA) et SDK Python
+ * officiel (https://github.com/CamPay/campay-python-sdk).
+ *
+ * RÈGLES :
+ * - Les identifiants proviennent EXCLUSIVEMENT des variables d'environnement
+ *   serveur. Aucun identifiant n'est accepté côté client ni journalisé.
+ * - L'environnement (DEMO / LIVE) est choisi uniquement par variable
+ *   d'environnement : chaque environnement a son propre endpoint et ses
+ *   propres clés. Aucun mélange n'est possible.
+ */
+
+/** Environnement CamPay actif. */
+export type CampayEnvironment = "demo" | "live"
 
 export interface CampayConfig {
   username: string
   password: string
-  environment: "demo" | "production"
-}
-
-export interface OptionalCampayConfig {
-  username?: string
-  password?: string
-  environment?: "demo" | "production"
+  environment: CampayEnvironment
 }
 
 export interface CampayTokenResponse {
   token: string
   expires_in: number
-  token_type: string
+  token_type?: string
 }
 
-export interface CampayPaymentRequest {
+/** Corps de la requête `POST /api/get_payment_link/` (page de paiement CamPay). */
+export interface CampayPaymentLinkRequest {
   amount: string
-  currency: "XAF"
-  from: string
+  currency: string
   description: string
   external_reference: string
-  redirect_url?: string
-  success_url?: string
-  failed_url?: string
-  cancel_url?: string
-  metadata?: Record<string, string>
+  redirect_url: string
+  failure_redirect_url: string
+  from?: string
+  first_name?: string
+  last_name?: string
+  email?: string
+  payment_options?: string
 }
 
-export interface CampayPaymentResponse {
+/** Réponse de `POST /api/get_payment_link/`. */
+export interface CampayPaymentLinkResponse {
+  /** URL de la page de paiement sécurisée CamPay (redirection client). */
+  link: string
+  /** Référence CamPay (UUID4) de la transaction, utilisable pour la vérification. */
   reference: string
-  status: "PENDING" | "SUCCESSFUL" | "FAILED" | "CANCELLED"
+}
+
+/** Réponse de `GET /api/transaction/{reference}/`. */
+export interface CampayTransactionStatus {
+  reference: string
+  status: "PENDING" | "SUCCESSFUL" | "FAILED" | string
   amount: string
   currency: string
-  payment_url: string
-  operator: string | null
-  phone_number: string | null
-  created_at: string
-  updated_at: string
+  operator?: string | null
+  code?: string | null
+  operator_reference?: string | null
+  /** "collect" pour un encaissement, "withdraw" pour un retrait. */
+  endpoint?: string | null
+  /** Référence interne transmise à la création (`external_reference`). */
+  external_reference?: string | null
+  phone_number?: string | null
+  description?: string | null
+  reason?: string | null
+  app_amount?: string | null
+  redirect_url?: string | null
+  failure_redirect_url?: string | null
 }
 
-export interface CampayPaymentStatusResponse {
-  reference: string
-  status: "PENDING" | "SUCCESSFUL" | "FAILED" | "CANCELLED"
-  amount: string
-  currency: string
-  operator: string | null
-  phone_number: string | null
-  external_reference: string
-  metadata: Record<string, string> | null
-  created_at: string
-  updated_at: string
+/** Aliases acceptés pour `CAMPAY_ENVIRONMENT` / `CAMPAY_ENV`. */
+const ENVIRONMENT_ALIASES: Record<string, CampayEnvironment> = {
+  DEMO: "demo",
+  DEV: "demo",
+  SANDBOX: "demo",
+  TEST: "demo",
+  LIVE: "live",
+  PROD: "live",
+  PRODUCTION: "live",
 }
 
-export interface CampayWebhookPayload {
-  event: "payment.successful" | "payment.failed" | "payment.cancelled"
-  data: CampayPaymentStatusResponse
+/**
+ * Résout l'environnement CamPay actif.
+ *
+ * Priorité : `CAMPAY_ENVIRONMENT` puis `CAMPAY_ENV` (compatibilité),
+ * valeur par défaut DEMO. Une valeur inconnue retombe sur DEMO (jamais sur
+ * LIVE) pour éviter tout mélange accidentel des environnements.
+ */
+export function getCampayEnvironment(): CampayEnvironment {
+  const raw = (process.env.CAMPAY_ENVIRONMENT ?? process.env.CAMPAY_ENV ?? "DEMO").trim()
+  const resolved = ENVIRONMENT_ALIASES[raw.toUpperCase()]
+  if (!resolved) {
+    console.warn(
+      `[campay] Valeur d'environnement inconnue "${raw.slice(0, 32)}" — repli sur DEMO (utilisez DEMO ou LIVE).`
+    )
+    return "demo"
+  }
+  return resolved
 }
 
-function getCampayConfig(optionalConfig?: OptionalCampayConfig): CampayConfig {
-  // Priority: 1. Provided credentials, 2. Environment variables
-  const username = optionalConfig?.username ?? process.env.CAMPAY_USERNAME
-  const password = optionalConfig?.password ?? process.env.CAMPAY_PASSWORD
-  const environment = optionalConfig?.environment ?? ((process.env.CAMPAY_ENV as "demo" | "production") || "demo")
+/** Endpoint API officiel de l'environnement donné. */
+export function getCampayBaseUrl(environment: CampayEnvironment = getCampayEnvironment()): string {
+  return environment === "live" ? "https://www.campay.net" : "https://demo.campay.net"
+}
+
+/**
+ * Lit une clé de configuration pour l'environnement actif, avec repli sur la
+ * variable générique. Ex. `CAMPAY_DEMO_USERNAME` puis `CAMPAY_USERNAME`.
+ */
+function readCredential(suffix: string, environment: CampayEnvironment): string | undefined {
+  const prefix = environment === "live" ? "LIVE" : "DEMO"
+  const dedicated = process.env[`CAMPAY_${prefix}_${suffix}`]?.trim()
+  if (dedicated) return dedicated
+  return process.env[`CAMPAY_${suffix}`]?.trim() || undefined
+}
+
+/**
+ * Configuration CamPay (serveur uniquement).
+ * Lance une erreur explicite si les identifiants sont absents — aucun secret
+ * n'est jamais retourné ni journalisé.
+ */
+export function getCampayConfig(): CampayConfig {
+  const environment = getCampayEnvironment()
+  const username = readCredential("USERNAME", environment)
+  const password = readCredential("PASSWORD", environment)
 
   if (!username || !password) {
-    throw new Error("Campay credentials not configured. Set CAMPAY_USERNAME and CAMPAY_PASSWORD in environment variables or provide them in the request.")
+    throw new Error(
+      "Identifiants CamPay manquants : renseignez CAMPAY_USERNAME et CAMPAY_PASSWORD (ou CAMPAY_DEMO_USERNAME / CAMPAY_DEMO_PASSWORD) dans les variables d'environnement serveur."
+    )
   }
 
   return { username, password, environment }
 }
 
-function getCampayBaseUrl(environment: "demo" | "production"): string {
-  return environment === "production"
-    ? "https://api.campay.net"
-    : "https://demo.campay.net"
+/**
+ * Clé webhook de l'application CamPay (section « Webhook key » du compte
+ * CamPay), utilisée pour vérifier la signature JWT (HS256) des callbacks.
+ * `null` si absente : la vérification API CamPay reste alors le seul recours.
+ */
+export function getCampayWebhookKey(): string | null {
+  const environment = getCampayEnvironment()
+  return readCredential("WEBHOOK_SECRET", environment) ?? null
 }
 
-async function getCampayToken(optionalConfig?: OptionalCampayConfig): Promise<string> {
-  const config = getCampayConfig(optionalConfig)
-  const baseUrl = getCampayBaseUrl(config.environment)
+/** Lecture sûre d'un message d'erreur d'API (sans jamais inclure de secret). */
+async function readApiError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as Record<string, unknown>
+    const detail = body?.detail ?? body?.message ?? body?.error
+    if (typeof detail === "string" && detail.trim()) {
+      return detail.trim().slice(0, 300)
+    }
+  } catch {
+    // Corps non JSON : on retombe sur le statut HTTP.
+  }
+  return response.statusText || `HTTP ${response.status}`
+}
 
+/** Jeton d'accès CamPay, mis en cache jusqu'à expiration (limite les appels). */
+let tokenCache: { environment: CampayEnvironment; value: string; expiresAtMs: number } | null = null
+
+async function getCampayToken(config: CampayConfig): Promise<string> {
+  const now = Date.now()
+  if (
+    tokenCache &&
+    tokenCache.environment === config.environment &&
+    tokenCache.expiresAtMs > now + 30_000
+  ) {
+    return tokenCache.value
+  }
+
+  const baseUrl = getCampayBaseUrl(config.environment)
   const response = await fetch(`${baseUrl}/api/token/`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      username: config.username,
-      password: config.password,
-    }),
+    headers: { "Content-Type": "application/json" },
+    // Les identifiants ne quittent jamais le serveur et ne sont jamais journalisés.
+    body: JSON.stringify({ username: config.username, password: config.password }),
     cache: "no-store",
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    throw new Error(`Campay token request failed: ${error.detail || response.statusText}`)
+    throw new Error(`CamPay : échec d'obtention du jeton (${response.status}) — ${await readApiError(response)}`)
   }
 
-  const data: CampayTokenResponse = await response.json()
+  const data = (await response.json()) as CampayTokenResponse
+  if (!data?.token) {
+    throw new Error("CamPay : réponse de jeton invalide")
+  }
+
+  const expiresIn = typeof data.expires_in === "number" && data.expires_in > 0 ? data.expires_in : 3600
+  tokenCache = {
+    environment: config.environment,
+    value: data.token,
+    expiresAtMs: now + expiresIn * 1000,
+  }
   return data.token
 }
 
-export async function createCampayPayment(request: CampayPaymentRequest, optionalConfig?: OptionalCampayConfig): Promise<CampayPaymentResponse> {
-  const config = getCampayConfig(optionalConfig)
+/**
+ * Crée un lien de paiement CamPay : le client est redirigé vers la page de
+ * paiement sécurisée hébergée par CamPay (saisie du numéro Mobile Money,
+ * validation par PIN opérateur).
+ */
+export async function createCampayPaymentLink(
+  request: CampayPaymentLinkRequest
+): Promise<CampayPaymentLinkResponse> {
+  const config = getCampayConfig()
   const baseUrl = getCampayBaseUrl(config.environment)
-  const token = await getCampayToken(optionalConfig)
+  const token = await getCampayToken(config)
 
-  const response = await fetch(`${baseUrl}/api/collect/`, {
+  const response = await fetch(`${baseUrl}/api/get_payment_link/`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
+      // La documentation officielle CamPay impose le préfixe « Token ».
+      Authorization: `Token ${token}`,
     },
     body: JSON.stringify(request),
     cache: "no-store",
   })
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    throw new Error(`Campay payment creation failed: ${error.detail || response.statusText}`)
+    throw new Error(`CamPay : création du paiement impossible (${response.status}) — ${await readApiError(response)}`)
   }
 
-  const data: CampayPaymentResponse = await response.json()
-  return data
+  const data = (await response.json()) as Partial<CampayPaymentLinkResponse>
+  if (typeof data?.link !== "string" || typeof data?.reference !== "string") {
+    throw new Error("CamPay : réponse de lien de paiement invalide")
+  }
+
+  return { link: data.link, reference: data.reference }
 }
 
-export async function getCampayPaymentStatus(reference: string, optionalConfig?: OptionalCampayConfig): Promise<CampayPaymentStatusResponse> {
-  const config = getCampayConfig(optionalConfig)
+/** Vérifie l'état d'une transaction auprès de CamPay (source de vérité). */
+export async function getCampayPaymentStatus(
+  reference: string
+): Promise<CampayTransactionStatus> {
+  const config = getCampayConfig()
   const baseUrl = getCampayBaseUrl(config.environment)
-  const token = await getCampayToken(optionalConfig)
+  const token = await getCampayToken(config)
 
-  const response = await fetch(`${baseUrl}/api/transaction/${reference}/`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    cache: "no-store",
-  })
+  const response = await fetch(
+    `${baseUrl}/api/transaction/${encodeURIComponent(reference)}/`,
+    {
+      method: "GET",
+      headers: { Authorization: `Token ${token}` },
+      cache: "no-store",
+    }
+  )
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    throw new Error(`Campay status check failed: ${error.detail || response.statusText}`)
+    throw new Error(`CamPay : vérification du paiement impossible (${response.status}) — ${await readApiError(response)}`)
   }
 
-  const data: CampayPaymentStatusResponse = await response.json()
-  return data
+  return (await response.json()) as CampayTransactionStatus
 }
 
-export async function verifyCampayWebhookSignature(
-  payload: string,
+/** Normalise une chaîne base64/base64url (sans padding ni caractères exotiques). */
+function normalizeBase64(value: string): string {
+  return value.replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_")
+}
+
+export interface CampayWebhookVerification {
+  valid: boolean
+  payload?: Record<string, unknown>
+}
+
+/**
+ * Vérifie l'authenticité d'un callback CamPay.
+ *
+ * Chaque callback contient un champ `signature` : un jeton JWT signé avec la
+ * clé webhook de l'application CamPay (algorithme HS256). La comparaison est
+ * effectuée en temps constant.
+ */
+export function verifyCampayWebhookSignature(
   signature: string,
-  webhookSecret: string
-): Promise<boolean> {
-  const crypto = require("crypto")
-  const expectedSignature = crypto
-    .createHmac("sha256", webhookSecret)
-    .update(payload)
-    .digest("hex")
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))
+  webhookKey?: string
+): CampayWebhookVerification {
+  const key = webhookKey ?? getCampayWebhookKey()
+  if (!key || !signature) {
+    return { valid: false }
+  }
+
+  try {
+    const parts = signature.split(".")
+    if (parts.length !== 3) {
+      return { valid: false }
+    }
+    const [headerPart, payloadPart, signaturePart] = parts
+
+    const expected = normalizeBase64(
+      createHmac("sha256", key).update(`${headerPart}.${payloadPart}`).digest("base64")
+    )
+    const actual = normalizeBase64(signaturePart)
+
+    if (actual.length !== expected.length) {
+      return { valid: false }
+    }
+    if (!timingSafeEqual(Buffer.from(actual, "utf8"), Buffer.from(expected, "utf8"))) {
+      return { valid: false }
+    }
+
+    const header = JSON.parse(Buffer.from(headerPart, "base64url").toString("utf8")) as {
+      alg?: string
+    }
+    if (header?.alg !== "HS256") {
+      return { valid: false }
+    }
+
+    const payload = JSON.parse(
+      Buffer.from(payloadPart, "base64url").toString("utf8")
+    ) as Record<string, unknown>
+
+    return { valid: true, payload }
+  } catch {
+    return { valid: false }
+  }
 }
 
-export async function initiateVendorSubscriptionPayment(
-  vendorId: string,
-  vendorEmail: string,
-  vendorName: string,
-  vendorPhone: string | null,
-  campayUsername?: string,
-  campayPassword?: string
-): Promise<{ checkoutUrl: string; reference: string }> {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"
-  const reference = `SUB-${vendorId}-${Date.now()}`
-
-  const paymentRequest: CampayPaymentRequest = {
-    amount: "5000",
-    currency: "XAF",
-    from: vendorPhone || vendorEmail,
-    description: `Abonnement vendeur GazPoints - ${vendorName}`,
-    external_reference: reference,
-    redirect_url: `${baseUrl}/paiement/succes?ref=${reference}`,
-    success_url: `${baseUrl}/paiement/succes?ref=${reference}`,
-    failed_url: `${baseUrl}/paiement/echec?ref=${reference}`,
-    cancel_url: `${baseUrl}/paiement/echec?ref=${reference}`,
-    metadata: {
-      vendor_id: vendorId,
-      type: "vendor_subscription",
-    },
-  }
-
-  const optionalConfig: OptionalCampayConfig = {
-    username: campayUsername,
-    password: campayPassword,
-  }
-
-  const response = await createCampayPayment(paymentRequest, optionalConfig)
-
-  const checkoutUrl = validatePaymentCheckoutUrl(response.payment_url)
-
-  return { checkoutUrl, reference: response.reference }
+/**
+ * Valide l'URL de checkout retournée par CamPay avant toute redirection
+ * navigateur (HTTPS uniquement, sans identifiants embarqués).
+ */
+export function sanitizeCheckoutUrl(value: unknown): string {
+  return validatePaymentCheckoutUrl(value)
 }

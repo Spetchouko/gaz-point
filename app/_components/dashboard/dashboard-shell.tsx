@@ -442,27 +442,9 @@ export function DashboardShell({
           </div>
         </header>
 
-        <header className="hidden lg:sticky lg:top-0 lg:z-10 lg:flex lg:h-14 lg:items-center lg:justify-between lg:border-b lg:border-border lg:bg-card/80 lg:px-8 lg:backdrop-blur-md">
-          <Link
-            href={dashboardHomeHref}
-            prefetch={linkPrefetch}
-            className="flex items-center gap-2"
-            onClick={() => setSidebarOpen(false)}
-          >
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Image
-                src="/brand/logo.png"
-                alt="GazPoints"
-                width={24}
-                height={24}
-                className="h-5 w-5 object-contain"
-                style={{ width: "auto", height: "auto" }}
-              />
-            </span>
-            <span className="font-heading text-lg font-bold tracking-tight text-primary">
-              GazPoints
-            </span>
-          </Link>
+        {/* Desktop : le logo et le titre vivent uniquement dans la sidebar.
+            Le header desktop ne garde que les actions (pas de répétition). */}
+        <header className="hidden lg:sticky lg:top-0 lg:z-10 lg:flex lg:h-14 lg:items-center lg:justify-end lg:gap-4 lg:border-b lg:border-border lg:bg-card/80 lg:px-8 lg:backdrop-blur-md">
           <div className="flex items-center gap-3">
             {role !== "admin" && (
               <>
