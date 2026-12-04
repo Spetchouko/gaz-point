@@ -239,8 +239,13 @@ async function checkVendorAccess(
     }
   }
 
-  // Mettre en cache seulement les résultats valides
-  setCachedVendorAccess(vendorId, result)
+  // Mettre en cache seulement les accès VALIDES. Un refus doit rester frais :
+  // dès qu'un paiement est confirmé côté serveur, la requête suivante vers le
+  // dashboard doit être autorisée immédiatement — sans attendre l'expiration du
+  // cache ni une reconnexion du vendeur.
+  if (result.hasAccess) {
+    setCachedVendorAccess(vendorId, result)
+  }
   return result
 }
 

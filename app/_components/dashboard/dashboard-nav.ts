@@ -176,13 +176,6 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         icon: LayoutDashboard,
         requiredPermission: null,
       },
-      {
-        key: "analytics",
-        href: "/dashboard/admin/analytics",
-        label: "Rapports & Statistiques",
-        icon: BarChart3,
-        requiredPermission: "statistiques",
-      },
     ],
   },
   {
@@ -253,6 +246,13 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Annonces & Publicités",
         icon: Truck,
         requiredPermission: "publicite",
+      },
+      {
+        key: "statistiques",
+        href: "/dashboard/admin/statistiques",
+        label: "Statistiques et Analytics",
+        icon: BarChart3,
+        requiredPermission: "statistiques",
       },
     ],
   },
@@ -351,9 +351,9 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         requiredPermission: "collaborateurs",
       },
       {
-        key: "marketing",
-        href: "/dashboard/admin/analytics",
-        label: "Marketing",
+        key: "statistiques",
+        href: "/dashboard/admin/statistiques",
+        label: "Statistiques et Analytics",
         icon: BarChart3,
         requiredPermission: "statistiques",
       },
@@ -363,13 +363,6 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Avis",
         icon: MessageSquare,
         requiredPermission: "avis",
-      },
-      {
-        key: "statistiques",
-        href: "/dashboard/admin/analytics",
-        label: "Statistiques",
-        icon: BarChart3,
-        requiredPermission: "statistiques",
       },
     ],
   },
@@ -481,7 +474,7 @@ export function getSecondaryAction(role: DashboardShellRole) {
     case "admin":
       return {
         label: "Rapports",
-        href: "/dashboard/admin/analytics",
+        href: "/dashboard/admin/statistiques",
         icon: BarChart3,
         ariaLabel: "Rapports et statistiques",
       }

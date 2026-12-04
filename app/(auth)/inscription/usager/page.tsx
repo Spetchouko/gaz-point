@@ -15,6 +15,7 @@ import { Mail, Lock, User, Eye, EyeOff, ArrowLeft, AlertCircle, Loader2 } from "
 import Image from "next/image"
 import { ButtonSpinner, Spinner, PageLoading } from "@/app/_components/spinner"
 import { validateNewPassword } from "@/lib/password-policy"
+import { trackEvent } from "@/lib/analytics"
 import { useState } from "react"
 
 const MODE_EMAIL = "email"
@@ -182,6 +183,7 @@ function InscriptionUsagerContent() {
       }
 
       if (emailSent) {
+        trackEvent({ eventType: "signup_completed", path: "/inscription/usager" })
         router.push(
           `/validation-email?mode=${MODE_EMAIL}&email=${encodeURIComponent(normalizedEmail)}&sent=1`
         )

@@ -11,7 +11,9 @@ import {
   SUBSCRIPTION_TRANSACTION_TYPE,
   VENDOR_SUBSCRIPTION_AMOUNT,
   VENDOR_SUBSCRIPTION_CURRENCY,
+  VENDOR_SUBSCRIPTION_DEMO_AMOUNT,
   VENDOR_SUBSCRIPTION_DURATION_DAYS,
+  getVendorSubscriptionAmount,
 } from "@/lib/vendor-subscription"
 
 let pass = 0
@@ -59,6 +61,34 @@ expectEq("montant 5000 FCFA", VENDOR_SUBSCRIPTION_AMOUNT, 5000)
 expectEq("devise XAF", VENDOR_SUBSCRIPTION_CURRENCY, "XAF")
 expectEq("durée 30 jours", VENDOR_SUBSCRIPTION_DURATION_DAYS, 30)
 expectEq("type de transaction", SUBSCRIPTION_TRANSACTION_TYPE, "vendor_subscription")
+
+// ---------------------------------------------------------------------------
+// Montant selon l'environnement (plafond du système DEMO CamPay)
+// ---------------------------------------------------------------------------
+console.log("\n[1b] Montant selon l'environnement")
+expectEq("LIVE facture le montant produit (5000)", getVendorSubscriptionAmount("live"), 5000)
+expectEq(
+  "DEMO utilise le plafond démo",
+  getVendorSubscriptionAmount("demo"),
+  VENDOR_SUBSCRIPTION_DEMO_AMOUNT
+)
+expectEq("plafond démo = 100 XAF (ER201 CamPay)", VENDOR_SUBSCRIPTION_DEMO_AMOUNT, 100)
+
+const savedDemoAmount = process.env.CAMPAY_DEMO_AMOUNT
+try {
+  process.env.CAMPAY_DEMO_AMOUNT = "50"
+  expectEq("surcharge DEMO autorisée (50)", getVendorSubscriptionAmount("demo"), 50)
+  expectEq("surcharge sans effet sur LIVE", getVendorSubscriptionAmount("live"), 5000)
+  process.env.CAMPAY_DEMO_AMOUNT = "5000"
+  expectEq("surcharge > plafond démo → repli 100", getVendorSubscriptionAmount("demo"), 100)
+  process.env.CAMPAY_DEMO_AMOUNT = "abc"
+  expectEq("surcharge invalide → repli 100", getVendorSubscriptionAmount("demo"), 100)
+  delete process.env.CAMPAY_DEMO_AMOUNT
+  expectEq("pas de surcharge → 100", getVendorSubscriptionAmount("demo"), 100)
+} finally {
+  if (savedDemoAmount === undefined) delete process.env.CAMPAY_DEMO_AMOUNT
+  else process.env.CAMPAY_DEMO_AMOUNT = savedDemoAmount
+}
 
 // ---------------------------------------------------------------------------
 // Bascule DEMO / LIVE via variables d'environnement uniquement
@@ -239,6 +269,11 @@ expectIncludes(
   "initiate : aucune période créditée avant paiement",
   initiateRoute,
   'status: "inactive"'
+)
+expectIncludes(
+  "initiate : montant selon l'environnement (plafond démo respecté)",
+  initiateRoute,
+  "getVendorSubscriptionAmount"
 )
 
 const webhookRoute = readProjectFile("app/api/payment/campay/webhook/route.ts")

@@ -21,7 +21,7 @@ import { invalidatePubliciteCache } from "@/lib/publicite"
  */
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  context: { params: Promise<any> }
 ) {
   try {
     const staff = await requireModuleApi("publicite")
@@ -30,7 +30,10 @@ export async function PATCH(
     }
     const admin = staff.user
 
-    const { id } = await params
+    const { id } = (await context.params) as { id: string }
+    if (!id) {
+      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+    }
 
     const [existing] = await db
       .select({
@@ -111,8 +114,8 @@ export async function PATCH(
 
     if (body.image !== undefined) {
       const imgValidation = validatePubliciteImage(body.image)
-      if (!imgValidation.ok) {
-        return NextResponse.json({ error: imgValidation.error }, { status: 400 })
+      if (imgValidation) {
+        return NextResponse.json({ error: imgValidation }, { status: 400 })
       }
     }
 
@@ -229,7 +232,7 @@ export async function PATCH(
  */
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  context: { params: Promise<any> }
 ) {
   try {
     const staff = await requireModuleApi("publicite")
@@ -238,7 +241,10 @@ export async function DELETE(
     }
     const admin = staff.user
 
-    const { id } = await params
+    const { id } = (await context.params) as { id: string }
+    if (!id) {
+      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+    }
 
     const [existing] = await db
       .select({ id: publicite.id, title: publicite.title })

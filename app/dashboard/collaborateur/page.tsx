@@ -122,14 +122,6 @@ const MODULE_ICONS: Record<string, ModuleAccess> = {
     iconColor: "text-pink-600",
     description: "Création et gestion des comptes collaborateurs",
   },
-  marketing: {
-    key: "marketing",
-    label: "Marketing",
-    href: "/dashboard/admin/analytics",
-    icon: BarChart3,
-    iconColor: "text-teal-600",
-    description: "Analyses et statistiques marketing",
-  },
   avis: {
     key: "avis",
     label: "Avis",
@@ -137,14 +129,6 @@ const MODULE_ICONS: Record<string, ModuleAccess> = {
     icon: MessageSquare,
     iconColor: "text-green-600",
     description: "Modération des avis clients",
-  },
-  statistiques: {
-    key: "statistiques",
-    label: "Statistiques",
-    href: "/dashboard/admin/analytics",
-    icon: BarChart3,
-    iconColor: "text-emerald-600",
-    description: "Tableaux de bord et rapports",
   },
 }
 

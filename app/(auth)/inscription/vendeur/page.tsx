@@ -27,6 +27,7 @@ import {
 } from "lucide-react"
 import Image from "next/image"
 import { validateVendorSignupPayload } from "@/lib/vendor-signup-validation"
+import { trackEvent } from "@/lib/analytics"
 
 // === Mode de confirmation email ===
 const MODE_EMAIL = "email"
@@ -160,6 +161,7 @@ function InscriptionVendeurContent() {
       return
     }
 
+    trackEvent({ eventType: "seller_signup_completed", path: "/inscription/vendeur" })
     router.push(
       `/validation-email?mode=${MODE_EMAIL}&email=${encodeURIComponent(
         data.email

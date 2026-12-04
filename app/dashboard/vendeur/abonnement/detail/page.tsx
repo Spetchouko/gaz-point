@@ -445,7 +445,7 @@ export default function VendorSubscriptionDetailPage() {
                   <p className="font-medium text-foreground">Renouvellement automatique</p>
                   <p className="text-sm text-muted-foreground mt-0.5">
                     Votre abonnement se renouvelle automatiquement tous les 30 jours.
-                    Le prélèvement de {formatAmount(5000)} s'effectue via Mobile Money (MTN MoMo ou Orange Money).
+                    Le prélèvement de {formatAmount(subscription?.amount ?? 5000)} s&apos;effectue via Mobile Money (MTN MoMo ou Orange Money).
                     Vous pouvez résilier à tout moment depuis la page d'abonnement.
                   </p>
                 </div>

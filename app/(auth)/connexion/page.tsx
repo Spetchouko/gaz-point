@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import { Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, ArrowLeft, CheckCircle } from "lucide-react"
 import { useTranslation } from "@/lib/i18n"
+import { trackEvent } from "@/lib/analytics"
 import Image from "next/image"
 
 function validateEmail(email: string): string | null {
@@ -133,6 +134,7 @@ function LoginPageContent() {
       }
 
       const destination = await getServerRoleRedirect()
+      trackEvent({ eventType: "signin", path: "/connexion" })
       window.location.assign(safeRedirect ?? destination.redirectTo)
     } catch (caught) {
       const errorMessage =

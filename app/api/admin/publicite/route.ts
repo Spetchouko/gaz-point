@@ -1,48 +1,32 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { publicite, adminAction } from "@/db/schema"
-import { eq, count, desc, ilike, or, and } from "drizzle-orm"
+import { eq, desc, ilike, or, and, count } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
-import {
-  PUBLICITE_STATUSES,
-  PUBLICITE_SLOT_VALUES,
-  validatePubliciteTitle,
-  validatePubliciteDescription,
-  validatePubliciteImage,
-  validatePubliciteDuration,
-  validatePublicitePriority,
-  validatePubliciteDisplayOrder,
-  isPubliciteSlot,
-} from "@/lib/publicite-config"
+import { z } from "zod"
 import { invalidatePubliciteCache } from "@/lib/publicite"
 
-export type PubliciteItem = {
-  id: string
-  title: string
-  description: string | null
-  image: string | null
-  price: number | null
-  priceLabel: string | null
-  location: string | null
-  phone: string | null
-  linkUrl: string | null
-  slot: string
-  status: string
-  startAt: string | null
-  endAt: string | null
-  duration: number | null
-  priority: number
-  displayOrder: number
-  mode: "composed" | "full_banner"
-  textAlign: "left" | "center" | "right" | null
-  textColor: string | null
-  backgroundOverlay: string | null
-  imageFit: "cover" | "contain" | null
-  titlePosition: string | null
-  descriptionPosition: string | null
-  createdAt: string
-  updatedAt: string
-}
+/**
+ * Schéma de validation simplifié pour le formulaire de création d'annonce.
+ * Ne contient que les champs essentiels requis.
+ */
+const publiciteFormSchema = z.object({
+  title: z.string().min(1).max(60),
+  description: z.string().max(160).optional(),
+  image: z.string().optional(),
+  linkUrl: z.string().url().optional().or(z.string().optional()),
+  slot: z.string().default("home_hero"),
+  startAt: z.string().optional(),
+  endAt: z.string().optional(),
+  duration: z.number().int().min(5).max(30).optional().nullable(),
+  mode: z.enum(["composed", "full_banner"]),
+  status: z.string().optional(),
+})
+
+/**
+ * Type simplifié des valeurs attendues.
+ */
+type PubliciteFormValues = z.infer<typeof publiciteFormSchema>;
 
 /**
  * GET /api/admin/publicite
@@ -57,7 +41,7 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url)
     const page = parseInt(searchParams.get("page") ?? "1", 10) || 1
-    const pageSize = parseInt(searchParams.get("pageSize") ?? "20", 10) || 20
+    const pageSize = parseInt(searchParams.get("pageSize") ?? "20", 10) || 1
     const search = searchParams.get("search") ?? ""
     const status = searchParams.get("status") ?? ""
     const slot = searchParams.get("slot") ?? ""
@@ -69,10 +53,10 @@ export async function GET(req: NextRequest) {
         or(ilike(publicite.title, `%${search}%`), ilike(publicite.description, `%${search}%`))
       )
     }
-    if (status && PUBLICITE_STATUSES.includes(status as any)) {
+    if (status) {
       conditions.push(eq(publicite.status, status))
     }
-    if (slot && isPubliciteSlot(slot)) {
+    if (slot) {
       conditions.push(eq(publicite.slot, slot))
     }
 
@@ -90,27 +74,12 @@ export async function GET(req: NextRequest) {
         title: publicite.title,
         description: publicite.description,
         image: publicite.image,
-        price: publicite.price,
-        priceLabel: publicite.priceLabel,
-        location: publicite.location,
-        phone: publicite.phone,
-        linkUrl: publicite.linkUrl,
         slot: publicite.slot,
         status: publicite.status,
         startAt: publicite.startAt,
         endAt: publicite.endAt,
         duration: publicite.duration,
-        priority: publicite.priority,
-        displayOrder: publicite.displayOrder,
         mode: publicite.mode,
-        textAlign: publicite.textAlign,
-        textColor: publicite.textColor,
-        backgroundOverlay: publicite.backgroundOverlay,
-        imageFit: publicite.imageFit,
-        titlePosition: publicite.titlePosition,
-        descriptionPosition: publicite.descriptionPosition,
-        createdAt: publicite.createdAt,
-        updatedAt: publicite.updatedAt,
       })
       .from(publicite)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -133,7 +102,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/admin/publicite
- * Crée une annonce publicitaire (image data-URL, lien, emplacement, dates, statut).
+ * Crée une annonce publicitaire avec les champs essentiels.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -143,112 +112,29 @@ export async function POST(req: NextRequest) {
     }
     const admin = staff.user
 
-    const body = (await req.json().catch(() => null)) as {
-      title?: string
-      description?: string | null
-      image?: string | null
-      price?: number | null
-      priceLabel?: string | null
-      location?: string | null
-      phone?: string | null
-      linkUrl?: string | null
-      slot?: string
-      status?: string
-      startAt?: string | null
-      endAt?: string | null
-      duration?: number | null
-      priority?: number | null
-      displayOrder?: number | null
-      mode?: "composed" | "full_banner"
-      // Champs pour mode "composed"
-      textAlign?: "left" | "center" | "right"
-      textColor?: string
-      backgroundOverlay?: string
-      imageFit?: "cover" | "contain"
-      titlePosition?: string
-      descriptionPosition?: string
-      // Pour mode "full_banner" : campaignName au lieu de title
-      campaignName?: string
-    } | null
+    const body = (await req.json().catch(() => null)) as PubliciteFormValues | null
 
     if (!body) {
       return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
     }
 
-    const mode = body.mode === "full_banner" ? "full_banner" : "composed"
-
-    // Validation selon le mode
-    if (mode === "full_banner") {
-      if (!body?.campaignName) {
-        return NextResponse.json({ error: "Le nom de la campagne est requis" }, { status: 400 })
-      }
-      if (body.campaignName.length > 60) {
-        return NextResponse.json({ error: "Le nom de la campagne ne doit pas dépasser 60 caractères" }, { status: 400 })
-      }
-    } else {
-      if (!body?.title) {
-        return NextResponse.json({ error: "Le titre est requis" }, { status: 400 })
-      }
-      const titleError = validatePubliciteTitle(body.title)
-      if (titleError) {
-        return NextResponse.json({ error: titleError }, { status: 400 })
-      }
-    }
-
-    if (body.description !== undefined) {
-      const descError = validatePubliciteDescription(body.description ?? "")
-      if (descError) {
-        return NextResponse.json({ error: descError }, { status: 400 })
-      }
-    }
-
-    if (body.image !== undefined) {
-      const imgValidation = validatePubliciteImage(body.image)
-      if (!imgValidation.ok) {
-        return NextResponse.json({ error: imgValidation.error }, { status: 400 })
-      }
-    }
-
-    if (body.linkUrl && !/^https?:\/\//i.test(body.linkUrl)) {
+    // Validation avec Zod
+    const result = publiciteFormSchema.safeParse(body)
+    if (!result.success) {
       return NextResponse.json(
-        { error: "L'URL de destination doit commencer par http:// ou https://" },
+        { error: "Données invalides", details: result.error.format() },
         { status: 400 }
       )
     }
 
-    const durationError = validatePubliciteDuration(body.duration)
-    if (durationError) {
-      return NextResponse.json({ error: durationError }, { status: 400 })
-    }
-
-    const priorityError = validatePublicitePriority(body.priority)
-    if (priorityError) {
-      return NextResponse.json({ error: priorityError }, { status: 400 })
-    }
-
-    const displayOrderError = validatePubliciteDisplayOrder(body.displayOrder)
-    if (displayOrderError) {
-      return NextResponse.json({ error: displayOrderError }, { status: 400 })
-    }
-
-    // Validation champs mode composed
-    if (mode === "composed") {
-      if (body.textAlign && !["left", "center", "right"].includes(body.textAlign)) {
-        return NextResponse.json({ error: "Alignement de texte invalide" }, { status: 400 })
-      }
-      if (body.imageFit && !["cover", "contain"].includes(body.imageFit)) {
-        return NextResponse.json({ error: "Ajustement d'image invalide" }, { status: 400 })
-      }
-    }
-
-    const slot = body.slot && isPubliciteSlot(body.slot) ? body.slot : "home_hero"
+    const values = result.data
 
     // Déduire le statut effectif si non fourni
-    let status = body.status
-    if (!status || !PUBLICITE_STATUSES.includes(status as any)) {
+    let status = values.status
+    if (!status) {
       const now = new Date()
-      const startMs = body.startAt ? new Date(body.startAt).getTime() : 0
-      const endMs = body.endAt ? new Date(body.endAt).getTime() : 0
+      const startMs = values.startAt ? new Date(values.startAt).getTime() : 0
+      const endMs = values.endAt ? new Date(values.endAt).getTime() : 0
       const nowMs = now.getTime()
       if (startMs > nowMs) status = "scheduled"
       else if (endMs > 0 && endMs <= nowMs) status = "expired"
@@ -257,32 +143,18 @@ export async function POST(req: NextRequest) {
 
     const id = crypto.randomUUID()
 
-    // Préparer les données selon le mode
-    const insertData: typeof publicite.$inferInsert = {
+    // Préparer les données d'insertion
+    const insertData = {
       id,
-      title: (mode === "full_banner" ? body.campaignName : body.title) ?? "",
-      description: mode === "composed" ? (body.description ?? null) : null,
-      image: body.image ?? null,
-      price: null,
-      priceLabel: null,
-      location: null,
-      phone: null,
-      linkUrl: body.linkUrl ?? null,
-      slot,
+      title: values.title,
+      description: values.description ?? null,
+      image: values.image ?? null,
+      slot: values.slot,
       status,
-      startAt: body.startAt ? new Date(body.startAt) : null,
-      endAt: body.endAt ? new Date(body.endAt) : null,
-      duration: body.duration ?? null,
-      priority: body.priority ?? 0,
-      displayOrder: body.displayOrder ?? 0,
-      mode,
-      // Champs mode composed
-      textAlign: mode === "composed" ? (body.textAlign ?? "left") : null,
-      textColor: mode === "composed" ? (body.textColor ?? "#FFFFFF") : null,
-      backgroundOverlay: mode === "composed" ? (body.backgroundOverlay ?? "rgba(0,0,0,0.3)") : null,
-      imageFit: mode === "composed" ? (body.imageFit ?? "cover") : null,
-      titlePosition: mode === "composed" ? (body.titlePosition ?? "top-left") : null,
-      descriptionPosition: mode === "composed" ? (body.descriptionPosition ?? "bottom-left") : null,
+      startAt: values.startAt ? new Date(values.startAt) : null,
+      endAt: values.endAt ? new Date(values.endAt) : null,
+      duration: values.duration ?? 8,
+      mode: values.mode,
       createdAt: new Date(),
       updatedAt: new Date(),
     }
@@ -300,7 +172,7 @@ export async function POST(req: NextRequest) {
         targetType: "publicite",
         targetId: id,
         action: "create",
-        details: JSON.stringify({ title: body.title, slot, status }),
+        details: JSON.stringify({ title: values.title, slot: values.slot, status, mode: values.mode }),
         ipAddress: null,
         userAgent: null,
       })
@@ -311,12 +183,183 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       message: "Annonce créée avec succès",
-      publicite: { id, title: body.title, slot, status },
+      publicite: { id, title: values.title, slot: values.slot, status, mode: values.mode },
     })
   } catch (err) {
     console.error("[admin/publicite POST] error:", err)
     return NextResponse.json(
       { error: "Erreur lors de la création de l'annonce" },
+      { status: 500 }
+    )
+  }
+}
+
+/**
+ * PATCH /api/admin/publicite/[id]
+ * Modifie une annonce publicitaire.
+ */
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const staff = await requireModuleApi("publicite")
+    if (!staff) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
+    }
+    const admin = staff.user
+
+    const { id } = await params
+
+    const [existing] = await db
+      .select({
+        id: publicite.id,
+        title: publicite.title,
+        status: publicite.status,
+        slot: publicite.slot,
+        mode: publicite.mode,
+      })
+      .from(publicite)
+      .where(eq(publicite.id, id))
+      .limit(1)
+
+    if (!existing) {
+      return NextResponse.json({ error: "Annonce introuvable" }, { status: 404 })
+    }
+
+    const body = (await req.json().catch(() => null)) as PubliciteFormValues | null
+
+    if (!body) {
+      return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
+    }
+
+    // Validation partielle avec Zod
+    const result = publiciteFormSchema.partial().safeParse(body)
+    if (!result.success) {
+      return NextResponse.json(
+        { error: "Données invalides", details: result.error.format() },
+        { status: 400 }
+      )
+    }
+
+    const updates = result.data
+
+    // Mettre à jour uniquement les champs fournis
+    const updateData: Record<string, unknown> = {
+      updatedAt: new Date(),
+    }
+
+    if (updates.title !== undefined) updateData.title = updates.title
+    if (updates.description !== undefined) updateData.description = updates.description
+    if (updates.image !== undefined) updateData.image = updates.image
+    if (updates.linkUrl !== undefined) updateData.linkUrl = updates.linkUrl ?? null
+    if (updates.slot !== undefined) updateData.slot = updates.slot
+    if (updates.status !== undefined) updateData.status = updates.status
+    if (updates.startAt !== undefined) updateData.startAt = updates.startAt ? new Date(updates.startAt) : null
+    if (updates.endAt !== undefined) updateData.endAt = updates.endAt ? new Date(updates.endAt) : null
+    if (updates.duration !== undefined) updateData.duration = updates.duration
+    if (updates.mode !== undefined) updateData.mode = updates.mode
+
+    await db.update(publicite).set(updateData).where(eq(publicite.id, id))
+
+    // Invalider le cache publicités
+    await invalidatePubliciteCache()
+
+    // Traçabilité
+    try {
+      await db.insert(adminAction).values({
+        id: crypto.randomUUID(),
+        adminId: admin.id,
+        targetType: "publicite",
+        targetId: id,
+        action: "update",
+        details: JSON.stringify({
+          title: updateData.title,
+          slot: updateData.slot,
+          status: updateData.status,
+        }),
+        ipAddress: null,
+        userAgent: null,
+      })
+    } catch {
+      // ignore
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: "Annonce mise à jour avec succès",
+      publicite: {
+        id,
+        title: updateData.title ?? existing.title,
+        slot: updateData.slot ?? existing.slot,
+        status: updateData.status ?? existing.status,
+      },
+    })
+  } catch (err) {
+    console.error("[admin/publicite/[id] PATCH] error:", err)
+    return NextResponse.json(
+      { error: "Erreur lors de la modification de l'annonce" },
+      { status: 500 }
+    )
+  }
+}
+
+/**
+ * DELETE /api/admin/publicite/[id]
+ * Supprime une annonce publicitaire.
+ */
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const staff = await requireModuleApi("publicite")
+    if (!staff) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
+    }
+    const admin = staff.user
+
+    const { id } = await params
+
+    const [existing] = await db
+      .select({ id: publicite.id, title: publicite.title })
+      .from(publicite)
+      .where(eq(publicite.id, id))
+      .limit(1)
+
+    if (!existing) {
+      return NextResponse.json({ error: "Annonce introuvable" }, { status: 404 })
+    }
+
+    await db.delete(publicite).where(eq(publicite.id, id))
+
+    // Invalider le cache publicités
+    await invalidatePubliciteCache()
+
+    // Traçabilité
+    try {
+      await db.insert(adminAction).values({
+        id: crypto.randomUUID(),
+        adminId: admin.id,
+        targetType: "publicite",
+        targetId: id,
+        action: "delete",
+        details: JSON.stringify({ title: existing.title }),
+        ipAddress: null,
+        userAgent: null,
+      })
+    } catch {
+      // ignore
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: "Annonce supprimée avec succès",
+    })
+  } catch (err) {
+    console.error("[admin/publicite/[id] DELETE] error:", err)
+    return NextResponse.json(
+      { error: "Erreur lors de la suppression de l'annonce" },
       { status: 500 }
     )
   }

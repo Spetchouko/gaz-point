@@ -372,7 +372,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/dashboard/admin/disponibilites", label: "Disponibilités", icon: "Package", module: "disponibilites" },
   { href: "/dashboard/admin/publicite", label: "Annonces & publicités", icon: "Truck", module: "publicite" },
   { href: "/dashboard/admin/points-de-vente", label: "Points de vente", icon: "Package", module: "vendeurs" },
-  { href: "/dashboard/admin/analytics", label: "Rapports & stats", icon: "BarChart3", module: "statistiques" },
+  { href: "/dashboard/admin/statistiques", label: "Statistiques et Analytics", icon: "BarChart3", module: "statistiques" },
   { href: "/dashboard/admin/collaborateurs", label: "Collaborateurs & permissions", icon: "ShieldUser", module: "collaborateurs" },
   { href: "/dashboard/admin/profil", label: "Mon profil", icon: "User", module: "statistiques" },
 ] as const
@@ -465,6 +465,7 @@ export async function requireStaffApi(): Promise<StaffUser | null> {
 export async function requireModuleApi(module: AdminModule): Promise<StaffUser | null> {
   const staff = await getStaffApi()
   if (!staff || !canAccessModule(staff, module)) {
+    console.error("[requireModuleApi] Accès refusé - module:", module, "staff:", staff?.role, "permissions:", staff?.permissions)
     return null
   }
   return staff

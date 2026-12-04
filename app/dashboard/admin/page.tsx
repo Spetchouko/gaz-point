@@ -185,24 +185,10 @@ export default function AdminOverviewPage() {
                 Mois en cours
               </Button>
             </div>
-            <Link href="/dashboard/admin/analytics">
-              <Button variant="outline">Rapports détaillés</Button>
-            </Link>
+            
           </>
         }
       />
-
-      {(from || to) && (
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-green-700">
-            Filtre de période :{" "}
-            <span className="font-semibold text-green-700">
-              {from ? formatDateFr(from) : "début"} —{" "}
-              {to ? formatDateFr(to) : "aujourd'hui"}
-            </span>
-          </span>
-        </div>
-      )}
 
       {/* Indicateurs principaux */}
       <div className="admin-grid admin-grid--4">

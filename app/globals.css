@@ -1105,3 +1105,43 @@ img {
   }
 }
 
+/* ==================================================================== */
+/* PUBLICITÉ — Animation de défilement horizontal continu (bandeau)      */
+/* ==================================================================== */
+
+@keyframes publicite-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .publicite-scroll-track {
+    animation: none !important;
+  }
+}
+
+.publicite-scroll-track {
+  display: flex;
+  gap: 1.5rem; /* gap-6 */
+  width: fit-content;
+  will-change: transform;
+  animation: publicite-scroll 30s linear infinite;
+}
+
+.publicite-scroll-track.publicite-scroll-slow {
+  animation-duration: 40s;
+}
+
+.publicite-scroll-track.publicite-scroll-fast {
+  animation-duration: 15s;
+}
+
+.publicite-scroll-track.publicite-scroll-paused,
+.publicite-scroll-track:hover {
+  animation-play-state: paused;
+}
+
+.publicite-scroll-card {
+  flex: 0 0 400px; /* largeur fixe pour calcul précis */
+}
+

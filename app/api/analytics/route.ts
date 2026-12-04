@@ -2,8 +2,16 @@ import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "crypto"
 import { db } from "@/db"
 import { trafficEvent } from "@/db/schema"
+import { RateLimiter } from "@/lib/rate-limit"
 
 const MAX_STR_LENGTH = 500
+
+/**
+ * Collecte first-party des événements métier (recherche, réservation,
+ * inscription, connexion…). Aucune donnée sensible n'est acceptée : les
+ * métadonnées sont limitées à des identifiants techniques et compteurs.
+ */
+const analyticsRateLimiter = RateLimiter.ipOnly(240, 60_000)
 
 function clean(value: unknown, max = MAX_STR_LENGTH): string | null {
   if (typeof value !== "string") return null
@@ -20,6 +28,36 @@ function cleanInt(value: unknown): number | null {
   return null
 }
 
+/** Les clés de métadonnées autorisées : jamais de mot de passe, OTP ou email. */
+const ALLOWED_METADATA_KEYS = new Set([
+  "resultCount",
+  "brand",
+  "format",
+  "zone",
+  "lat",
+  "lng",
+  "source",
+  "role",
+  "city",
+  "locale",
+])
+
+function sanitizeMetadata(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const output: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!ALLOWED_METADATA_KEYS.has(key)) continue
+    if (typeof entry === "string") {
+      output[key] = entry.slice(0, 120)
+    } else if (typeof entry === "number" && Number.isFinite(entry)) {
+      output[key] = entry
+    } else if (typeof entry === "boolean") {
+      output[key] = entry
+    }
+  }
+  return Object.keys(output).length > 0 ? output : null
+}
+
 // Types d'événements autorisés (first-party analytics, aucune donnée sensible)
 const ALLOWED_EVENT_TYPES = new Set([
   "page_view",
@@ -27,8 +65,11 @@ const ALLOWED_EVENT_TYPES = new Set([
   "session_start",
   "search_performed",
   "search_results_viewed",
+  "availability_viewed",
+  "reservation_clicked",
   "signup_started",
   "signup_completed",
+  "signin",
   "email_verified",
   "seller_signup_completed",
   "sales_point_created",
@@ -37,6 +78,10 @@ const ALLOWED_EVENT_TYPES = new Set([
 
 export async function POST(req: NextRequest) {
   try {
+    if (!analyticsRateLimiter.checkRateLimit(req).allowed) {
+      return new NextResponse(null, { status: 429 })
+    }
+
     const body = (await req.json().catch(() => null)) as
       | {
           eventType?: string
@@ -48,6 +93,7 @@ export async function POST(req: NextRequest) {
           userId?: string
           sessionId?: string
           consented?: boolean
+          locale?: string
           userAgent?: string
           screenWidth?: number
           screenHeight?: number
@@ -78,9 +124,15 @@ export async function POST(req: NextRequest) {
     // Ne jamais stocker d'ID utilisateur si ce n'est pas une chaîne valide
     const userId = clean(body.userId, 100) ?? null
 
-    const metadata = body.metadata
-      ? JSON.stringify(body.metadata)
-      : null
+    const locale =
+      clean(body.locale, 35) ??
+      clean(req.headers.get("accept-language")?.split(",")[0], 35)
+    const sanitized = sanitizeMetadata(body.metadata)
+    const metadata = sanitized
+      ? { ...sanitized, ...(locale ? { locale } : {}) }
+      : locale
+        ? { locale }
+        : null
 
     await db.insert(trafficEvent).values({
       id: randomUUID(),
@@ -92,9 +144,10 @@ export async function POST(req: NextRequest) {
       utmCampaign: clean(body.utmCampaign, 100),
       userId,
       sessionId,
-      consented: !!body.consented,
+      consented: body.consented !== false,
       metadata,
-      userAgent: clean(body.userAgent, 500),
+      userAgent:
+        clean(body.userAgent, 500) ?? clean(req.headers.get("user-agent"), 500),
       screenWidth: cleanInt(body.screenWidth),
       screenHeight: cleanInt(body.screenHeight),
       viewportWidth: cleanInt(body.viewportWidth),

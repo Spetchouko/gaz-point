@@ -3,6 +3,11 @@ import { db } from "@/db"
 import { vendorSubscription } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import {
+  VENDOR_SUBSCRIPTION_CURRENCY,
+  VENDOR_SUBSCRIPTION_DURATION_DAYS,
+  getVendorSubscriptionAmount,
+} from "@/lib/vendor-subscription"
 
 export async function GET() {
   try {
@@ -25,9 +30,13 @@ export async function GET() {
       return NextResponse.json({
         subscription: {
           status: "missing",
+          currentPeriodStart: null,
           currentPeriodEnd: null,
+          paidAt: null,
           daysRemaining: null,
-          amount: 5000,
+          amount: getVendorSubscriptionAmount(),
+          currency: VENDOR_SUBSCRIPTION_CURRENCY,
+          durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
         },
       })
     }
@@ -50,9 +59,13 @@ export async function GET() {
     return NextResponse.json({
       subscription: {
         status,
+        currentPeriodStart: sub.currentPeriodStart?.toISOString() ?? null,
         currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
+        paidAt: sub.lastPaymentAt?.toISOString() ?? null,
         daysRemaining,
         amount: sub.amount,
+        currency: sub.currency,
+        durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
       },
     })
   } catch (err) {

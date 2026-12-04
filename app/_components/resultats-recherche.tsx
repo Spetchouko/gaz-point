@@ -448,14 +448,24 @@ export function ResultatsRecherche() {
     : null
 
   const handleOpenDetails = useCallback((point: SearchResultItem) => {
+    trackEvent({
+      eventType: "availability_viewed",
+      path: "/resultats-recherche",
+      metadata: { zone: criteria.zone ?? "" },
+    })
     setOverlay((current) => openDetails(current, point.disponibiliteId))
-  }, [])
+  }, [criteria.zone])
 
   const handleOpenReservation = useCallback((point: SearchResultItem) => {
+    trackEvent({
+      eventType: "reservation_clicked",
+      path: "/resultats-recherche",
+      metadata: { zone: criteria.zone ?? "" },
+    })
     setOverlay((current) =>
       openReservation(current, point.disponibiliteId, point.quantity)
     )
-  }, [])
+  }, [criteria.zone])
 
   const handleOverlayStepChange = useCallback(
     (step: DisponibiliteOverlayState["step"]) => {

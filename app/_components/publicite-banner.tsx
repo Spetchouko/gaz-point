@@ -34,12 +34,12 @@ export type PubliciteBannerData = {
   displayOrder: number
   mode: PubliciteMode
   // Champs pour mode "composed"
-  textAlign?: "left" | "center" | "right" | null
-  textColor?: string | null
-  backgroundOverlay?: string | null
-  imageFit?: "cover" | "contain" | null
-  titlePosition?: string | null
-  descriptionPosition?: string | null
+  textAlign: "left" | "center" | "right" | null
+  textColor: string | null
+  backgroundOverlay: string | null
+  imageFit: "cover" | "contain" | null
+  titlePosition: string | null
+  descriptionPosition: string | null
 }
 
 const DEFAULT_DURATION = 8000
@@ -176,14 +176,14 @@ export function PubliciteBannerCard({
     <article
       ref={cardRef}
       className={cn(
-        "flex h-auto w-full flex-col overflow-hidden rounded-2xl border bg-card shadow-sm md:h-[200px] md:flex-row",
+        "relative flex h-auto w-full flex-col overflow-hidden rounded-2xl border bg-card shadow-sm md:h-[200px]",
         animate && "animate-in fade-in duration-500 motion-reduce:animate-none",
         className
       )}
     >
       {isFullBanner ? (
         // MODE 1 : BANNIÈRE PRÉ-CONÇUE - Image = bannière complète (pleine largeur)
-        <div className="w-full md:w-full">
+        <div className="w-full">
           {ad.image && !imageError && (
             <div className="relative w-full h-[200px] overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -198,17 +198,11 @@ export function PubliciteBannerCard({
           )}
         </div>
       ) : (
-        // MODE 2 : PUBLICITÉ COMPOSÉE - Image de fond + texte superposé
+        // MODE 2 : PUBLICITÉ COMPOSÉE - Image en arrière-plan plein écran + titre/description superposés
         <>
-          {/* Zone image (pleine largeur, hauteur fixe) */}
+          {/* Image de fond couvrant toute la zone publicitaire */}
           {ad.image && !imageError && (
-            <div
-              className={cn(
-                "relative w-full h-[200px] overflow-hidden rounded-t-2xl md:rounded-t-none md:rounded-l-2xl md:h-full md:w-[50%]",
-                animate &&
-                  "animate-in slide-in-from-right-8 fade-in duration-500 ease-out motion-reduce:animate-none"
-              )}
-            >
+            <div className="absolute inset-0 overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={ad.image}
@@ -217,7 +211,7 @@ export function PubliciteBannerCard({
                 className={`h-full w-full object-${imageFit}`}
                 onError={handleImgError}
               />
-              {/* Overlay derrière le texte */}
+              {/* Overlay pour lisibilité du texte */}
               <div
                 className="absolute inset-0"
                 style={{ background: backgroundOverlay }}
@@ -225,53 +219,57 @@ export function PubliciteBannerCard({
             </div>
           )}
 
-          {/* Zone contenu superposé (mode composed) ou à côté (mode full_banner fallback) */}
-          <div
-            className={cn(
-              isFullBanner
-                ? "flex flex-1 flex-col justify-center gap-1.5 p-4 sm:p-5 md:gap-2"
-                : "absolute inset-0 flex items-start justify-start p-6 md:p-8"
-            )}
-          >
-            {ad.title && (
-              <div
-                className={cn(
-                  "w-full max-w-[80%]",
-                  getPositionClasses(titlePosition)
-                )}
-                style={{ textAlign, color: textColor }}
-              >
-                <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight drop-shadow-lg">
-                  {ad.title}
-                </h2>
-              </div>
-            )}
+          {/* Contenu superposé : titre au-dessus, description sous le titre, tout au-dessus de l'image */}
+          <div className="relative z-10 flex flex-col h-full p-6 md:p-8">
+            <div className="flex flex-col gap-2">
+              {ad.title && (
+                <div
+                  className={cn(
+                    "w-full max-w-[90%]",
+                    textAlign === "left" && "items-start",
+                    textAlign === "center" && "items-center",
+                    textAlign === "right" && "items-end"
+                  )}
+                  style={{ textAlign, color: textColor }}
+                >
+                  <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight drop-shadow-lg w-full">
+                    {ad.title}
+                  </h2>
+                </div>
+              )}
 
-            {ad.description && (
-              <div
-                className={cn(
-                  "w-full max-w-[80%] mt-2",
-                  getPositionClasses(descriptionPosition)
-                )}
-                style={{ textAlign, color: textColor }}
-              >
-                <p className="text-base sm:text-lg md:text-xl leading-relaxed drop-shadow-md">
-                  {ad.description}
-                </p>
-              </div>
-            )}
+              {ad.description && (
+                <div
+                  className={cn(
+                    "w-full max-w-[90%]",
+                    textAlign === "left" && "items-start",
+                    textAlign === "center" && "items-center",
+                    textAlign === "right" && "items-end"
+                  )}
+                  style={{ textAlign, color: textColor }}
+                >
+                  <p className="text-base sm:text-lg md:text-xl leading-relaxed drop-shadow-md w-full">
+                    {ad.description}
+                  </p>
+                </div>
+              )}
+            </div>
 
-            {!isFullBanner && ad.linkUrl && interactive && (
-              <a
-                href={ad.linkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={handleClick}
-                className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 drop-shadow-lg"
-              >
-                En savoir plus
-                <ArrowRight className="size-4" />
-              </a>
+            {ad.linkUrl && interactive && (
+              <div className="mt-6 flex">
+                {textAlign === "center" && <div className="w-full flex justify-center" />}
+                {textAlign === "right" && <div className="w-full flex justify-end" />}
+                <a
+                  href={ad.linkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleClick}
+                  className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 drop-shadow-lg"
+                >
+                  En savoir plus
+                  <ArrowRight className="size-4" />
+                </a>
+              </div>
             )}
           </div>
         </>
@@ -340,31 +338,30 @@ function PreviewBar({ label, subtle = false }: { label: string; subtle?: boolean
 }
 
 /**
- * Bannière publicitaire GazPoints — Carousel rotatif animé.
+ * Bannière publicitaire GazPoints — Défilement horizontal continu (bandeau).
+ *
+ * Animation CSS pure basée sur transform: translateX() pour une fluidité parfaite.
+ * Duplication de la séquence pour créer une boucle sans rupture.
+ * Respecte prefers-reduced-motion et pause au survol.
  */
 export function PubliciteCarousel({
   publicites,
   className,
+  speed = "normal", // "slow" | "normal" | "fast"
 }: {
   publicites: PubliciteBannerData[]
   className?: string
+  speed?: "slow" | "normal" | "fast"
 }) {
-  const [index, setIndex] = useState(0)
-  const [isHovered, setIsHovered] = useState(false)
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false)
   const [mounted, setMounted] = useState(false)
-
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const nextPreloadRef = useRef<Promise<void> | null>(null)
-  const adsRef = useRef<PubliciteBannerData[]>([])
-  const eligibleAdsRef = useRef<PubliciteBannerData[]>([])
+  const [isHovered, setIsHovered] = useState(false)
 
   const ads = Array.isArray(publicites) ? publicites : []
+  const eligibleAds = getEligiblePublicites(ads)
 
-  useEffect(() => {
-    adsRef.current = ads
-    eligibleAdsRef.current = getEligiblePublicites(ads)
-  }, [ads])
+  // Durée du cycle selon la vitesse (en secondes pour l'animation CSS)
+  const cycleDuration = speed === "slow" ? 40 : speed === "fast" ? 15 : 25
 
   useEffect(() => {
     setMounted(true)
@@ -375,191 +372,78 @@ export function PubliciteCarousel({
     return () => mediaQuery.removeEventListener("change", handler)
   }, [])
 
-  const preloadNext = useCallback(() => {
-    const eligible = eligibleAdsRef.current
-    if (eligible.length <= 1) return
-    const nextIdx = (index + 1) % eligible.length
-    const nextAd = eligible[nextIdx]
-    if (nextAd.image) {
-      nextPreloadRef.current = preloadImage(nextAd.image)
-    }
-  }, [index])
-
-  const goNext = useCallback(() => {
-    const eligible = eligibleAdsRef.current
-    if (eligible.length <= 1) return
-    setIndex((i) => (i + 1) % eligible.length)
-  }, [])
-
-  const goPrev = useCallback(() => {
-    const eligible = eligibleAdsRef.current
-    if (eligible.length <= 1) return
-    setIndex((i) => (i - 1 + eligible.length) % eligible.length)
-  }, [])
-
-  const goTo = useCallback((i: number) => {
-    const eligible = eligibleAdsRef.current
-    if (i < 0 || i >= eligible.length) return
-    setIndex(i)
-  }, [])
-
-  const startTimer = useCallback(() => {
-    if (timerRef.current) clearTimeout(timerRef.current)
-    const eligible = eligibleAdsRef.current
-    if (eligible.length <= 1) return
-    if (isHovered) return
-    if (prefersReducedMotion) return
-
-    const currentAd = eligible[index]
-    const durationMs = Math.min(
-      MAX_DURATION,
-      Math.max(MIN_DURATION, currentAd.duration ?? DEFAULT_DURATION)
-    )
-
-    timerRef.current = setTimeout(() => {
-      goNext()
-    }, durationMs)
-  }, [index, isHovered, prefersReducedMotion, goNext])
-
-  const stopTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current)
-      timerRef.current = null
-    }
-  }, [])
-
+  // Précharger toutes les images
   useEffect(() => {
-    const eligible = eligibleAdsRef.current
-    if (eligible.length === 0) return
-
-    startTimer()
-    preloadNext()
-
-    return () => {
-      stopTimer()
-      if (nextPreloadRef.current) {
-        nextPreloadRef.current = null
-      }
-    }
-  }, [index, eligibleAdsRef.current.length, isHovered, prefersReducedMotion, startTimer, stopTimer, preloadNext])
-
-  const handleMouseEnter = () => {
-    if (typeof window !== "undefined" && window.matchMedia("(hover: hover)").matches) {
-      setIsHovered(true)
-      stopTimer()
-    }
-  }
-
-  const handleMouseLeave = () => {
-    setIsHovered(false)
-    startTimer()
-  }
+    eligibleAds.forEach((ad) => {
+      if (ad.image) preloadImage(ad.image)
+    })
+  }, [eligibleAds])
 
   if (!mounted) return null
-  if (eligibleAdsRef.current.length === 0) return null
+  if (eligibleAds.length === 0) return null
 
-  const eligibleAds = eligibleAdsRef.current
-  const currentIndex = Math.min(index, Math.max(eligibleAds.length - 1, 0))
-  const current = eligibleAds[currentIndex]
+  // Pour une seule pub : affichage statique sans animation
+  if (eligibleAds.length === 1) {
+    return (
+      <section
+        aria-label="Bannière publicitaire GazPoints"
+        className={cn("mx-auto w-full max-w-[800px] px-4", className)}
+      >
+        <PubliciteBannerCard
+          key={eligibleAds[0].id}
+          ad={eligibleAds[0]}
+          animate={false}
+          onImageError={() => {}}
+        />
+      </section>
+    )
+  }
+
+  // Dupliquer la liste pour créer une boucle infinie sans saut
+  const duplicatedAds = [...eligibleAds, ...eligibleAds]
+
+  // Vitesse : modifier la durée d'animation via variable CSS
+  const speedClass = speed === "slow" ? "publicite-scroll-slow" : speed === "fast" ? "publicite-scroll-fast" : ""
 
   return (
     <section
       aria-label="Bannière publicitaire GazPoints"
       className={cn("mx-auto w-full max-w-[800px] px-4", className)}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
     >
       <div
-        className="relative"
+        className="overflow-hidden"
         role="region"
         aria-roledescription="carousel"
         aria-label="Publicités GazPoints"
       >
         <div
           className={cn(
-            "overflow-hidden",
-            prefersReducedMotion ? "transition-none" : "transition-transform duration-500 ease-out"
+            "publicite-scroll-track",
+            speedClass,
+            prefersReducedMotion && "publicite-scroll-paused",
+            isHovered && "publicite-scroll-paused"
           )}
+          style={{ animationDuration: `${cycleDuration}s` } as React.CSSProperties}
         >
-          <PubliciteBannerCard
-            key={current.id}
-            ad={current}
-            animate={!prefersReducedMotion}
-            onImageError={() => {}}
-          />
-        </div>
-
-        {eligibleAds.length > 1 && (
-          <>
-            <button
-              type="button"
-              aria-label="Publicité précédente"
-              onClick={() => { goPrev(); startTimer(); }}
-              className={cn(
-                "absolute left-0 top-1/2 -translate-y-1/2 -translate-x-3 md:-translate-x-4",
-                "rounded-full bg-background/80 p-2 text-muted-foreground",
-                "hover:bg-background hover:text-foreground transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                "opacity-0 hover:opacity-100 focus-visible:opacity-100 transition-opacity",
-                "motion-reduce:opacity-100"
-              )}
-            >
-              <ChevronLeft className="size-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Publicité suivante"
-              onClick={() => { goNext(); startTimer(); }}
-              className={cn(
-                "absolute right-0 top-1/2 -translate-y-1/2 translate-x-3 md:translate-x-4",
-                "rounded-full bg-background/80 p-2 text-muted-foreground",
-                "hover:bg-background hover:text-foreground transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                "opacity-0 hover:opacity-100 focus-visible:opacity-100 transition-opacity",
-                "motion-reduce:opacity-100"
-              )}
-            >
-              <ChevronRight className="size-5" aria-hidden="true" />
-            </button>
-          </>
-        )}
-
-        {eligibleAds.length > 1 && (
-          <div
-            className="mt-4 flex items-center justify-center gap-1.5"
-            role="tablist"
-            aria-label="Sélectionner une publicité"
-          >
-            {eligibleAds.map((ad, i) => (
-              <button
-                key={ad.id}
-                type="button"
-                role="tab"
-                aria-label={`Publicité ${i + 1} sur ${eligibleAds.length}`}
-                aria-selected={i === currentIndex}
-                aria-controls={`publicite-panel-${ad.id}`}
-                onClick={() => { goTo(i); startTimer(); }}
-                className={cn(
-                  "h-2 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                  i === currentIndex
-                    ? "w-6 bg-primary"
-                    : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/60"
-                )}
-              />
-            ))}
-          </div>
-        )}
-
-        <div
-          id={`publicite-panel-${current.id}`}
-          role="tabpanel"
-          aria-labelledby={`publicite-tab-${current.id}`}
-          className="sr-only"
-          aria-live="polite"
-        >
-          {current.title}
+          {duplicatedAds.map((ad, i) => (
+            <PubliciteBannerCard
+              key={`${ad.id}-${i}`}
+              ad={ad}
+              animate={false}
+              onImageError={() => {}}
+              className="publicite-scroll-card"
+            />
+          ))}
         </div>
       </div>
+
+      {prefersReducedMotion && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          Animation réduite activée (préférence système)
+        </p>
+      )}
     </section>
   )
 }

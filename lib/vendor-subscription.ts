@@ -4,6 +4,7 @@ import { paymentTransaction, vendorSubscription } from "@/db/schema"
 import { and, desc, eq, like, ne } from "drizzle-orm"
 import {
   createCampayPaymentLink,
+  findCampayTransactionByExternalReference,
   getCampayEnvironment,
   getCampayPaymentStatus,
   sanitizeCheckoutUrl,
@@ -21,8 +22,14 @@ import {
  * la même période.
  */
 
-/** Montant de l'abonnement vendeur (FCFA / XAF). */
+/** Montant de l'abonnement vendeur (FCFA / XAF) — valeur LIVE (spec produit). */
 export const VENDOR_SUBSCRIPTION_AMOUNT = 5000
+/**
+ * Montant en environnement DEMO : le système de démonstration CamPay refuse
+ * tout montant supérieur à 100 XAF (erreur ER201 « Maximum amount is 100.00
+ * XAF »). Le LIVE n'a pas cette limite et conserve le montant produit.
+ */
+export const VENDOR_SUBSCRIPTION_DEMO_AMOUNT = 100
 /** Devise de l'abonnement vendeur. */
 export const VENDOR_SUBSCRIPTION_CURRENCY = "XAF"
 /** Durée d'un abonnement payé, en jours. */
@@ -35,6 +42,34 @@ export const SUBSCRIPTION_TRANSACTION_TYPE = "vendor_subscription"
  * évite de créer deux transactions si le vendeur reclique rapidement.
  */
 export const PENDING_TRANSACTION_REUSE_MS = 30 * 60 * 1000
+
+/**
+ * Montant à facturer pour l'environnement CamPay actif.
+ *
+ * - LIVE : montant produit (5 000 FCFA) ;
+ * - DEMO : plafond du système de démonstration CamPay (100 XAF, erreur
+ *   ER201), surchargeable via `CAMPAY_DEMO_AMOUNT` (borné à 100 pour ne
+ *   jamais dépasser la limite de la démo).
+ *
+ * Le montant réellement payé est toujours celui stocké sur la transaction, et
+ * la réconciliation exige qu'il corresponde au montant retourné par CamPay.
+ */
+export function getVendorSubscriptionAmount(
+  environment: CampayEnvironment = getCampayEnvironment()
+): number {
+  if (environment === "live") return VENDOR_SUBSCRIPTION_AMOUNT
+  const raw = process.env.CAMPAY_DEMO_AMOUNT?.trim()
+  if (raw) {
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= VENDOR_SUBSCRIPTION_DEMO_AMOUNT) {
+      return Math.round(parsed)
+    }
+    console.warn(
+      `[vendor-subscription] CAMPAY_DEMO_AMOUNT invalide (${raw.slice(0, 16)}) : repli sur ${VENDOR_SUBSCRIPTION_DEMO_AMOUNT} XAF (plafond démo CamPay).`
+    )
+  }
+  return VENDOR_SUBSCRIPTION_DEMO_AMOUNT
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -150,6 +185,11 @@ export async function initiateVendorSubscriptionPayment(params: {
   const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/+$/, "")
   const reference = randomUUID()
 
+  // Le WAF CamPay refuse toute URL de redirection loopback (localhost,
+  // 127.0.0.1) : en développement local on omet les redirections (champs
+  // optionnels côté API). Le retour navigateur n'est qu'un raccourci — la
+  // confirmation passe toujours par le webhook et la vérification serveur.
+  const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?/i.test(baseUrl)
   const successUrl = `${baseUrl}/paiement/succes?ref=${reference}`
   const failureUrl = `${baseUrl}/paiement/echec?ref=${reference}`
 
@@ -158,12 +198,13 @@ export async function initiateVendorSubscriptionPayment(params: {
   const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : undefined
 
   const paymentLink = await createCampayPaymentLink({
-    amount: String(VENDOR_SUBSCRIPTION_AMOUNT),
+    amount: String(getVendorSubscriptionAmount(environment)),
     currency: VENDOR_SUBSCRIPTION_CURRENCY,
     description: `Abonnement vendeur GazPoints (${VENDOR_SUBSCRIPTION_DURATION_DAYS} jours) - ${params.vendorName}`,
     external_reference: reference,
-    redirect_url: successUrl,
-    failure_redirect_url: failureUrl,
+    ...(isLoopback
+      ? {}
+      : { redirect_url: successUrl, failure_redirect_url: failureUrl }),
     ...(firstName ? { first_name: firstName } : {}),
     ...(lastName ? { last_name: lastName } : {}),
     ...(params.vendorEmail ? { email: params.vendorEmail } : {}),
@@ -280,8 +321,10 @@ async function activateVendorSubscriptionIfNeeded(
         currentPeriodEnd: periodEnd,
         lastPaymentAt: confirmedAt,
         lastPaymentReference: internalReference,
-        amount: VENDOR_SUBSCRIPTION_AMOUNT,
-        currency: VENDOR_SUBSCRIPTION_CURRENCY,
+        // Montant réellement payé (la réconciliation CamPay a vérifié qu'il
+        // correspondait à la transaction).
+        amount: transaction.amount,
+        currency: transaction.currency,
         createdAt: new Date(),
         updatedAt: new Date(),
       })
@@ -351,7 +394,7 @@ async function applyActivation(
  */
 export async function reconcileVendorSubscriptionPayment(
   reference: string,
-  options?: { vendorId?: string }
+  options?: { vendorId?: string; campayReference?: string | null }
 ): Promise<PaymentReconciliationResult> {
   const identifier = (reference ?? "").trim()
   if (!identifier) {
@@ -387,25 +430,57 @@ export async function reconcileVendorSubscriptionPayment(
     }
   }
 
-  const campayReference = metadata.campay_reference?.trim()
-  if (!campayReference) {
+  // Références CamPay à interroger, dans l'ordre : celle transmise par le
+  // webhook (transaction réelle) puis celle du lien de paiement stockée.
+  const candidateReferences = [
+    ...new Set(
+      [options?.campayReference, metadata.campay_reference]
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .filter((value) => value.length > 0)
+    ),
+  ]
+  if (candidateReferences.length === 0) {
     console.warn(
       `[vendor-subscription] Référence CamPay absente pour ${internalReference} : confirmation impossible`
     )
     return { outcome: "error", reference: internalReference }
   }
 
-  // Vérification AUTHORETIVE : seul le statut retourné par l'API CamPay
-  // peut déclencher une activation.
-  let campayStatus: CampayTransactionStatus
+  // Vérification AUTHORETIVE : seul un statut retourné par l'API CamPay peut
+  // déclencher une activation. Un lien de paiement dont le client n'a pas
+  // encore commencé renvoie 404 (= aucun paiement initié) : on traite alors
+  // l'historique CamPay, puis on conclut « en attente » (jamais activation).
+  let campayStatus: CampayTransactionStatus | null = null
+  let queriedReference: string | null = null
   try {
-    campayStatus = await getCampayPaymentStatus(campayReference)
+    for (const candidate of candidateReferences) {
+      const status = await getCampayPaymentStatus(candidate)
+      if (status) {
+        campayStatus = status
+        queriedReference = candidate
+        break
+      }
+    }
+    if (!campayStatus) {
+      campayStatus = await findCampayTransactionByExternalReference(internalReference)
+    }
   } catch (err) {
     console.error(
       `[vendor-subscription] Vérification CamPay impossible pour ${internalReference} :`,
       err instanceof Error ? err.message : err
     )
     return { outcome: "error", reference: internalReference }
+  }
+
+  if (!campayStatus) {
+    // Aucune transaction CamPay connue pour cette référence : si un échec est
+    // déjà avéré (callback webhook vérifié auprès de CamPay), on rapporte
+    // l'échec ; sinon le paiement n'a simplement pas été initié. Dans les deux
+    // cas : aucune activation.
+    if (transaction.status === "failed") {
+      return { outcome: "failed", reference: internalReference }
+    }
+    return { outcome: "pending", reference: internalReference }
   }
 
   const echoedReference =
@@ -418,11 +493,17 @@ export async function reconcileVendorSubscriptionPayment(
   const currency = (campayStatus.currency ?? "").trim().toUpperCase()
   const endpoint = (campayStatus.endpoint ?? "").trim().toLowerCase()
 
+  // En DEMO, l'API CamPay remonte amount=0.00 (aucun flux réel) : le montant
+  // n'est comparé que lorsqu'il est renseigné. Le montant reste protégé car il
+  // est fixé côté serveur à la création du paiement (le client ne choisit
+  // jamais le montant) et le callback CamPay porte aussi le montant, contrôlé
+  // dans la route webhook.
+  const amountProvided = Number.isFinite(amount) && amount > 0
+
   const integrityOk =
-    (!echoedReference || echoedReference === campayReference) &&
+    (!queriedReference || !echoedReference || echoedReference === queriedReference) &&
     (!externalReference || externalReference === internalReference) &&
-    Number.isFinite(amount) &&
-    Math.round(amount) === transaction.amount &&
+    (!amountProvided || Math.round(amount) === transaction.amount) &&
     currency === transaction.currency.trim().toUpperCase() &&
     endpoint !== "withdraw"
 

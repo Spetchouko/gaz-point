@@ -144,3 +144,89 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
   }
 }
+
+export async function PATCH(req: Request) {
+  try {
+    const auth = await getProUser()
+    if (!auth) {
+      return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+    }
+    const { user: currentUser, role } = auth
+    if (role !== "admin") {
+      return NextResponse.json({ error: "Accès réservé aux administrateurs" }, { status: 403 })
+    }
+
+    const { searchParams } = new URL(req.url)
+    const action = searchParams.get("action") || "update"
+
+    const body = await req.json()
+    const { id, durationDays, periodStart, reason, status } = body
+
+    if (!id) {
+      return NextResponse.json({ error: "ID accès requis" }, { status: 400 })
+    }
+
+    // Verify the promo access exists and user is admin
+    const [promoAccess] = await db
+      .select()
+      .from(vendorPromoAccess)
+      .where(eq(vendorPromoAccess.id, id))
+      .limit(1)
+
+    if (!promoAccess) {
+      return NextResponse.json({ error: "Accès promotionnel introuvable" }, { status: 404 })
+    }
+
+    // Build update data
+    const updateData: any = {
+      updatedAt: new Date(),
+    }
+
+    if (status) {
+      // Change status (suspend, reactivate, revoke)
+      updateData.status = status
+      if (status === "revoked") {
+        updateData.revokedAt = new Date()
+        updateData.revokedBy = currentUser.id
+      } else {
+        updateData.revokedAt = null
+        updateData.revokedBy = null
+      }
+    } else if (action === "extend" && durationDays) {
+      // Extend the access period
+      const newEndDate = new Date(promoAccess.periodEnd!.getTime() + durationDays * 24 * 60 * 60 * 1000)
+      updateData.periodEnd = newEndDate
+      updateData.durationDays = durationDays
+    } else if (action === "suspend") {
+      updateData.status = "suspended"
+      updateData.suspendedAt = new Date()
+    } else if (action === "reactivate") {
+      updateData.status = "active"
+      updateData.suspendedAt = null
+    } else {
+      // Regular update with duration/period/reason
+      if (durationDays) {
+        const newEndDate = new Date(promoAccess.periodEnd!.getTime() + durationDays * 24 * 60 * 60 * 1000)
+        updateData.periodEnd = newEndDate
+        updateData.durationDays = durationDays
+      }
+      if (periodStart) {
+        updateData.periodStart = new Date(periodStart)
+      }
+      if (reason !== undefined) {
+        updateData.reason = reason
+      }
+    }
+
+    const [updated] = await db
+      .update(vendorPromoAccess)
+      .set(updateData)
+      .where(eq(vendorPromoAccess.id, id))
+      .returning()
+
+    return NextResponse.json({ promoAccess: updated }, { status: 200 })
+  } catch (err) {
+    console.error("[admin/vendors/promo-access PATCH] error:", err)
+    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
+  }
+}

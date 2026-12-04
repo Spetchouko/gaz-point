@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { Cookie, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CONSENT_EVENT } from "@/lib/ads-client"
+import { getOrCreateSessionId } from "@/lib/analytics"
 
 const KEY = "gz_consent"
 
@@ -24,9 +25,16 @@ function sendPageview(path: string) {
     body: JSON.stringify({
       path,
       referrer: referrer || null,
+      sessionId: getOrCreateSessionId(),
+      locale: typeof navigator !== "undefined" ? navigator.language : null,
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : null,
       utmSource: utmValue("utm_source"),
       utmMedium: utmValue("utm_medium"),
       utmCampaign: utmValue("utm_campaign"),
+      screenWidth: typeof window !== "undefined" ? window.screen?.width : null,
+      screenHeight: typeof window !== "undefined" ? window.screen?.height : null,
+      viewportWidth: typeof window !== "undefined" ? window.innerWidth : null,
+      viewportHeight: typeof window !== "undefined" ? window.innerHeight : null,
     }),
   }).catch(() => {})
 }

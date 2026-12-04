@@ -8,15 +8,16 @@ import { getCampayEnvironment } from "@/lib/campay"
 import {
   PENDING_TRANSACTION_REUSE_MS,
   SUBSCRIPTION_TRANSACTION_TYPE,
-  VENDOR_SUBSCRIPTION_AMOUNT,
   VENDOR_SUBSCRIPTION_CURRENCY,
+  getVendorSubscriptionAmount,
   initiateVendorSubscriptionPayment,
 } from "@/lib/vendor-subscription"
 
 export const dynamic = "force-dynamic"
 
 /**
- * Initialise un paiement d'abonnement vendeur (5 000 FCFA / 30 jours).
+ * Initialise un paiement d'abonnement vendeur (5 000 FCFA / 30 jours en LIVE ;
+ * plafond de démonstration CamPay en DEMO).
  *
  * - Aucun identifiant CamPay n'est accepté côté client : les identifiants
  *   proviennent exclusivement des variables d'environnement serveur.
@@ -39,6 +40,11 @@ export async function POST(req: Request) {
 
     const now = new Date()
 
+    // Environnement CamPay actif + montant correspondant (le système DEMO
+    // CamPay plafonne à 100 XAF ; le LIVE facture le montant produit).
+    const environment = getCampayEnvironment()
+    const amount = getVendorSubscriptionAmount(environment)
+
     // Ligne d'abonnement : créée si absente, sans période créditée —
     // les dates de début/fin ne sont posées qu'après paiement vérifié.
     const [existingSub] = await db
@@ -54,7 +60,7 @@ export async function POST(req: Request) {
           id: randomUUID(),
           vendorId: currentUser.id,
           status: "inactive",
-          amount: VENDOR_SUBSCRIPTION_AMOUNT,
+          amount,
           currency: VENDOR_SUBSCRIPTION_CURRENCY,
           createdAt: now,
           updatedAt: now,
@@ -64,7 +70,6 @@ export async function POST(req: Request) {
 
     // Anti-doublon : si un paiement du même environnement est en cours depuis
     // peu, on réutilise son lien de création au lieu de créer une 2e transaction.
-    const environment = getCampayEnvironment()
     const [recentPending] = await db
       .select()
       .from(paymentTransaction)
@@ -102,7 +107,7 @@ export async function POST(req: Request) {
       id: randomUUID(),
       vendorId: currentUser.id,
       geniuspayReference: payment.reference,
-      amount: VENDOR_SUBSCRIPTION_AMOUNT,
+      amount,
       currency: VENDOR_SUBSCRIPTION_CURRENCY,
       status: "pending",
       paymentMethod: "mobile_money",

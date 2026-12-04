@@ -56,9 +56,13 @@ type VerificationState =
 
 interface SubscriptionInfo {
   status: string
+  currentPeriodStart?: string | null
   currentPeriodEnd: string | null
+  paidAt?: string | null
   daysRemaining: number | null
   amount: number
+  currency?: string
+  durationDays?: number
 }
 
 /** Nombre maximum de re-vérifications automatiques (paiement en cours). */
@@ -73,6 +77,14 @@ function formatDate(dateString: string | null) {
     month: "2-digit",
     year: "numeric",
   })
+}
+
+/** Montant confirmé côté serveur, formaté selon la devise (XAF → FCFA). */
+function formatAmount(amount?: number | null, currency?: string | null) {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) return "—"
+  const code = (currency || "XAF").toUpperCase()
+  const label = code === "XAF" ? "FCFA" : code
+  return `${amount.toLocaleString("fr-FR")} ${label}`
 }
 
 function PaiementSuccesContent() {
@@ -347,7 +359,12 @@ function PaiementSuccesContent() {
   }
 
   // state === "confirmed" — affiché uniquement après confirmation serveur
-  // (laquelle repose sur la vérification de l'API CamPay).
+  // (laquelle repose sur la vérification de l'API CamPay). Les informations
+  // affichées proviennent de la transaction confirmée en base, jamais du
+  // simple fait d'avoir été redirigé vers cette page.
+  const durationDays = subscription?.durationDays ?? 30
+  const paidAt = subscription?.paidAt ?? subscription?.currentPeriodStart ?? null
+
   return (
     <div className="min-h-screen bg-background px-4 py-16 flex items-center justify-center">
       <Card className="w-full max-w-md">
@@ -355,21 +372,40 @@ function PaiementSuccesContent() {
           <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-xl bg-success/10 text-success">
             <CheckCircle2 className="size-8" />
           </div>
-          <CardTitle className="text-2xl font-bold">Paiement confirmé !</CardTitle>
+          <CardTitle className="text-2xl font-bold">Paiement effectué avec succès !</CardTitle>
           <CardDescription>Votre abonnement vendeur est maintenant actif</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-center">
-          <div className="rounded-lg bg-success/5 p-4 border border-success/20">
+          <div className="rounded-lg bg-success/5 p-4 border border-success/20 space-y-1">
             <p className="text-sm text-success font-medium">
-              Abonnement activé pour 30 jours
+              Abonnement activé pour {durationDays} jours
               {subscription?.currentPeriodEnd
                 ? ` — expire le ${formatDate(subscription.currentPeriodEnd)}`
                 : ""}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="text-xs text-muted-foreground">
               Accès au tableau de bord vendeur débloqué
             </p>
           </div>
+
+          {/* Détails du paiement confirmé par le serveur */}
+          <dl className="divide-y divide-border/50 rounded-lg border border-border/50 text-sm">
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <dt className="text-muted-foreground">Montant payé</dt>
+              <dd className="font-semibold tabular-nums">
+                {formatAmount(subscription?.amount, subscription?.currency)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <dt className="text-muted-foreground">Date du paiement</dt>
+              <dd className="font-semibold tabular-nums">{formatDate(paidAt)}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+              <dt className="text-muted-foreground">Durée de l&apos;abonnement</dt>
+              <dd className="font-semibold tabular-nums">{durationDays} jours</dd>
+            </div>
+          </dl>
+
           {ref && (
             <p className="text-xs text-muted-foreground font-mono break-all">
               Référence de transaction : {ref}
@@ -379,7 +415,7 @@ function PaiementSuccesContent() {
             <Link href="/dashboard/vendeur">
               <Button className="w-full gap-2" size="lg">
                 <CreditCard className="size-4" />
-                Accéder au tableau de bord
+                Accéder à mon tableau de bord
                 <ArrowRight className="size-4" />
               </Button>
             </Link>

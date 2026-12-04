@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils"
 
 interface SubscriptionStatus {
   status: "active" | "inactive" | "past_due" | "cancelled" | "missing"
+  currentPeriodStart?: string | null
   currentPeriodEnd: string | null
   daysRemaining: number | null
   amount: number
@@ -135,6 +136,16 @@ export default function VendorSubscriptionPage() {
   const StatusIcon = statusConfig.icon
   const isActive = subscription?.status === "active"
 
+  // Date de début réelle du période (renseignée à l'activation du paiement) ;
+  // repli calculé (fin - 30 jours) pour les abonnements antérieurs.
+  const periodStart =
+    subscription?.currentPeriodStart ??
+    (subscription?.currentPeriodEnd
+      ? new Date(
+          new Date(subscription.currentPeriodEnd).getTime() - 30 * 24 * 60 * 60 * 1000
+        ).toISOString()
+      : null)
+
   return (
     <div className="space-y-6 max-w-3xl mx-auto px-4 py-8">
       {/* Header */}
@@ -203,7 +214,7 @@ export default function VendorSubscriptionPage() {
                   Date de début
                 </div>
                 <p className="text-xl font-bold tabular-nums text-foreground">
-                  {formatDate(new Date(new Date(subscription.currentPeriodEnd).getTime() - 30 * 24 * 60 * 60 * 1000).toISOString())}
+                  {formatDate(periodStart)}
                 </p>
               </div>
             )}
@@ -286,7 +297,7 @@ export default function VendorSubscriptionPage() {
                 <p className="font-medium text-foreground">Renouvellement automatique</p>
                 <p className="text-sm text-muted-foreground mt-0.5">
                   Votre abonnement se renouvelle automatiquement tous les 30 jours.
-                  Le prélèvement de 5 000 FCFA s'effectue via Mobile Money (MTN MoMo ou Orange Money).
+                  Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s&apos;effectue via Mobile Money (MTN MoMo ou Orange Money).
                   Vous pouvez résilier à tout moment depuis cette page.
                 </p>
               </div>
@@ -414,7 +425,9 @@ export default function VendorSubscriptionPage() {
                 <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                   <DollarSign className="size-4 text-primary" />
               </div>
-              <span className="text-sm font-medium text-foreground">Abonnement : 5 000 FCFA</span>
+              <span className="text-sm font-medium text-foreground">
+                Abonnement : {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA
+              </span>
             </div>
             <div className="flex-1 min-w-[180px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
               <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">

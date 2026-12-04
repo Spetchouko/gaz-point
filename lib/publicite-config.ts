@@ -24,6 +24,31 @@ export const PUBLICITE_SLOTS = [
     short: "Au-dessus de « Trouver mon Gaz »",
     hint: "Juste avant la recherche de points de vente.",
   },
+  // Nouveaux emplacements publicitaires insérés dans le frontend
+  {
+    value: "PUBLIC_ABOVE_CURRENT_SITUATION",
+    label: "Au-dessus de « Situation courante »",
+    short: "Au-dessus de Situation courante",
+    hint: "Juste avant la section Situation courante",
+  },
+  {
+    value: "PUBLIC_ABOVE_BENEFITS",
+    label: "Au-dessus de « Ce que cela vous apporte »",
+    short: "Au-dessus de Ce que cela vous apporte",
+    hint: "Juste avant la section Ce que cela vous apporte",
+  },
+  {
+    value: "PUBLIC_ABOVE_RELIABILITY",
+    label: "Au-dessus de « Fiabilité des informations »",
+    short: "Au-dessus de Fiabilité des informations",
+    hint: "Juste avant la section Fiabilité des informations",
+  },
+  {
+    value: "PUBLIC_ABOVE_SUBSCRIPTION_PLANS",
+    label: "Au-dessus de « Nos profils d'abonnement »",
+    short: "Au-dessus de Nos profils d'abonnement",
+    hint: "Juste avant la section Nos profils d'abonnement",
+  },
 ] as const
 
 export type PubliciteSlot = (typeof PUBLICITE_SLOTS)[number]["value"]
@@ -51,194 +76,152 @@ export function publiciteSlotShort(value: string): string {
   return slot?.short ?? LEGACY_SLOT_LABELS[value] ?? value
 }
 
-/* ------------------------------- Statuts ------------------------------- */
+/** Validation du texte de description d'une publicité. */
+export function validatePubliciteDescription(
+  description: string | null | undefined
+): string | null {
+  if (description == null || description.trim() === "") {
+    return null
+  }
+  if (typeof description !== "string") {
+    return "La description doit être une chaîne de caractères"
+  }
+  if (description.trim().length > 500) {
+    return "La description ne doit pas dépasser 500 caractères"
+  }
+  return null
+}
 
-export const PUBLICITE_STATUSES = [
-  "draft",
-  "scheduled",
-  "active",
-  "expired",
-  "suspended",
-] as const
+/** Validation de l'ordre d'affichage d'une publicité. */
+export function validatePubliciteDisplayOrder(
+  displayOrder: number | null | undefined
+): string | null {
+  if (displayOrder == null || displayOrder === undefined) {
+    return null
+  }
+  if (typeof displayOrder !== "number") {
+    return "L'ordre d'affichage doit être un nombre"
+  }
+  if (!Number.isInteger(displayOrder)) {
+    return "L'ordre d'affichage doit être un entier"
+  }
+  if (displayOrder < 1) {
+    return "L'ordre d'affichage doit être supérieur ou égal à 1"
+  }
+  return null
+}
+
+/** Validation de la durée d'affichage d'une publicité (en secondes). */
+export function validatePubliciteDuration(
+  duration: number | null | undefined
+): string | null {
+  if (duration == null || duration === undefined) {
+    return null
+  }
+  if (typeof duration !== "number") {
+    return "La durée doit être un nombre"
+  }
+  if (!Number.isInteger(duration)) {
+    return "La durée doit être un entier"
+  }
+  if (duration < 1) {
+    return "La durée doit être supérieure ou égale à 1 seconde"
+  }
+  if (duration > 60) {
+    return "La durée ne doit pas dépasser 60 secondes"
+  }
+  return null
+}
+
+/** Validation de l'image d'une publicité. */
+export function validatePubliciteImage(
+  image: string | null | undefined
+): string | null {
+  if (image == null || image === "") {
+    return null
+  }
+  if (typeof image !== "string") {
+    return "L'image doit être une chaîne de caractères"
+  }
+  if (!image.startsWith("http://") && !image.startsWith("https://")) {
+    return "L'image doit être une URL valide (http:// ou https://)"
+  }
+  return null
+}
+
+/** Validation de la priorité d'une publicité. */
+export function validatePublicitePriority(
+  priority: number | null | undefined
+): string | null {
+  if (priority == null || priority === undefined) {
+    return null
+  }
+  if (typeof priority !== "number") {
+    return "La priorité doit être un nombre"
+  }
+  if (!Number.isInteger(priority)) {
+    return "La priorité doit être un entier"
+  }
+  if (priority < 1) {
+    return "La priorité doit être supérieure ou égale à 1"
+  }
+  if (priority > 10) {
+    return "La priorité ne doit pas dépasser 10"
+  }
+  return null
+}
+
+/** Validation du titre d'une publicité. */
+export function validatePubliciteTitle(
+  title: string | null | undefined
+): string | null {
+  if (title == null || title === "") {
+    return null
+  }
+  if (typeof title !== "string") {
+    return "Le titre doit être une chaîne de caractères"
+  }
+  if (title.trim().length < 1) {
+    return "Le titre ne peut pas être vide"
+  }
+  if (title.trim().length > 60) {
+    return "Le titre ne doit pas dépasser 60 caractères"
+  }
+  return null
+}
+
+/** Statuts possibles pour une publicité. */
+export const PUBLICITE_STATUSES = ["draft", "active", "scheduled"] as const
 
 export type PubliciteStatus = (typeof PUBLICITE_STATUSES)[number]
 
-export const PUBLICITE_STATUS_LABELS: Record<PubliciteStatus, string> = {
-  draft: "Brouillon",
-  scheduled: "Programmée",
-  active: "En cours",
-  expired: "Terminée",
-  suspended: "Suspendue",
-}
-
-export function isPubliciteStatus(value: string): value is PubliciteStatus {
-  return (PUBLICITE_STATUSES as readonly string[]).includes(value)
-}
-
-/**
- * Statut déduit des dates de diffusion.
- * `startAt` null = dès que possible, `endAt` null = sans limite.
- * Même règle que la Server Action, partagée pour l'aperçu du formulaire.
- */
-export function derivePubliciteStatus(
-  startAt: Date | string | null,
-  endAt: Date | string | null,
-  now: Date = new Date()
-): PubliciteStatus {
-  const startMs = startAt ? new Date(startAt).getTime() : 0
-  const endMs = endAt ? new Date(endAt).getTime() : 0
-  const nowMs = now.getTime()
-
-  if (startMs > nowMs) return "scheduled"
-  if (endMs > 0 && endMs <= nowMs) return "expired"
-  if (startMs <= nowMs && (endMs === 0 || endMs > nowMs)) return "active"
-  return "draft"
-}
-
-/* ------------------------------- Limites ------------------------------- */
-
-export const PUBLICITE_TITLE_MAX = 60
-export const PUBLICITE_DESCRIPTION_MAX = 160
-export const PUBLICITE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
-
-export const PUBLICITE_ACCEPTED_MIME: readonly string[] = [
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/avif",
-  "image/gif",
-]
-
-export const PUBLICITE_ACCEPT_ATTRIBUTE = PUBLICITE_ACCEPTED_MIME.join(",")
-
-/* --------------------- Rotation & Priorité (nouvelles) --------------------- */
-
+/** Limites de durée d'affichage (secondes). */
 export const PUBLICITE_DURATION_MIN = 5
 export const PUBLICITE_DURATION_MAX = 30
 export const PUBLICITE_DURATION_DEFAULT = 8
 
+/** Limites de priorité. */
 export const PUBLICITE_PRIORITY_MIN = 0
 export const PUBLICITE_PRIORITY_MAX = 100
 
+/** Limites d'ordre d'affichage. */
 export const PUBLICITE_DISPLAY_ORDER_MIN = 0
 export const PUBLICITE_DISPLAY_ORDER_MAX = 1000
 
-export const PUBLICITE_SLOT_VALUES_ORDER = ["home_hero", "home_search"] as const
+/** Taille maximale d'image autorisée (5 Mo). */
+export const PUBLICITE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "0 o"
-  if (bytes < 1024) return `${Math.round(bytes)} o`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} Mo`
-}
+/** Formats d'image acceptés. */
+export const PUBLICITE_ACCEPTED_MIME = ["image/jpeg", "image/png", "image/webp"]
 
-/**
- * Indique si une valeur d'image est réellement affichable (data-URL ou URL).
- * Les anciennes valeurs texte invalides ne sont jamais rendues.
- */
-export function isPubliciteImageUrl(value: string | null | undefined): boolean {
-  const trimmed = (value ?? "").trim()
-  if (!trimmed) return false
-  if (/^data:image\//i.test(trimmed)) return true
-  return /^https?:\/\//i.test(trimmed)
-}
+/** Attribut d'acceptation pour les champs file input. */
+export const PUBLICITE_ACCEPT_ATTRIBUTE = "accept='image/jpeg,image/png,image/webp'"
 
-/* ---------------------------- Validation ------------------------------- */
-
-export function validatePubliciteTitle(raw: string): string | null {
-  const title = raw.trim()
-  if (!title) return "Le titre est requis."
-  if (title.length > PUBLICITE_TITLE_MAX) {
-    return `Le titre ne doit pas dépasser ${PUBLICITE_TITLE_MAX} caractères (${title.length} actuellement).`
-  }
-  return null
-}
-
-export function validatePubliciteDescription(raw: string): string | null {
-  const description = raw.trim()
-  if (description.length > PUBLICITE_DESCRIPTION_MAX) {
-    return `La description ne doit pas dépasser ${PUBLICITE_DESCRIPTION_MAX} caractères (${description.length} actuellement).`
-  }
-  return null
-}
-
-export function validatePubliciteDuration(raw: number | null | undefined): string | null {
-  if (raw === null || raw === undefined) return null
-  if (!Number.isInteger(raw)) return "La durée doit être un nombre entier."
-  if (raw < PUBLICITE_DURATION_MIN || raw > PUBLICITE_DURATION_MAX) {
-    return `La durée doit être comprise entre ${PUBLICITE_DURATION_MIN} et ${PUBLICITE_DURATION_MAX} secondes (${raw} actuellement).`
-  }
-  return null
-}
-
-export function validatePublicitePriority(raw: number | null | undefined): string | null {
-  if (raw === null || raw === undefined) return null
-  if (!Number.isInteger(raw)) return "La priorité doit être un nombre entier."
-  if (raw < PUBLICITE_PRIORITY_MIN || raw > PUBLICITE_PRIORITY_MAX) {
-    return `La priorité doit être comprise entre ${PUBLICITE_PRIORITY_MIN} et ${PUBLICITE_PRIORITY_MAX} (${raw} actuellement).`
-  }
-  return null
-}
-
-export function validatePubliciteDisplayOrder(raw: number | null | undefined): string | null {
-  if (raw === null || raw === undefined) return null
-  if (!Number.isInteger(raw)) return "L'ordre d'affichage doit être un nombre entier."
-  if (raw < PUBLICITE_DISPLAY_ORDER_MIN || raw > PUBLICITE_DISPLAY_ORDER_MAX) {
-    return `L'ordre d'affichage doit être compris entre ${PUBLICITE_DISPLAY_ORDER_MIN} et ${PUBLICITE_DISPLAY_ORDER_MAX} (${raw} actuellement).`
-  }
-  return null
-}
-
-export type PubliciteImageValidation =
-  | { ok: true; value: string | null }
-  | { ok: false; error: string }
-
-/**
- * Valide la valeur d'image telle qu'enregistrée en base.
- * - data-URL d'image : le poids réel décodé est vérifié (≤ 5 Mo) ;
- * - URL http(s) : acceptée telle quelle ;
- * - toute autre valeur (ex. l'ancien texte « (image téléchargée) ») est
- *   neutralisée : l'image est retirée plutôt que d'afficher un visuel cassé.
- */
-export function validatePubliciteImage(
-  raw: string | null | undefined
-): PubliciteImageValidation {
-  const value = (raw ?? "").trim()
-  if (!value) return { ok: true, value: null }
-
-  const dataUrl = value.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i)
-  if (dataUrl) {
-    const mime = dataUrl[1].toLowerCase()
-    if (!PUBLICITE_ACCEPTED_MIME.includes(mime)) {
-      return {
-        ok: false,
-        error: `Format d'image non pris en charge (${mime}). Utilisez PNG, JPEG, WebP, AVIF ou GIF.`,
-      }
-    }
-    const base64 = dataUrl[2].replace(/\s/g, "")
-    const bytes = Math.floor((base64.length * 3) / 4)
-    if (bytes > PUBLICITE_IMAGE_MAX_BYTES) {
-      return {
-        ok: false,
-        error: `L'image dépasse la limite de 5 Mo (${formatBytes(bytes)}).`,
-      }
-    }
-    return { ok: true, value }
-  }
-
-  if (/^https?:\/\//i.test(value)) {
-    return { ok: true, value }
-  }
-
-  // data-URL non image (ex. data:application/pdf) : refusé explicitement.
-  if (/^data:/i.test(value)) {
-    return {
-      ok: false,
-      error:
-        "Format d'image non pris en charge. Utilisez PNG, JPEG, WebP, AVIF ou GIF.",
-    }
-  }
-
-  // Valeur historique invalide (ex. texte « (image téléchargée) ») : neutralisée.
-  return { ok: true, value: null }
+/** Formatage de la taille d'un fichier en lecture humaine. */
+export function formatBytes(bytes: number, decimals: number = 2): string {
+  if (!+bytes) return '0 Byte';
+  const k = 1024
+  const sizes = ['Octets', 'Ko', 'Mo', 'Go']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return Math.round(bytes / Math.pow(k, i)) + ' ' + sizes[i]
 }

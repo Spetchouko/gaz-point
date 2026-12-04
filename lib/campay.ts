@@ -38,8 +38,13 @@ export interface CampayPaymentLinkRequest {
   currency: string
   description: string
   external_reference: string
-  redirect_url: string
-  failure_redirect_url: string
+  /**
+   * URL de retour en cas de succès. Optionnelle côté API CamPay — obligatoire
+   * en production, omise en dev local (le WAF refuse les URLs loopback).
+   */
+  redirect_url?: string
+  /** URL de retour en cas d'échec (même règle que `redirect_url`). */
+  failure_redirect_url?: string
   from?: string
   first_name?: string
   last_name?: string
@@ -240,10 +245,18 @@ export async function createCampayPaymentLink(
   return { link: data.link, reference: data.reference }
 }
 
-/** Vérifie l'état d'une transaction auprès de CamPay (source de vérité). */
+/**
+ * Vérifie l'état d'une transaction auprès de CamPay (source de vérité).
+ *
+ * Retourne `null` si CamPay ne connaît pas encore la référence (HTTP 404) :
+ * cas normal d'un lien de paiement dont le client n'a pas encore initié le
+ * paiement (documentation officielle : « if your client does not initiate a
+ * payment from the payment link, there will be no result »). Tout autre
+ * échec lève une erreur — jamais de confirmation sur une erreur réseau.
+ */
 export async function getCampayPaymentStatus(
   reference: string
-): Promise<CampayTransactionStatus> {
+): Promise<CampayTransactionStatus | null> {
   const config = getCampayConfig()
   const baseUrl = getCampayBaseUrl(config.environment)
   const token = await getCampayToken(config)
@@ -257,11 +270,71 @@ export async function getCampayPaymentStatus(
     }
   )
 
+  if (response.status === 404) {
+    return null
+  }
   if (!response.ok) {
     throw new Error(`CamPay : vérification du paiement impossible (${response.status}) — ${await readApiError(response)}`)
   }
 
   return (await response.json()) as CampayTransactionStatus
+}
+
+/**
+ * Recherche une transaction par sa référence interne (`external_reference`)
+ * dans l'historique CamPay — repli quand la référence du lien de paiement
+ * n'est pas encore interrogeable.
+ */
+export async function findCampayTransactionByExternalReference(
+  externalReference: string,
+  options?: { days?: number }
+): Promise<CampayTransactionStatus | null> {
+  const reference = externalReference.trim()
+  if (!reference) return null
+
+  const config = getCampayConfig()
+  const baseUrl = getCampayBaseUrl(config.environment)
+  const token = await getCampayToken(config)
+
+  const days = options?.days && options.days > 0 ? Math.min(options.days, 30) : 7
+  const end = new Date()
+  const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000)
+  const formatDate = (date: Date) => date.toISOString().slice(0, 10)
+
+  const response = await fetch(`${baseUrl}/api/history/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Token ${token}`,
+    },
+    body: JSON.stringify({
+      start_date: formatDate(start),
+      end_date: formatDate(end),
+      page: 1,
+      items_per_page: 100,
+    }),
+    cache: "no-store",
+  })
+
+  if (!response.ok) {
+    throw new Error(`CamPay : historique indisponible (${response.status}) — ${await readApiError(response)}`)
+  }
+
+  const data = (await response.json()) as
+    | { results?: unknown }
+    | Array<Record<string, unknown>>
+  const items = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : []
+
+  for (const item of items) {
+    const candidate = item as Partial<CampayTransactionStatus>
+    if (
+      typeof candidate.external_reference === "string" &&
+      candidate.external_reference.trim() === reference
+    ) {
+      return candidate as CampayTransactionStatus
+    }
+  }
+  return null
 }
 
 /** Normalise une chaîne base64/base64url (sans padding ni caractères exotiques). */

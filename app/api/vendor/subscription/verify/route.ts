@@ -3,7 +3,10 @@ import { db } from "@/db"
 import { vendorSubscription } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
-import { reconcileVendorSubscriptionPayment } from "@/lib/vendor-subscription"
+import {
+  VENDOR_SUBSCRIPTION_DURATION_DAYS,
+  reconcileVendorSubscriptionPayment,
+} from "@/lib/vendor-subscription"
 
 export const dynamic = "force-dynamic"
 
@@ -70,9 +73,13 @@ export async function GET(req: NextRequest) {
       subscription: sub
         ? {
             status,
+            currentPeriodStart: sub.currentPeriodStart?.toISOString() ?? null,
             currentPeriodEnd: periodEnd?.toISOString() ?? null,
+            paidAt: sub.lastPaymentAt?.toISOString() ?? null,
             daysRemaining,
             amount: sub.amount,
+            currency: sub.currency,
+            durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
           }
         : null,
     })

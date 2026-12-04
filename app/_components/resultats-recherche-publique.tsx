@@ -445,10 +445,18 @@ export function ResultatsRecherchePublique() {
     : null
 
   const handleOpenDetails = useCallback((point: SearchResultItem) => {
+    trackEvent({
+      eventType: "availability_viewed",
+      path: "/resultats-recherche",
+    })
     setOverlay((current) => openDetails(current, point.disponibiliteId))
   }, [])
 
   const handleOpenReservation = useCallback((point: SearchResultItem) => {
+    trackEvent({
+      eventType: "reservation_clicked",
+      path: "/resultats-recherche",
+    })
     setOverlay((current) =>
       openReservation(current, point.disponibiliteId, point.quantity)
     )

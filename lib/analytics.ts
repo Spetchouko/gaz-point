@@ -18,6 +18,9 @@ export type AnalyticsEventType =
   | "session_start"
   | "search_performed"
   | "search_results_viewed"
+  | "availability_viewed"
+  | "reservation_clicked"
+  | "signin"
   | "signup_started"
   | "signup_completed"
   | "email_verified"
@@ -41,8 +44,9 @@ let sessionId: string | null = null
 /**
  * Récupère (ou crée) l'identifiant de session anonyme.
  * Stable durant l'onglet actuel, réinitialisé à la fermeture.
+ * Exporté pour que la bannière de consentement utilise la même session.
  */
-function getOrCreateSessionId(): string {
+export function getOrCreateSessionId(): string {
   if (sessionId) return sessionId
   if (typeof window === "undefined") return ""
   let existing = localStorage.getItem(SESSION_STORAGE_KEY)
@@ -114,6 +118,8 @@ export async function trackEvent(payload: AnalyticsEventPayload): Promise<void> 
     path: payload.path ?? window.location.pathname,
     referrer: payload.referrer ?? document.referrer ?? undefined,
     sessionId: sid,
+    locale: typeof navigator !== "undefined" ? navigator.language : undefined,
+    userAgent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
     ...(utmSource ? { utmSource } : {}),
     ...(utmMedium ? { utmMedium } : {}),
     ...(utmCampaign ? { utmCampaign } : {}),

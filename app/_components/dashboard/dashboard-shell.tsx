@@ -395,13 +395,7 @@ export function DashboardShell({
         </div>
       </aside>
 
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-          aria-hidden="true"
-        />
-      )}
+
 
       <div
         className={cn(
@@ -409,7 +403,7 @@ export function DashboardShell({
           sidebarCollapsed ? "lg:ml-[calc(4rem+1px)]" : "lg:ml-[calc(16rem+1px)]"
         )}
       >
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-card/80 px-4 backdrop-blur-md sm:px-6 lg:hidden">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-card/80 px-4 sm:px-6 lg:hidden">
           <Link
             href={dashboardHomeHref}
             prefetch={linkPrefetch}
@@ -444,7 +438,7 @@ export function DashboardShell({
 
         {/* Desktop : le logo et le titre vivent uniquement dans la sidebar.
             Le header desktop ne garde que les actions (pas de répétition). */}
-        <header className="hidden lg:sticky lg:top-0 lg:z-10 lg:flex lg:h-14 lg:items-center lg:justify-end lg:gap-4 lg:border-b lg:border-border lg:bg-card/80 lg:px-8 lg:backdrop-blur-md">
+        <header className="hidden lg:sticky lg:top-0 lg:z-10 lg:flex lg:h-14 lg:items-center lg:justify-end lg:gap-4 lg:border-b lg:border-border lg:bg-card/80 lg:px-8">
           <div className="flex items-center gap-3">
             {role !== "admin" && (
               <>

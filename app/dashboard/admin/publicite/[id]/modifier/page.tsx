@@ -182,7 +182,6 @@ export default function AdminPubliciteModifierPage() {
         <CardContent>
           <PubliciteForm
             initialData={publicite}
-            isEditing={true}
             onSubmit={handleEditSubmit}
             onCancel={handleCancel}
             isSubmitting={isSubmitting}

@@ -87,8 +87,36 @@ async function handleCampayCallback(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Transaction introuvable" }, { status: 404 })
   }
 
-  // 5. Vérification AUTHORETIVE CamPay + activation idempotente.
-  const result = await reconcileVendorSubscriptionPayment(transaction.geniuspayReference)
+  // 4b. Contrôle du montant et de la devise portés par le callback : refusés
+  //     s'ils diffèrent de l'enregistrement (le montant DEMO renvoyé par
+  //     l'API CamPay vaut 0.00, le callback porte donc la valeur faisant foi).
+  //     L'API CamPay est ensuite réinterrogée : jamais d'activation sur le
+  //     payload seul.
+  const payloadAmount = Number(asString(payload.amount))
+  if (
+    asString(payload.amount) !== "" &&
+    Number.isFinite(payloadAmount) &&
+    payloadAmount > 0 &&
+    Math.round(payloadAmount) !== transaction.amount
+  ) {
+    console.warn(
+      `[campay/webhook] Montant non concordant pour ${transaction.geniuspayReference} : confirmation refusée`
+    )
+    return NextResponse.json({ error: "Montant non concordant" }, { status: 400 })
+  }
+  const payloadCurrency = asString(payload.currency).toUpperCase()
+  if (payloadCurrency && payloadCurrency !== transaction.currency.trim().toUpperCase()) {
+    console.warn(
+      `[campay/webhook] Devise non concordante pour ${transaction.geniuspayReference} : confirmation refusée`
+    )
+    return NextResponse.json({ error: "Devise non concordante" }, { status: 400 })
+  }
+
+  // 5. Vérification AUTHORETIVE CamPay + activation idempotente. La référence
+  //    de transaction transmise par CamPay est interrogée en priorité.
+  const result = await reconcileVendorSubscriptionPayment(transaction.geniuspayReference, {
+    campayReference: campayReference || null,
+  })
 
   switch (result.outcome) {
     case "confirmed":

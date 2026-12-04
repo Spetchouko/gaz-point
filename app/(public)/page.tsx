@@ -8,6 +8,7 @@ import { Solution } from "@/app/_components/solution"
 import { Storytelling } from "@/app/_components/storytelling"
 import { Temoignages } from "@/app/_components/temoignages"
 import { PubliciteCarousel, type PubliciteBannerData } from "@/app/_components/publicite-banner"
+import { PubliciteWithBadge } from "@/app/_components/publicite-badge"
 import { getCachedPublicitesForBothSlots } from "@/lib/publicite"
 import { getApprovedAvis, type AvisPublic } from "@/lib/avis"
 import { errorMessage } from "@/lib/errors"
@@ -79,7 +80,11 @@ export default async function Home() {
         dateModified={now}
       />
       <Hero searchPublicites={searchPublicites} />
-      <PubliciteCarousel publicites={heroPublicites} className="py-8 md:py-12" />
+      {heroPublicites.length > 0 && (
+        <PubliciteWithBadge className="py-8 md:py-12">
+          <PubliciteCarousel publicites={heroPublicites} />
+        </PubliciteWithBadge>
+      )}
       <Storytelling />
       <Benefices />
       <Solution />
