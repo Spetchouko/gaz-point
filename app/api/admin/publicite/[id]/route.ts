@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { publicite, adminAction } from "@/db/schema"
-import { eq, count } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
+import { invalidatePubliciteCache } from "@/lib/publicite"
 import {
   PUBLICITE_STATUSES,
   isPubliciteSlot,
@@ -12,8 +13,91 @@ import {
   validatePubliciteDuration,
   validatePublicitePriority,
   validatePubliciteDisplayOrder,
+  validatePubliciteUrl,
 } from "@/lib/publicite-config"
-import { invalidatePubliciteCache } from "@/lib/publicite"
+
+/**
+ * GET /api/admin/publicite/[id]
+ * Récupère une annonce publicitaire complète avec tous ses champs.
+ */
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const staff = await requireModuleApi("publicite")
+    if (!staff) {
+      return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
+    }
+
+    const { id } = await context.params
+    if (!id) {
+      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+    }
+
+    const [item] = await db
+      .select({
+        id: publicite.id,
+        title: publicite.title,
+        description: publicite.description,
+        image: publicite.image,
+        price: publicite.price,
+        priceLabel: publicite.priceLabel,
+        location: publicite.location,
+        phone: publicite.phone,
+        linkUrl: publicite.linkUrl,
+        slot: publicite.slot,
+        status: publicite.status,
+        startAt: publicite.startAt,
+        endAt: publicite.endAt,
+        duration: publicite.duration,
+        priority: publicite.priority,
+        displayOrder: publicite.displayOrder,
+        mode: publicite.mode,
+        // Anciens champs (compatibilité)
+        textAlign: publicite.textAlign,
+        textColor: publicite.textColor,
+        backgroundOverlay: publicite.backgroundOverlay,
+        imageFit: publicite.imageFit,
+        titlePosition: publicite.titlePosition,
+        descriptionPosition: publicite.descriptionPosition,
+        // Nouveaux champs
+        titleHAlign: publicite.titleHAlign,
+        titleVAlign: publicite.titleVAlign,
+        titleFontSize: publicite.titleFontSize,
+        titleColor: publicite.titleColor,
+        titleVisible: publicite.titleVisible,
+        descHAlign: publicite.descHAlign,
+        descVAlign: publicite.descVAlign,
+        descFontSize: publicite.descFontSize,
+        descColor: publicite.descColor,
+        descVisible: publicite.descVisible,
+        ctaText: publicite.ctaText,
+        ctaHAlign: publicite.ctaHAlign,
+        ctaVAlign: publicite.ctaVAlign,
+        ctaBgColor: publicite.ctaBgColor,
+        ctaTextColor: publicite.ctaTextColor,
+        ctaVisible: publicite.ctaVisible,
+        createdAt: publicite.createdAt,
+        updatedAt: publicite.updatedAt,
+      })
+      .from(publicite)
+      .where(eq(publicite.id, id))
+      .limit(1)
+
+    if (!item) {
+      return NextResponse.json({ error: "Annonce introuvable" }, { status: 404 })
+    }
+
+    return NextResponse.json({ publicite: item })
+  } catch (err) {
+    console.error("[admin/publicite/[id] GET] error:", err)
+    return NextResponse.json(
+      { error: "Erreur lors de la récupération de l'annonce" },
+      { status: 500 }
+    )
+  }
+}
 
 /**
  * PATCH /api/admin/publicite/[id]
@@ -21,7 +105,7 @@ import { invalidatePubliciteCache } from "@/lib/publicite"
  */
 export async function PATCH(
   req: NextRequest,
-  context: { params: Promise<any> }
+  context: { params: Promise<{ id: string }> }
 ) {
   try {
     const staff = await requireModuleApi("publicite")
@@ -30,7 +114,7 @@ export async function PATCH(
     }
     const admin = staff.user
 
-    const { id } = (await context.params) as { id: string }
+    const { id } = await context.params
     if (!id) {
       return NextResponse.json({ error: "ID manquant" }, { status: 400 })
     }
@@ -75,7 +159,7 @@ export async function PATCH(
       imageFit?: "cover" | "contain"
       titlePosition?: string
       descriptionPosition?: string
-      // Pour mode "full_banner" : campaignName au lieu de title
+      // Pour mode "full_banner"
       campaignName?: string
     } | null
 
@@ -89,7 +173,7 @@ export async function PATCH(
     // Validation selon le mode
     if (mode === "full_banner") {
       if (body.campaignName !== undefined) {
-        if (!body.campaignName) {
+        if (!body.campaignName || !body.campaignName.trim()) {
           return NextResponse.json({ error: "Le nom de la campagne est requis" }, { status: 400 })
         }
         if (body.campaignName.length > 60) {
@@ -119,11 +203,11 @@ export async function PATCH(
       }
     }
 
-    if (body.linkUrl !== undefined && body.linkUrl && !/^https?:\/\//i.test(body.linkUrl)) {
-      return NextResponse.json(
-        { error: "L'URL de destination doit commencer par http:// ou https://" },
-        { status: 400 }
-      )
+    if (body.linkUrl !== undefined && body.linkUrl) {
+      const urlError = validatePubliciteUrl(body.linkUrl)
+      if (urlError) {
+        return NextResponse.json({ error: urlError }, { status: 400 })
+      }
     }
 
     const durationError = validatePubliciteDuration(body.duration)
@@ -154,7 +238,7 @@ export async function PATCH(
     const slot = body.slot !== undefined && isPubliciteSlot(body.slot) ? body.slot : existing.slot
 
     const updates: Record<string, unknown> = {}
-    if (mode === "full_banner" && body.campaignName !== undefined) updates.title = body.campaignName
+    if (mode === "full_banner" && body.campaignName !== undefined && body.campaignName !== "") updates.title = body.campaignName
     if (mode === "composed" && body.title !== undefined) updates.title = body.title
     if (body.description !== undefined) updates.description = body.description
     if (body.image !== undefined) updates.image = body.image
@@ -212,9 +296,9 @@ export async function PATCH(
       message: "Annonce mise à jour avec succès",
       publicite: {
         id,
-        title: updates.title ?? existing.title,
-        slot: updates.slot ?? existing.slot,
-        status: updates.status ?? existing.status,
+        title: (updates.title ?? existing.title) as string,
+        slot: (updates.slot ?? existing.slot) as string,
+        status: (updates.status ?? existing.status) as string,
       },
     })
   } catch (err) {
@@ -232,7 +316,7 @@ export async function PATCH(
  */
 export async function DELETE(
   _req: NextRequest,
-  context: { params: Promise<any> }
+  context: { params: Promise<{ id: string }> }
 ) {
   try {
     const staff = await requireModuleApi("publicite")
@@ -241,7 +325,7 @@ export async function DELETE(
     }
     const admin = staff.user
 
-    const { id } = (await context.params) as { id: string }
+    const { id } = await context.params
     if (!id) {
       return NextResponse.json({ error: "ID manquant" }, { status: 400 })
     }

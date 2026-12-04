@@ -33,13 +33,31 @@ export type PubliciteBannerData = {
   priority: number
   displayOrder: number
   mode: PubliciteMode
-  // Champs pour mode "composed"
+  // Champs pour mode "composed" - Anciens (compatibilité)
   textAlign: "left" | "center" | "right" | null
   textColor: string | null
   backgroundOverlay: string | null
   imageFit: "cover" | "contain" | null
   titlePosition: string | null
   descriptionPosition: string | null
+  // Nouveaux champs pour mode "composed" - Positionnement avancé
+  titleHAlign?: "left" | "center" | "right" | null
+  titleVAlign?: "top" | "middle" | "bottom" | null
+  titleFontSize?: number | null
+  titleColor?: string | null
+  titleVisible?: boolean | null
+  descHAlign?: "left" | "center" | "right" | null
+  descVAlign?: "top" | "middle" | "bottom" | null
+  descFontSize?: number | null
+  descColor?: string | null
+  descVisible?: boolean | null
+  // Bouton CTA
+  ctaText?: string | null
+  ctaHAlign?: "left" | "center" | "right" | null
+  ctaVAlign?: "top" | "middle" | "bottom" | null
+  ctaBgColor?: string | null
+  ctaTextColor?: string | null
+  ctaVisible?: boolean | null
 }
 
 const DEFAULT_DURATION = 8000
@@ -166,11 +184,40 @@ export function PubliciteBannerCard({
 
   const isFullBanner = ad.mode === "full_banner"
   const imageFit = ad.imageFit ?? "cover"
-  const textColor = ad.textColor ?? "#FFFFFF"
   const backgroundOverlay = ad.backgroundOverlay ?? "rgba(0,0,0,0.3)"
-  const textAlign = ad.textAlign ?? "left"
-  const titlePosition = ad.titlePosition ?? "top-left"
-  const descriptionPosition = ad.descriptionPosition ?? "bottom-left"
+
+  // Nouveaux champs de positionnement (avec fallback sur anciens)
+  const titleHAlign = ad.titleHAlign ?? ad.textAlign ?? "left"
+  const titleVAlign = ad.titleVAlign ?? "top"
+  const titleFontSize = ad.titleFontSize ?? 28
+  const titleColor = ad.titleColor ?? ad.textColor ?? "#FFFFFF"
+  const titleVisible = ad.titleVisible ?? true
+
+  const descHAlign = ad.descHAlign ?? ad.textAlign ?? "left"
+  const descVAlign = ad.descVAlign ?? "bottom"
+  const descFontSize = ad.descFontSize ?? 18
+  const descColor = ad.descColor ?? ad.textColor ?? "#FFFFFF"
+  const descVisible = ad.descVisible ?? true
+
+  // CTA Button
+  const ctaText = ad.ctaText ?? "En savoir plus"
+  const ctaHAlign = ad.ctaHAlign ?? "left"
+  const ctaVAlign = ad.ctaVAlign ?? "bottom"
+  const ctaBgColor = ad.ctaBgColor ?? "#22C55E"
+  const ctaTextColor = ad.ctaTextColor ?? "#FFFFFF"
+  const ctaVisible = ad.ctaVisible ?? true
+
+  // Helper pour convertir H+V align en classes Tailwind
+  const getPositionClasses = (hAlign: string, vAlign: string) => {
+    const h = hAlign === "left" ? "items-start" : hAlign === "center" ? "items-center" : "items-end"
+    const v = vAlign === "top" ? "justify-start" : vAlign === "middle" ? "justify-center" : "justify-end"
+    return `flex flex-col ${h} ${v} h-full w-full`
+  }
+
+  // Helper pour alignement horizontal seul (pour le texte)
+  const getTextAlignClass = (align: string) => {
+    return align === "left" ? "text-left" : align === "center" ? "text-center" : "text-right"
+  }
 
   return (
     <article
@@ -198,7 +245,7 @@ export function PubliciteBannerCard({
           )}
         </div>
       ) : (
-        // MODE 2 : PUBLICITÉ COMPOSÉE - Image en arrière-plan plein écran + titre/description superposés
+        // MODE 2 : PUBLICITÉ COMPOSÉE - Image en arrière-plan plein écran + titre/description/CTA superposés
         <>
           {/* Image de fond couvrant toute la zone publicitaire */}
           {ad.image && !imageError && (
@@ -219,56 +266,78 @@ export function PubliciteBannerCard({
             </div>
           )}
 
-          {/* Contenu superposé : titre au-dessus, description sous le titre, tout au-dessus de l'image */}
-          <div className="relative z-10 flex flex-col h-full p-6 md:p-8">
-            <div className="flex flex-col gap-2">
-              {ad.title && (
-                <div
+          {/* Contenu superposé : titre, description, CTA positionnés indépendamment */}
+          <div className="relative z-10 h-full w-full">
+            {/* TITRE */}
+            {ad.title && titleVisible && (
+              <div
+                className={cn(
+                  "absolute w-full px-6 md:px-8",
+                  getPositionClasses(titleHAlign, titleVAlign)
+                )}
+                style={{ color: titleColor }}
+              >
+                <h2
                   className={cn(
-                    "w-full max-w-[90%]",
-                    textAlign === "left" && "items-start",
-                    textAlign === "center" && "items-center",
-                    textAlign === "right" && "items-end"
+                    "font-bold tracking-tight drop-shadow-lg w-full max-w-[90%]",
+                    getTextAlignClass(titleHAlign)
                   )}
-                  style={{ textAlign, color: textColor }}
+                  style={{ fontSize: `${titleFontSize}px` }}
                 >
-                  <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight drop-shadow-lg w-full">
-                    {ad.title}
-                  </h2>
-                </div>
-              )}
+                  {ad.title}
+                </h2>
+              </div>
+            )}
 
-              {ad.description && (
-                <div
+            {/* DESCRIPTION */}
+            {ad.description && descVisible && (
+              <div
+                className={cn(
+                  "absolute w-full px-6 md:px-8",
+                  getPositionClasses(descHAlign, descVAlign)
+                )}
+                style={{ color: descColor }}
+              >
+                <p
                   className={cn(
-                    "w-full max-w-[90%]",
-                    textAlign === "left" && "items-start",
-                    textAlign === "center" && "items-center",
-                    textAlign === "right" && "items-end"
+                    "leading-relaxed drop-shadow-md w-full max-w-[90%]",
+                    getTextAlignClass(descHAlign)
                   )}
-                  style={{ textAlign, color: textColor }}
+                  style={{ fontSize: `${descFontSize}px` }}
                 >
-                  <p className="text-base sm:text-lg md:text-xl leading-relaxed drop-shadow-md w-full">
-                    {ad.description}
-                  </p>
-                </div>
-              )}
-            </div>
+                  {ad.description}
+                </p>
+              </div>
+            )}
 
-            {ad.linkUrl && interactive && (
-              <div className="mt-6 flex">
-                {textAlign === "center" && <div className="w-full flex justify-center" />}
-                {textAlign === "right" && <div className="w-full flex justify-end" />}
-                <a
-                  href={ad.linkUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={handleClick}
-                  className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 drop-shadow-lg"
-                >
-                  En savoir plus
-                  <ArrowRight className="size-4" />
-                </a>
+            {/* BOUTON CTA */}
+            {ad.linkUrl && ctaVisible && interactive && (
+              <div
+                className={cn(
+                  "absolute w-full px-6 md:px-8",
+                  getPositionClasses(ctaHAlign, ctaVAlign)
+                )}
+              >
+                <div className={cn(
+                  "w-fit",
+                  ctaHAlign === "center" && "mx-auto",
+                  ctaHAlign === "right" && "ml-auto"
+                )}>
+                  <a
+                    href={ad.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={handleClick}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition-colors hover:opacity-90 drop-shadow-lg"
+                    style={{
+                      backgroundColor: ctaBgColor,
+                      color: ctaTextColor,
+                    }}
+                  >
+                    {ctaText}
+                    <ArrowRight className="size-4" />
+                  </a>
+                </div>
               </div>
             )}
           </div>

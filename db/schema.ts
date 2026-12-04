@@ -345,13 +345,31 @@ export const publicite = pgTable(
     priority: integer("priority").default(0), // priorité de diffusion (plus haut = plus souvent)
     displayOrder: integer("display_order").default(0), // ordre de diffusion manuel
     mode: text("mode").notNull().default("composed"), // 'composed' (image + texte) | 'full_banner' (bannière pré-conçue)
-    // Champs pour mode "composed" (publicité personnalisée)
+    // Champs pour mode "composed" (publicité personnalisée) - Anciens (compatibilité)
     textAlign: text("text_align").default("left"), // 'left' | 'center' | 'right'
     textColor: text("text_color").default("#FFFFFF"),
     backgroundOverlay: text("background_overlay").default("rgba(0,0,0,0.3)"), // overlay derrière le texte
     imageFit: text("image_fit").default("cover"), // 'cover' | 'contain'
     titlePosition: text("title_position").default("top-left"), // 'top-left' | 'top-center' | 'top-right' | 'center-left' | 'center' | 'center-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
     descriptionPosition: text("description_position").default("bottom-left"),
+    // Nouveaux champs pour mode "composed" - Positionnement avancé
+    titleHAlign: text("title_h_align").default("left"), // 'left' | 'center' | 'right'
+    titleVAlign: text("title_v_align").default("top"), // 'top' | 'middle' | 'bottom'
+    titleFontSize: integer("title_font_size").default(28),
+    titleColor: text("title_color").default("#FFFFFF"),
+    titleVisible: integer("title_visible", { mode: "boolean" }).default(true),
+    descHAlign: text("desc_h_align").default("left"), // 'left' | 'center' | 'right'
+    descVAlign: text("desc_v_align").default("bottom"), // 'top' | 'middle' | 'bottom'
+    descFontSize: integer("desc_font_size").default(18),
+    descColor: text("desc_color").default("#FFFFFF"),
+    descVisible: integer("desc_visible", { mode: "boolean" }).default(true),
+    // Bouton CTA
+    ctaText: text("cta_text").default("En savoir plus"),
+    ctaHAlign: text("cta_h_align").default("left"), // 'left' | 'center' | 'right'
+    ctaVAlign: text("cta_v_align").default("bottom"), // 'top' | 'middle' | 'bottom'
+    ctaBgColor: text("cta_bg_color").default("#22C55E"),
+    ctaTextColor: text("cta_text_color").default("#FFFFFF"),
+    ctaVisible: integer("cta_visible", { mode: "boolean" }).default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()

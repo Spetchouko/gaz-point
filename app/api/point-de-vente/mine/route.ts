@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { pointDeVente, user } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
 
 export async function GET(request: NextRequest) {
   try {
@@ -11,6 +12,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { error: "Accès réservé aux vendeurs" },
         { status: 401 }
+      )
+    }
+
+    if (!(await hasVendorAccess(auth.user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
       )
     }
 

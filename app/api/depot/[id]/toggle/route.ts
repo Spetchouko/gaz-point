@@ -4,6 +4,7 @@ import { db } from "@/db"
 import { pointDeVente } from "@/db/schema"
 import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
 import { vendorOwnsDepot } from "@/lib/vendor-depot-access"
 import { isBuildPhase } from "@/lib/env"
 
@@ -19,6 +20,13 @@ export async function PATCH(
     const { user, role } = auth
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+    }
+
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
     }
 
     const { id } = await params

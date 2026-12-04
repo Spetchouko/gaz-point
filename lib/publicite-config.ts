@@ -8,8 +8,8 @@
  */
 
 /**
- * Emplacements réellement affichés sur la landing page.
- * L'historique « apropos » est retiré : plus proposé, plus affiché.
+ * Emplacements réellement affichés sur la landing page — EXACTEMENT 4 SLOTS.
+ * Source de vérité unique : admin, API, frontend, base de données.
  */
 export const PUBLICITE_SLOTS = [
   {
@@ -24,30 +24,17 @@ export const PUBLICITE_SLOTS = [
     short: "Au-dessus de « Trouver mon Gaz »",
     hint: "Juste avant la recherche de points de vente.",
   },
-  // Nouveaux emplacements publicitaires insérés dans le frontend
-  {
-    value: "PUBLIC_ABOVE_CURRENT_SITUATION",
-    label: "Au-dessus de « Situation courante »",
-    short: "Au-dessus de Situation courante",
-    hint: "Juste avant la section Situation courante",
-  },
   {
     value: "PUBLIC_ABOVE_BENEFITS",
     label: "Au-dessus de « Ce que cela vous apporte »",
     short: "Au-dessus de Ce que cela vous apporte",
-    hint: "Juste avant la section Ce que cela vous apporte",
-  },
-  {
-    value: "PUBLIC_ABOVE_RELIABILITY",
-    label: "Au-dessus de « Fiabilité des informations »",
-    short: "Au-dessus de Fiabilité des informations",
-    hint: "Juste avant la section Fiabilité des informations",
+    hint: "Juste avant la section Ce que cela vous apporte.",
   },
   {
     value: "PUBLIC_ABOVE_SUBSCRIPTION_PLANS",
     label: "Au-dessus de « Nos profils d'abonnement »",
     short: "Au-dessus de Nos profils d'abonnement",
-    hint: "Juste avant la section Nos profils d'abonnement",
+    hint: "Juste avant la section Nos profils d'abonnement.",
   },
 ] as const
 
@@ -60,6 +47,8 @@ export const PUBLICITE_SLOT_VALUES: readonly string[] = PUBLICITE_SLOTS.map(
 /** Anciens emplacements conservés en base mais plus jamais affichés. */
 const LEGACY_SLOT_LABELS: Record<string, string> = {
   apropos: "À propos (emplacement retiré)",
+  PUBLIC_ABOVE_CURRENT_SITUATION: "Au-dessus de Situation courante (retiré)",
+  PUBLIC_ABOVE_RELIABILITY: "Au-dessus de Fiabilité des informations (retiré)",
 }
 
 export function isPubliciteSlot(value: string): value is PubliciteSlot {
@@ -74,6 +63,92 @@ export function publiciteSlotLabel(value: string): string {
 export function publiciteSlotShort(value: string): string {
   const slot = PUBLICITE_SLOTS.find((item) => item.value === value)
   return slot?.short ?? LEGACY_SLOT_LABELS[value] ?? value
+}
+
+/**
+ * Recommandations d'image selon le mode et le slot.
+ * Utilisé pour guider l'admin avant l'import.
+ */
+export interface ImageRecommendation {
+  dimensions: string
+  ratio: string
+  description: string
+  minWidth: number
+  minHeight: number
+}
+
+export function getImageRecommendation(mode: "composed" | "full_banner", slot: PubliciteSlot): ImageRecommendation {
+  if (mode === "full_banner") {
+    // Bannière complète : pleine largeur, hauteur fixe selon slot
+    switch (slot) {
+      case "home_hero":
+        return { dimensions: "1200 × 300 px", ratio: "4:1", description: "Bannière horizontale pleine largeur (hauteur 200px desktop)", minWidth: 800, minHeight: 200 }
+      case "home_search":
+        return { dimensions: "1200 × 200 px", ratio: "6:1", description: "Bannière fine au-dessus de la recherche (hauteur 160px desktop)", minWidth: 800, minHeight: 150 }
+      case "PUBLIC_ABOVE_BENEFITS":
+      case "PUBLIC_ABOVE_SUBSCRIPTION_PLANS":
+        return { dimensions: "1200 × 300 px", ratio: "4:1", description: "Bannière horizontale pleine largeur (hauteur 200px desktop)", minWidth: 800, minHeight: 200 }
+      default:
+        return { dimensions: "1200 × 300 px", ratio: "4:1", description: "Bannière horizontale pleine largeur", minWidth: 800, minHeight: 200 }
+    }
+  }
+  // Mode composed : image carrée, texte superposé sur 50% largeur
+  return { dimensions: "600 × 600 px", ratio: "1:1", description: "Image carrée pour composition texte + image (zone texte 50% largeur, hauteur 200px)", minWidth: 400, minHeight: 400 }
+}
+
+/** Validation stricte d'URL — partagée client/serveur. */
+export const DANGEROUS_PROTOCOLS = ["javascript:", "data:", "vbscript:", "file:", "blob:"] as const
+
+export function validatePubliciteUrl(url: string | null | undefined): string | null {
+  if (!url || url.trim() === "") return null
+  try {
+    const parsed = new URL(url.trim())
+    if (DANGEROUS_PROTOCOLS.some((p) => parsed.protocol.startsWith(p.replace(":", "")))) {
+      return "Protocole non autorisé (javascript:, data:, etc.)"
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "Seuls les protocoles http:// et https:// sont acceptés"
+    }
+    if (!parsed.hostname || parsed.hostname === "localhost" || parsed.hostname.startsWith("127.") || parsed.hostname.startsWith("192.168.") || parsed.hostname.startsWith("10.")) {
+      return "Nom de domaine invalide (localhost et IPs privées refusées)"
+    }
+    return null
+  } catch {
+    return "URL invalide"
+  }
+}
+
+/** Validation de l'image (taille, type) — côté client. */
+export function validatePubliciteImageFile(file: File): string | null {
+  const acceptedTypes = ["image/jpeg", "image/png", "image/webp"]
+  if (!acceptedTypes.includes(file.type)) {
+    return "Format non pris en charge. Formats acceptés : JPG, PNG, WebP."
+  }
+  if (file.size > PUBLICITE_IMAGE_MAX_BYTES) {
+    return `L'image dépasse 5 Mo (${formatBytes(file.size)}). Poids maximum : 5 Mo.`
+  }
+  return null
+}
+
+/** Validation des dimensions image — warning seulement (Promise). */
+export function validatePubliciteImageDimensions(file: File): Promise<{ warning: string | null; width: number; height: number }> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") {
+      resolve({ warning: null, width: 0, height: 0 })
+      return
+    }
+    const img = new window.Image()
+    img.onload = () => {
+      const { width, height } = img
+      let warning: string | null = null
+      if (width < 200 || height < 200) {
+        warning = `Dimensions trop petites (${width}×${height}px). Minimum recommandé : 200×200px.`
+      }
+      resolve({ warning, width, height })
+    }
+    img.onerror = () => resolve({ warning: "Impossible de lire les dimensions de l'image", width: 0, height: 0 })
+    img.src = URL.createObjectURL(file)
+  })
 }
 
 /** Validation du texte de description d'une publicité. */

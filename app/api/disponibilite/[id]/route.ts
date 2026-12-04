@@ -4,6 +4,7 @@ import { db } from "@/db"
 import { disponibilite, pointDeVente } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
 import { getCurrentUser, getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
 import { normalizeCatalogValue } from "@/lib/vendor-catalog"
 import { invalidateOnAvailabilityChange } from "@/lib/server-cache"
 import {
@@ -186,6 +187,13 @@ export async function PATCH(
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
     }
 
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
+    }
+
     const { id } = await params
     const body = (await req.json().catch(() => null)) as AvailabilityPatchBody | null
     if (!body) {
@@ -304,6 +312,13 @@ export async function DELETE(
   }
   if (auth.role !== "vendor") {
     return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+  }
+
+  if (!(await hasVendorAccess(auth.user.id))) {
+    return NextResponse.json(
+      { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+      { status: 403 }
+    )
   }
 
   const { id } = await params

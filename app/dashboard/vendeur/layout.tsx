@@ -2,35 +2,9 @@ import { DashboardShell } from "@/app/_components/dashboard/dashboard-shell"
 import type { DashboardUser } from "@/lib/auth-session"
 import { requireVendor } from "@/lib/session"
 import { withTransientRetry } from "@/lib/transient-retry"
-import { db } from "@/db"
-import { vendorSubscription, vendorPromoAccess } from "@/db/schema"
-import { eq, and } from "drizzle-orm"
+import { checkVendorAccess } from "@/lib/vendor-access"
 
 export const dynamic = "force-dynamic"
-
-/** Abonnement payant du vendeur (au plus un enregistrement). */
-function loadSubscription(vendorId: string) {
-  return db
-    .select()
-    .from(vendorSubscription)
-    .where(eq(vendorSubscription.vendorId, vendorId))
-    .limit(1)
-}
-
-/** Accès promotionnel actif du vendeur (expire le plus tôt en premier). */
-function loadPromoAccess(vendorId: string) {
-  return db
-    .select()
-    .from(vendorPromoAccess)
-    .where(
-      and(
-        eq(vendorPromoAccess.vendorId, vendorId),
-        eq(vendorPromoAccess.status, "active")
-      )
-    )
-    .orderBy(vendorPromoAccess.periodEnd)
-    .limit(1)
-}
 
 export default async function VendorLayout({
   children,
@@ -39,40 +13,51 @@ export default async function VendorLayout({
 }) {
   const user = await requireVendor()
 
-  // L'abonnement conditionne les fonctionnalités, JAMAIS la session.
-  // Une indisponibilité transitoire de Neon ne doit pas faire échouer le
-  // rendu de la page : on retente une fois, puis on considère « aucun accès »
-  // (le proxy reste le point de contrôle réel de l'abonnement).
-  let sub: Awaited<ReturnType<typeof loadSubscription>> = []
-  let promo: Awaited<ReturnType<typeof loadPromoAccess>> = []
+  // Vérification centrale des droits (abonnement payé OU accès promotionnel).
+  // Une seule requête combinée : pas de requêtes répétitives par élément de sidebar.
+  let access: Awaited<ReturnType<typeof checkVendorAccess>>
   try {
-    ;[sub, promo] = await withTransientRetry(
-      async () =>
-        Promise.all([loadSubscription(user.id), loadPromoAccess(user.id)]),
+    access = await withTransientRetry(
+      () => checkVendorAccess(user.id),
       { attempts: 2, delayMs: 150, retryOnTimeout: true }
     )
   } catch (err) {
-    console.error("[vendeur/layout] Abonnement injoignable, page affichée sans statut:", err)
+    console.error("[vendeur/layout] Vérification des droits injoignable:", err)
+    // En cas d'indisponibilité transitoire de Neon, on considère « aucun accès »
+    // pour ne pas ouvrir les fonctionnalités par erreur. Le vendeur pourra
+    // réessayer en rafraîchissant.
+    access = {
+      hasAccess: false,
+      accessSource: "none",
+      status: "none",
+      subscription: null,
+      promo: null,
+    }
   }
 
   const now = new Date()
 
-  const subscription = sub[0]
-  const promoAccess = promo[0]
+  const subscriptionStatus: "active" | "inactive" | "past_due" | "cancelled" | "missing" = access.subscription
+    ? (access.subscription.isActive
+        ? "active"
+        : (access.subscription.status as "inactive" | "past_due" | "cancelled"))
+    : "missing"
+  const subscriptionEndDate = access.subscription?.currentPeriodEnd
+    ? access.subscription.currentPeriodEnd.toISOString()
+    : null
 
-  const subPeriodEnd = subscription?.currentPeriodEnd ? new Date(subscription.currentPeriodEnd) : null
-  const subActive = subscription?.status === "active" && subPeriodEnd && subPeriodEnd > now
-
-  const promoPeriodEnd = promoAccess?.periodEnd ? new Date(promoAccess.periodEnd) : null
-  const promoActive = promoAccess && promoPeriodEnd && promoPeriodEnd > now
-
-  const hasAccess = subActive || promoActive
-  const accessSource = subActive ? "subscription" : promoActive ? "promo" : "none"
-  const subscriptionStatus: "active" | "inactive" | "past_due" | "cancelled" | "missing" = subActive
+  const promoActive = access.promo?.isActive ?? false
+  const promoStatus: "active" | "revoked" | "expired" | "none" = promoActive
     ? "active"
-    : (subscription?.status as "inactive" | "past_due" | "cancelled" | "missing") ?? "missing"
-  const subscriptionEndDate = subscription?.currentPeriodEnd?.toISOString() ?? null
-  const promoEndDate = promoAccess?.periodEnd?.toISOString() ?? null
+    : access.promo?.status === "revoked"
+      ? "revoked"
+      : access.promo && access.promo.periodEnd &&
+        access.promo.periodEnd <= now
+        ? "expired"
+      : "none"
+  const promoEndDate = access.promo?.periodEnd
+    ? access.promo.periodEnd.toISOString()
+    : null
 
   const sessionUser: DashboardUser = {
     id: user.id,
@@ -95,9 +80,9 @@ export default async function VendorLayout({
       status="authenticated"
       subscriptionStatus={subscriptionStatus}
       subscriptionEndDate={subscriptionEndDate}
-      promoStatus={promoActive ? "active" : (promoAccess?.status as "revoked" | "expired" | "none") ?? "none"}
+      promoStatus={promoStatus}
       promoEndDate={promoEndDate}
-      accessSource={accessSource}
+      accessSource={access.accessSource}
     >
       {children}
     </DashboardShell>

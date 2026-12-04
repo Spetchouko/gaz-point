@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { disponibilite } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
 import { invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
 export async function PATCH(
@@ -17,6 +18,13 @@ export async function PATCH(
     const { user, role } = auth
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+    }
+
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
     }
 
     const { id } = await params

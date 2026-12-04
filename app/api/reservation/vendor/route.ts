@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq, desc, and, inArray, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
 import { formatDateTime } from "@/lib/gaz"
 import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
 
@@ -15,6 +16,13 @@ export async function GET(req: NextRequest) {
     const { user, role } = auth
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+    }
+
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
     }
 
     const { searchParams } = new URL(req.url)

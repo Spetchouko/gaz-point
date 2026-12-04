@@ -9,7 +9,7 @@ import { Storytelling } from "@/app/_components/storytelling"
 import { Temoignages } from "@/app/_components/temoignages"
 import { PubliciteCarousel, type PubliciteBannerData } from "@/app/_components/publicite-banner"
 import { PubliciteWithBadge } from "@/app/_components/publicite-badge"
-import { getCachedPublicitesForBothSlots } from "@/lib/publicite"
+import { getCachedPublicitesForFourSlots } from "@/lib/publicite"
 import { getApprovedAvis, type AvisPublic } from "@/lib/avis"
 import { errorMessage } from "@/lib/errors"
 import { WebPageJsonLd } from "@/app/_components/json-ld"
@@ -46,18 +46,21 @@ export const metadata: Metadata = {
 export default async function Home() {
   // Les bannières sont décoratives : une panne du marketing ne doit jamais
   // bloquer la landing. En cas d'erreur, elles sont simplement masquées.
-  // Deux emplacements : sous la bannière d'accueil (home_hero) et au-dessus
-  // de « Trouver mon Gaz » (home_search). Requête groupée + cache partagé.
+  // Quatre emplacements : home_hero, home_search, PUBLIC_ABOVE_BENEFITS, PUBLIC_ABOVE_SUBSCRIPTION_PLANS.
   const [publicitesResult, avisResult] = await Promise.allSettled([
-    getCachedPublicitesForBothSlots(),
+    getCachedPublicitesForFourSlots(),
     getApprovedAvis(),
   ])
   let heroPublicites: PubliciteBannerData[] = []
   let searchPublicites: PubliciteBannerData[] = []
+  let benefitsPublicites: PubliciteBannerData[] = []
+  let subscriptionPublicites: PubliciteBannerData[] = []
   let avis: AvisPublic[] = []
   if (publicitesResult.status === "fulfilled") {
     heroPublicites = publicitesResult.value.home_hero
     searchPublicites = publicitesResult.value.home_search
+    benefitsPublicites = publicitesResult.value.PUBLIC_ABOVE_BENEFITS
+    subscriptionPublicites = publicitesResult.value.PUBLIC_ABOVE_SUBSCRIPTION_PLANS
   } else {
     console.warn(
       "Impossible de charger les publicités (groupées):",
@@ -86,11 +89,21 @@ export default async function Home() {
         </PubliciteWithBadge>
       )}
       <Storytelling />
+      {benefitsPublicites.length > 0 && (
+        <PubliciteWithBadge className="py-6 md:py-8">
+          <PubliciteCarousel publicites={benefitsPublicites} />
+        </PubliciteWithBadge>
+      )}
       <Benefices />
       <Solution />
       <Fiabilite />
       <Faq />
       <Temoignages avis={avis} />
+      {subscriptionPublicites.length > 0 && (
+        <PubliciteWithBadge className="py-6 md:py-8">
+          <PubliciteCarousel publicites={subscriptionPublicites} />
+        </PubliciteWithBadge>
+      )}
       <Acces />
       <CtaFinal />
     </>

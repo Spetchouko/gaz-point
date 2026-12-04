@@ -7,9 +7,7 @@ import {
   isStaffRole,
   type AccountAccessStatus,
 } from "@/lib/auth-routing"
-import { db } from "@/db"
-import { vendorSubscription } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { checkVendorAccess } from "@/lib/vendor-access"
 
 export const dynamic = "force-dynamic"
 
@@ -97,8 +95,8 @@ export async function POST(req: NextRequest) {
   let redirectTo = access.redirectTo
 
   if (access.role === "vendor") {
-    const { hasActiveSubscription } = await getVendorSubscriptionStatus(access.account!.id)
-    if (!hasActiveSubscription) {
+    const accessCheck = await checkVendorAccess(access.account!.id)
+    if (!accessCheck.hasAccess) {
       redirectTo = "/dashboard/vendeur/abonnement"
     }
   }
@@ -108,22 +106,6 @@ export async function POST(req: NextRequest) {
     { headers: { "Cache-Control": "no-store" } }
   )
   return clearRegisterRoleCookie(response)
-}
-
-async function getVendorSubscriptionStatus(vendorId: string) {
-  const [sub] = await db
-    .select()
-    .from(vendorSubscription)
-    .where(eq(vendorSubscription.vendorId, vendorId))
-    .limit(1)
-
-  if (!sub) return { hasActiveSubscription: false, status: "missing" as const }
-
-  const now = new Date()
-  const periodEnd = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null
-  const isActive = sub.status === "active" && periodEnd && periodEnd > now
-
-  return { hasActiveSubscription: isActive, status: sub.status }
 }
 
 export async function GET(req: NextRequest) {
@@ -139,8 +121,8 @@ export async function GET(req: NextRequest) {
     let redirectTo = access.redirectTo
 
     if (access.role === "vendor") {
-      const { hasActiveSubscription } = await getVendorSubscriptionStatus(access.account!.id)
-      if (!hasActiveSubscription) {
+      const accessCheck = await checkVendorAccess(access.account!.id)
+      if (!accessCheck.hasAccess) {
         redirectTo = "/dashboard/vendeur/abonnement"
       }
     }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Search, Store, Clock, ShieldCheck, ShieldAlert, Loader2, Plus, XCircle, Calendar, UserCheck, UserX, AlertTriangle, Pencil, Minus, RefreshCw } from "lucide-react"
+import { Search, Store, Clock, ShieldCheck, ShieldAlert, Loader2, Plus, XCircle, Calendar, UserCheck, UserX, AlertTriangle, Pencil, Minus, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -50,7 +50,14 @@ interface PromoAccess {
   grantedByAdmin: { id: string; name: string; email: string } | null
   revokedByAdmin: { id: string; name: string; email: string } | null
   isExpired: boolean
-  daysRemaining: number
+  daysRemaining: number | null
+  effectiveStatus: string
+}
+
+interface VendorOption {
+  id: string
+  name: string
+  email: string
 }
 
 const statusLabel = (status: string) => {
@@ -78,15 +85,10 @@ const getDaysRemaining = (periodEnd: string | null, status: string): number | nu
   const endDate = new Date(periodEnd)
   const now = new Date()
   const diffMs = endDate.getTime() - now.getTime()
-  if (diffMs <= 0) {
-    // Échéance dépassée : statut selon la valeur actuelle
-    return status === "active" || status === "suspended" ? 0 : null
-  }
-  // Pour active et suspendu, on affiche les jours restants
+  if (diffMs <= 0) return 0
   if (status === "active" || status === "suspended") {
     return Math.ceil(diffMs / (1000 * 60 * 60 * 24))
   }
-  // Pour revoked et expired, on retourne null
   return null
 }
 
@@ -100,16 +102,27 @@ export default function AdminPromoAccessPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
-  const [vendors, setVendors] = useState<{ id: string; name: string; email: string }[]>([])
+  const [vendors, setVendors] = useState<VendorOption[]>([])
   const [vendorsLoading, setVendorsLoading] = useState(false)
   const [grantLoading, setGrantLoading] = useState(false)
 
-  // Modal state for access details/editing
+  // Modal state for granting new access
   const [modalOpen, setModalOpen] = useState(false)
-  const [selectedAccess, setSelectedAccess] = useState<PromoAccess | null>(null)
+  const [editingVendorId, setEditingVendorId] = useState<string>("")
   const [editingDuration, setEditingDuration] = useState(30)
   const [editingPeriodStart, setEditingPeriodStart] = useState<string>("")
   const [editingReason, setEditingReason] = useState<string>("")
+
+  // Modal state for editing existing access
+  const [editModalOpen, setEditModalOpen] = useState(false)
+  const [selectedAccess, setSelectedAccess] = useState<PromoAccess | null>(null)
+  const [editDuration, setEditDuration] = useState(30)
+  const [editPeriodStart, setEditPeriodStart] = useState<string>("")
+  const [editReason, setEditReason] = useState<string>("")
+
+  // Confirmation dialog for revocation
+  const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false)
+  const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null)
 
   // Load promo access
   const [reloadTick, setReloadTick] = useState(0)
@@ -146,20 +159,24 @@ export default function AdminPromoAccessPage() {
     return () => { cancelled = true }
   }, [debouncedSearch, filterStatus, page, reloadTick])
 
-  // Load vendors for editing
+  // Load ALL vendors for the selector (not just pending approvals)
   useEffect(() => {
     let cancelled = false
     async function loadVendors() {
       try {
         setVendorsLoading(true)
-        const res = await fetch("/api/admin/vendors/approvals?pageSize=20", {
+        const res = await fetch("/api/admin/vendors/list?limit=200", {
           headers: { Accept: "application/json" },
           cache: "no-store",
         })
         if (!res.ok) throw new Error("Impossible de charger les vendeurs")
         const data = await res.json()
         if (!cancelled) {
-          setVendors(data.approvals ?? [])
+          setVendors((data.vendors ?? []).map((v: { id: string; name: string; email: string }) => ({
+            id: v.id,
+            name: v.name,
+            email: v.email,
+          })))
         }
       } catch (err) {
         console.error(err)
@@ -172,9 +189,11 @@ export default function AdminPromoAccessPage() {
   }, [])
 
   const handleRevoke = async (id: string) => {
-    if (!confirm("Révoquer cet accès promotionnel ? Le vendeur perdra immédiatement son accès s'il n'a pas d'abonnement actif.")) {
-      return
-    }
+    setRevokeTargetId(id)
+    setRevokeConfirmOpen(true)
+  }
+
+  const executeRevoke = async (id: string) => {
     setSaving((prev) => new Set([...prev, id]))
     try {
       const res = await fetch(`/api/admin/vendors/promo-access/${id}`, {
@@ -196,6 +215,8 @@ export default function AdminPromoAccessPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Échec de la révocation")
     } finally {
+      setRevokeConfirmOpen(false)
+      setRevokeTargetId(null)
       setSaving((prev) => { const next = new Set(prev); next.delete(id); return next })
     }
   }
@@ -228,7 +249,6 @@ export default function AdminPromoAccessPage() {
       setEditingDuration(30)
       setEditingPeriodStart("")
       setEditingReason("")
-      // Refresh list
       reloadPromoAccess()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Échec de l'opération")
@@ -236,8 +256,6 @@ export default function AdminPromoAccessPage() {
       setGrantLoading(false)
     }
   }
-
-  const [editingVendorId, setEditingVendorId] = useState<string>("")
 
   const formatDate = (dateString: string) => {
     return format(new Date(dateString), "dd/MM/yyyy HH:mm", { locale: fr })
@@ -250,12 +268,44 @@ export default function AdminPromoAccessPage() {
   const filteredPromoAccess = filterStatus === "all"
     ? promoAccess
     : filterStatus === "active"
-    ? promoAccess.filter((p) => p.status === "active" && !p.isExpired)
-    : filterStatus === "revoked"
-    ? promoAccess.filter((p) => p.status === "revoked")
-    : filterStatus === "expired"
-    ? promoAccess.filter((p) => p.isExpired)
-    : promoAccess
+      ? promoAccess.filter((p) => p.effectiveStatus === "active")
+      : filterStatus === "revoked"
+        ? promoAccess.filter((p) => p.status === "revoked")
+        : filterStatus === "expired"
+          ? promoAccess.filter((p) => p.effectiveStatus === "expired")
+          : promoAccess.filter((p) => p.status === "suspended")
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedAccess) return
+    setSaving((prev) => new Set([...prev, selectedAccess.id]))
+    try {
+      const res = await fetch(`/api/admin/vendors/promo-access/${selectedAccess.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          durationDays: editDuration,
+          periodStart: editPeriodStart || undefined,
+          reason: editReason || undefined,
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Échec de la modification")
+      }
+      toast.success("Modifications sauvegardées")
+      setEditModalOpen(false)
+      setSelectedAccess(null)
+      setEditDuration(30)
+      setEditPeriodStart("")
+      setEditReason("")
+      reloadPromoAccess()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la modification")
+    } finally {
+      setSaving((prev) => { const next = new Set(prev); next.delete(selectedAccess!.id); return next })
+    }
+  }
 
   if (loading) {
     return (
@@ -304,11 +354,11 @@ export default function AdminPromoAccessPage() {
                           <SelectItem value="" disabled>Aucun vendeur trouvé</SelectItem>
                         ) : (
                           vendors.map((v) => (
-                        <SelectItem key={v.id} value={v.id}>
-                          <span>{v.name}</span>
-                          <span className="text-xs text-muted-foreground">{v.email}</span>
-                        </SelectItem>
-                      ))
+                            <SelectItem key={v.id} value={v.id}>
+                              <span>{v.name}</span>
+                              <span className="text-xs text-muted-foreground">{v.email}</span>
+                            </SelectItem>
+                          ))
                         )
                       )}
                     </SelectContent>
@@ -323,7 +373,7 @@ export default function AdminPromoAccessPage() {
                       min="1"
                       max="365"
                       value={editingDuration}
-                      onChange={(e) => setEditingDuration(Number(e.target.value))}
+                      onChange={(e) => setEditingDuration(Number(e.target.value) || 30)}
                       required
                     />
                   </div>
@@ -396,6 +446,7 @@ export default function AdminPromoAccessPage() {
               <SelectContent>
                 <SelectItem value="all">Tous</SelectItem>
                 <SelectItem value="active">Actifs</SelectItem>
+                <SelectItem value="suspended">Suspendus</SelectItem>
                 <SelectItem value="revoked">Révoqués</SelectItem>
                 <SelectItem value="expired">Expirés</SelectItem>
               </SelectContent>
@@ -416,76 +467,84 @@ export default function AdminPromoAccessPage() {
                 </tr>
               </thead>
               <tbody>
-      {filteredPromoAccess.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                      Aucun accès promotionnel trouvé
-                    </td>
-                  </tr>
-                ) : (
-                  filteredPromoAccess.map((p) => {
-                    const currentStatus = p.isExpired ? "expired" : p.status === "suspended" ? "suspended" : p.status
-                    const daysRemaining = getDaysRemaining(p.periodEnd, p.status)
-                    return (
-                      <tr key={p.id} className="border-b">
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                              <Store className="size-4" />
-                            </div>
-                            <div>
-                              <p className="font-medium text-foreground">{p.vendorName}</p>
-                              <p className="text-xs text-muted-foreground">{p.vendorEmail}</p>
-                            </div>
+        {filteredPromoAccess.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-muted-foreground">
+                    Aucun accès promotionnel trouvé
+                  </td>
+                </tr>
+              ) : (
+                filteredPromoAccess.map((p) => {
+                  const currentStatus = p.effectiveStatus
+                  const daysRemaining = getDaysRemaining(p.periodEnd, p.status)
+                  return (
+                    <tr key={p.id} className="border-b">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                            <Store className="size-4" />
                           </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <Badge variant={statusVariant(currentStatus)}>
-                            {statusLabel(currentStatus)}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground text-xs">
-                          {formatDateShort(p.periodStart)} → {formatDateShort(p.periodEnd)}
-                          <br />({p.durationDays} jours)
-                        </td>
-                        <td className="py-3 px-4">
-                          {currentStatus === "active" || currentStatus === "suspended" ? (
-                            <span className="font-medium text-primary">{daysRemaining ?? 0} j</span>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground text-xs">
-                          {p.grantedByAdmin?.name ?? "—"}
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground text-xs">
-                          {formatDate(p.createdAt)}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="flex items-center gap-2 justify-end">
+                          <div>
+                            <p className="font-medium text-foreground">{p.vendorName}</p>
+                            <p className="text-xs text-muted-foreground">{p.vendorEmail}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <Badge variant={statusVariant(currentStatus)}>
+                          {statusLabel(currentStatus)}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs">
+                        {formatDateShort(p.periodStart)} → {formatDateShort(p.periodEnd)}
+                        <br />({p.durationDays} jours)
+                      </td>
+                      <td className="py-3 px-4">
+                        {(currentStatus === "active" || currentStatus === "suspended") ? (
+                          <span className="font-medium text-primary">{daysRemaining ?? 0} j</span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs">
+                        {p.grantedByAdmin?.name ?? "—"}
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground text-xs">
+                        {formatDate(p.createdAt)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center gap-2 justify-end">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditDuration(p.durationDays)
+                              setEditPeriodStart(p.periodStart)
+                              setEditReason(p.reason ?? "")
+                              setSelectedAccess(p)
+                              setEditModalOpen(true)
+                            }}
+                            disabled={saving.has(p.id)}
+                          >
+                            {selectedAccess?.id === p.id ? "Gérer" : "Actions"}
+                          </Button>
+                          {p.status === "active" && !p.isExpired ? (
                             <Button
-                              variant="outline"
+                              variant="destructive"
                               size="sm"
-                              onClick={() => setSelectedAccess(p)}
+                              onClick={() => handleRevoke(p.id)}
+                              className="ml-2"
+                              disabled={saving.has(p.id) || revokeTargetId !== null}
                             >
-                              {selectedAccess?.id === p.id ? "Gérer" : "Actions"}
+                              Supprimer
                             </Button>
-                            {p.status === "active" && !p.isExpired ? (
-                              <Button
-                                variant="destructive"
-                                size="sm"
-                                onClick={() => handleRevoke(p.id)}
-                                className="ml-2"
-                              >
-                                Supprimer
-                              </Button>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
               </tbody>
             </table>
           </div>
@@ -493,173 +552,204 @@ export default function AdminPromoAccessPage() {
         </CardContent>
       </Card>
 
-      {/* Modal de gestion des accès */}
+      {/* Modal de gestion des accès (édition) */}
       {selectedAccess && (
-    <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-      <DialogContent className="sm:max-w-[600px]">
-        <DialogHeader>
-          <DialogTitle>
-            {selectedAccess?.status === "active" && !selectedAccess?.isExpired
-              ? "Gérer l'accès promotionnel"
-              : "Visualiser l'accès"
-              }
-          </DialogTitle>
-          <DialogDescription>
-            Gestion de l'accès pour {selectedAccess?.vendorName ?? "vendeur"}
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={async (e: React.FormEvent) => {
-            e.preventDefault()
-            if (!editingVendorId) {
-              toast.error("Veuillez sélectionner un vendeur")
-              return
-            }
-            setSaving((prev) => new Set([...prev, selectedAccess!.id]))
-            try {
-              const res = await fetch(`/api/admin/vendors/promo-access/${selectedAccess!.id}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  durationDays: editingDuration,
-                  periodStart: editingPeriodStart || undefined,
-                  reason: editingReason || undefined,
-                }),
-              })
-              if (!res.ok) {
-                const err = await res.json().catch(() => ({}))
-                throw new Error(err.error || "Échec de la modification")
-              }
-              toast.success("Modifications sauvegardées")
-              setModalOpen(false)
-              setEditingVendorId("")
-              setEditingDuration(30)
-              setEditingPeriodStart("")
-              setEditingReason("")
-              reloadPromoAccess()
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Échec de la modification")
-            } finally {
-              setSaving((prev) => { const next = new Set(prev); next.delete(selectedAccess!.id); return next })
-            }
-          }}
-        >
-          <div className="grid gap-4 py-4">
-            <div>
-              <Label htmlFor="vendor">Vendeur *</Label>
-              <Select value={editingVendorId} onValueChange={(value) => setEditingVendorId(value ?? "")} disabled>
-                <SelectTrigger>
-                  <SelectValue placeholder="Sélectionner un vendeur" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vendorsLoading ? (
-                    <SelectItem value="" disabled>Chargement...</SelectItem>
-                  ) : (
-                    vendors.map((v) => (
-                      <SelectItem key={v.id} value={v.id}>
+        <Dialog open={editModalOpen} onOpenChange={(open) => { if (!open) setSelectedAccess(null); setEditModalOpen(open) }}>
+          <DialogContent className="sm:max-w-[600px]">
+            <DialogHeader>
+              <DialogTitle>
+                {selectedAccess.status === "active" && !selectedAccess.isExpired
+                  ? "Gérer l'accès promotionnel"
+                  : "Visualiser l'accès"
+                }
+              </DialogTitle>
+              <DialogDescription>
+                Gestion de l'accès pour {selectedAccess.vendorName}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleEditSave}>
+              <div className="grid gap-4 py-4">
+                <div>
+                  <Label htmlFor="vendor">Vendeur *</Label>
+                  <Select value={selectedAccess.vendorId} disabled>
+                    <SelectTrigger>
+                      <SelectValue placeholder={selectedAccess.vendorName} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem key={selectedAccess.vendorId} value={selectedAccess.vendorId}>
                         <div className="flex items-center gap-2">
-                          <span>{v.name}</span>
-                          <span className="text-xs text-muted-foreground">{v.email}</span>
+                          <span>{selectedAccess.vendorName}</span>
+                          <span className="text-xs text-muted-foreground">{selectedAccess.vendorEmail}</span>
                         </div>
                       </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-              <input
-                type="hidden"
-                value={selectedAccess?.vendorId ?? ""}
-                disabled
-              />
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="duration">Durée (jours) *</Label>
-                <Input
-                  id="duration"
-                  type="number"
-                  min="1"
-                  max="365"
-                  value={editingDuration}
-                  onChange={(e) => setEditingDuration(Number(e.target.value))}
-                  required
-                />
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="editDuration">Durée (jours) *</Label>
+                    <Input
+                      id="editDuration"
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={editDuration}
+                      onChange={(e) => setEditDuration(Number(e.target.value) || 30)}
+                      required
+                      disabled={selectedAccess.status === "revoked" || selectedAccess.status === "expired"}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="editStartDate">Date de début *</Label>
+                    <Input
+                      id="editStartDate"
+                      type="datetime-local"
+                      value={editPeriodStart}
+                      onChange={(e) => setEditPeriodStart(e.target.value)}
+                      required
+                      disabled={selectedAccess.status === "revoked" || selectedAccess.status === "expired"}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="editReason">Motif (optionnel)</Label>
+                  <Textarea
+                    id="editReason"
+                    value={editReason}
+                    onChange={(e) => setEditReason(e.target.value)}
+                    placeholder="Note interne pour l'administrateur..."
+                    rows={3}
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setEditModalOpen(false)}>
+                    Annuler
+                  </Button>
+                  <Button type="submit" disabled={saving.has(selectedAccess.id) || selectedAccess.status === "revoked" || selectedAccess.status === "expired"}>
+                    {saving.has(selectedAccess.id) ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
+                    Enregistrer
+                  </Button>
+                </DialogFooter>
               </div>
-              <div>
-                <Label htmlFor="startDate">Date de début *</Label>
-                <Input
-                  id="startDate"
-                  type="datetime-local"
-                  value={editingPeriodStart}
-                  onChange={(e) => setEditingPeriodStart(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="reason">Motif (optionnel)</Label>
-              <Textarea
-                id="reason"
-                value={editingReason}
-                onChange={(e) => setEditingReason(e.target.value)}
-                placeholder="Note interne pour l'administrateur..."
-                rows={3}
-              />
-            </div>
+            </form>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
-                Annuler
-              </Button>
-              <Button type="submit" disabled={saving.has(selectedAccess!.id)}>
-                {saving.has(selectedAccess!.id) ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
-                Enregistrer
-              </Button>
+              <p className="text-xs text-muted-foreground mt-2">Actions rapides :</p>
+              <div className="grid gap-2">
+                {selectedAccess.status === "active" && !selectedAccess.isExpired ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditDuration(editDuration + 30)}
+                      disabled={saving.has(selectedAccess.id)}
+                      className="text-xs w-full">
+                      <Plus className="size-3 mr-1" /> Prolonger de 30j
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const newDuration = prompt("Nouvelle durée en jours :")
+                        if (newDuration && !isNaN(Number(newDuration)) && Number(newDuration) > 0) {
+                          setEditDuration(Number(newDuration))
+                        }
+                      }}
+                      disabled={saving.has(selectedAccess.id)}
+                      className="text-xs w-full">
+                      <Pencil className="size-3 mr-1" /> Modifier la durée
+                    </Button>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      onClick={() => {
+                        setEditDuration(0)
+                        setEditPeriodStart("")
+                        setEditReason("Suspension temporaire")
+                        // Soumettre avec action suspend
+                        const res = fetch(`/api/admin/vendors/promo-access/${selectedAccess.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ action: "suspend" }),
+                        }).then(async (r) => {
+                          if (!r.ok) throw new Error("Échec de la suspension")
+                          toast.success("Accès suspendu")
+                          setEditModalOpen(false)
+                          setSelectedAccess(null)
+                          reloadPromoAccess()
+                        }).catch((err) => toast.error(err instanceof Error ? err.message : "Échec de la suspension"))
+                      }}
+                      disabled={saving.has(selectedAccess.id)}
+                      className="text-xs w-full">
+                      <Minus className="size-3 mr-1" /> Suspendre l'accès
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => handleRevoke(selectedAccess.id)}
+                      disabled={saving.has(selectedAccess.id)}
+                      className="text-xs w-full">
+                      <Trash2 className="size-3 mr-1" /> Révoquer
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={() => {
+                      setEditDuration(30)
+                      setEditPeriodStart("")
+                      setEditReason("Réactivation")
+                      const res = fetch(`/api/admin/vendors/promo-access/${selectedAccess.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "reactivate" }),
+                      }).then(async (r) => {
+                        if (!r.ok) throw new Error("Échec de la réactivation")
+                        toast.success("Accès réactivé")
+                        setEditModalOpen(false)
+                        setSelectedAccess(null)
+                        reloadPromoAccess()
+                      }).catch((err) => toast.error(err instanceof Error ? err.message : "Échec de la réactivation"))
+                    }}
+                    disabled={saving.has(selectedAccess.id)}
+                    className="text-xs w-full">
+                    <RefreshCw className="size-3 mr-1" /> Réactiver l'accès
+                  </Button>
+                )}
+              </div>
             </DialogFooter>
-          </div>
-        </form>
-        <DialogFooter>
-          <p className="text-xs text-muted-foreground mt-2">Actions rapides :</p>
-          <div className="grid gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditingDuration(prev => prev + 30)}
-              className="text-xs w-full">
-              <Plus className="size-3 mr-1" /> Prolonger de 30j
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditingDuration(Number(prompt("Nouvelle durée en jours :")))}
-              className="text-xs w-full">
-              <Pencil className="size-3 mr-1" /> Modifier la durée
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => setEditingDuration(0)}
-              className="text-xs w-full">
-              <Minus className="size-3 mr-1" /> Suspendre l'accès
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => setEditingDuration(-1)}
-              className="text-xs w-full">
-              <RefreshCw className="size-3 mr-1" /> Réactiver
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => handleRevoke(selectedAccess!.id)}
-              className="text-xs w-full">
-              Supprimer
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </DialogContent>
+        </Dialog>
       )}
+
+      {/* Dialog de confirmation de révocation */}
+      <Dialog open={revokeConfirmOpen} onOpenChange={setRevokeConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmer la révocation</DialogTitle>
+            <DialogDescription>
+              Êtes-vous sûr de vouloir révoquer cet accès promotionnel ? Le vendeur perdra immédiatement l'accès aux fonctionnalités du dashboard s'il ne dispose pas d'un abonnement payé actif.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setRevokeConfirmOpen(false)}>
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                if (revokeTargetId) {
+                  executeRevoke(revokeTargetId)
+                }
+              }}
+              disabled={saving.has(revokeTargetId!)}
+            >
+              Confirmer la révocation
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

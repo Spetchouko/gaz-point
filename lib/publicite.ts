@@ -1,13 +1,13 @@
 import { unstable_cache } from "next/cache"
 import { db } from "@/db"
 import { publicite } from "@/db/schema"
-import { eq, and, lte, or, gt, isNull, asc, desc } from "drizzle-orm"
+import { eq, and, lte, or, gt, isNull, asc, desc, inArray } from "drizzle-orm"
 import { errorMessage } from "@/lib/errors"
-import { PUBLICITE_SLOTS } from "@/lib/publicite-config"
+import { PUBLICITE_SLOTS, PubliciteSlot } from "@/lib/publicite-config"
 import { withTransientRetry } from "@/lib/transient-retry"
 
 /**
- * Tag de cache partagé pour les publicités des deux slots.
+ * Tag de cache partagé pour toutes les publicités.
  * Utilisé par `unstable_cache` et invalidé via `revalidateTag`.
  */
 export const PUBLICITE_CACHE_TAG = "publicite:slots"
@@ -40,14 +40,94 @@ export type PubliciteBannerData = {
   priority: number
   displayOrder: number
   mode: "composed" | "full_banner"
-  // Champs pour mode "composed"
+  // Champs pour mode "composed" - Anciens (compatibilité)
   textAlign: "left" | "center" | "right" | null
   textColor: string | null
   backgroundOverlay: string | null
   imageFit: "cover" | "contain" | null
   titlePosition: string | null
   descriptionPosition: string | null
+  // Nouveaux champs pour mode "composed" - Positionnement avancé
+  titleHAlign?: "left" | "center" | "right" | null
+  titleVAlign?: "top" | "middle" | "bottom" | null
+  titleFontSize?: number | null
+  titleColor?: string | null
+  titleVisible?: boolean | null
+  descHAlign?: "left" | "center" | "right" | null
+  descVAlign?: "top" | "middle" | "bottom" | null
+  descFontSize?: number | null
+  descColor?: string | null
+  descVisible?: boolean | null
+  // Bouton CTA
+  ctaText?: string | null
+  ctaHAlign?: "left" | "center" | "right" | null
+  ctaVAlign?: "top" | "middle" | "bottom" | null
+  ctaBgColor?: string | null
+  ctaTextColor?: string | null
+  ctaVisible?: boolean | null
 }
+
+/**
+ * Condition WHERE commune pour les publicités éligibles (actives, dans la période).
+ */
+function eligiblePublicitesWhere(now: Date) {
+  return and(
+    or(
+      eq(publicite.status, "active"),
+      and(eq(publicite.status, "scheduled"), lte(publicite.startAt, now))
+    ),
+    or(isNull(publicite.endAt), gt(publicite.endAt, now)),
+    or(isNull(publicite.startAt), lte(publicite.startAt, now))
+  )
+}
+
+/**
+ * Sélection commune des champs PubliciteBannerData.
+ */
+const publiciteSelect = {
+  id: publicite.id,
+  title: publicite.title,
+  description: publicite.description,
+  image: publicite.image,
+  price: publicite.price,
+  priceLabel: publicite.priceLabel,
+  location: publicite.location,
+  phone: publicite.phone,
+  linkUrl: publicite.linkUrl,
+  slot: publicite.slot,
+  status: publicite.status,
+  startAt: publicite.startAt,
+  endAt: publicite.endAt,
+  duration: publicite.duration,
+  priority: publicite.priority,
+  displayOrder: publicite.displayOrder,
+  mode: publicite.mode,
+  // Anciens champs (compatibilité)
+  textAlign: publicite.textAlign,
+  textColor: publicite.textColor,
+  backgroundOverlay: publicite.backgroundOverlay,
+  imageFit: publicite.imageFit,
+  titlePosition: publicite.titlePosition,
+  descriptionPosition: publicite.descriptionPosition,
+  // Nouveaux champs
+  titleHAlign: publicite.titleHAlign,
+  titleVAlign: publicite.titleVAlign,
+  titleFontSize: publicite.titleFontSize,
+  titleColor: publicite.titleColor,
+  titleVisible: publicite.titleVisible,
+  descHAlign: publicite.descHAlign,
+  descVAlign: publicite.descVAlign,
+  descFontSize: publicite.descFontSize,
+  descColor: publicite.descColor,
+  descVisible: publicite.descVisible,
+  ctaText: publicite.ctaText,
+  ctaHAlign: publicite.ctaHAlign,
+  ctaVAlign: publicite.ctaVAlign,
+  ctaBgColor: publicite.ctaBgColor,
+  ctaTextColor: publicite.ctaTextColor,
+  ctaVisible: publicite.ctaVisible,
+  createdAt: publicite.createdAt,
+} as const
 
 /**
  * Récupère les publicités éligibles pour UN slot (version non-cachée, interne).
@@ -58,48 +138,17 @@ async function fetchPublicitesForSlot(slot: string): Promise<PubliciteBannerData
   try {
     const rows = await withTransientRetry(async () => {
       return await db
-        .select({
-          id: publicite.id,
-          title: publicite.title,
-          description: publicite.description,
-          image: publicite.image,
-          price: publicite.price,
-          priceLabel: publicite.priceLabel,
-          location: publicite.location,
-          phone: publicite.phone,
-          linkUrl: publicite.linkUrl,
-          slot: publicite.slot,
-          status: publicite.status,
-          startAt: publicite.startAt,
-          endAt: publicite.endAt,
-          duration: publicite.duration,
-          priority: publicite.priority,
-          displayOrder: publicite.displayOrder,
-          mode: publicite.mode,
-          textAlign: publicite.textAlign,
-          textColor: publicite.textColor,
-          backgroundOverlay: publicite.backgroundOverlay,
-          imageFit: publicite.imageFit,
-          titlePosition: publicite.titlePosition,
-          descriptionPosition: publicite.descriptionPosition,
-          createdAt: publicite.createdAt,
-        })
+        .select(publiciteSelect)
         .from(publicite)
         .where(
           and(
             eq(publicite.slot, slot),
-            or(
-              eq(publicite.status, "active"),
-              and(eq(publicite.status, "scheduled"), lte(publicite.startAt, now))
-            ),
-            or(isNull(publicite.endAt), gt(publicite.endAt, now)),
-            or(isNull(publicite.startAt), lte(publicite.startAt, now))
+            eligiblePublicitesWhere(now)
           )
         )
         .orderBy(asc(publicite.displayOrder), desc(publicite.priority), desc(publicite.createdAt))
     })
 
-    // Handle case where db returns null (connection issue)
     if (!rows || !Array.isArray(rows)) {
       console.warn("[publicite] Query returned null/undefined, returning empty array")
       return []
@@ -131,13 +180,11 @@ async function getCachedPublicitesForSlotImpl(slot: string) {
     )
     return await cached(slot)
   } catch (error) {
-    // Si le cache échoue (ex: "Invariant: incrementalCache missing"), ou si la requête DB échoue,
-    // on utilise la version non cachée, qui gère elle-même les erreurs en renvoyant des tableaux vides.
     if (!(error instanceof Error && error.message.includes("incrementalCache"))) {
       console.warn(
         "[publicite] Échec du cache pour slot",
         slot,
-        ":", 
+        ":",
         error instanceof Error ? error.message : error
       )
     }
@@ -148,93 +195,65 @@ async function getCachedPublicitesForSlotImpl(slot: string) {
 export const getCachedPublicitesForSlot = getCachedPublicitesForSlotImpl
 
 /**
- * Récupère les publicités des DEUX slots en une seule requête groupée (non cachée).
- * Utile pour l'invalidation ou les usages serveur qui ont besoin des deux slots.
+ * Récupère les publicités des QUATRE slots en une seule requête groupée (non cachée).
+ * Utilisée par la page d'accueil pour un seul fetch.
  */
-export async function fetchPublicitesForBothSlots(): Promise<{
+export async function fetchPublicitesForFourSlots(): Promise<{
   home_hero: PubliciteBannerData[]
   home_search: PubliciteBannerData[]
+  PUBLIC_ABOVE_BENEFITS: PubliciteBannerData[]
+  PUBLIC_ABOVE_SUBSCRIPTION_PLANS: PubliciteBannerData[]
 }> {
   const now = new Date()
+  const slotValues = PUBLICITE_SLOTS.map((s) => s.value)
   try {
     const rows = await withTransientRetry(async () => {
       return await db
-        .select({
-          id: publicite.id,
-          title: publicite.title,
-          description: publicite.description,
-          image: publicite.image,
-          price: publicite.price,
-          priceLabel: publicite.priceLabel,
-          location: publicite.location,
-          phone: publicite.phone,
-          linkUrl: publicite.linkUrl,
-          slot: publicite.slot,
-          status: publicite.status,
-          startAt: publicite.startAt,
-          endAt: publicite.endAt,
-          duration: publicite.duration,
-          priority: publicite.priority,
-          displayOrder: publicite.displayOrder,
-          mode: publicite.mode,
-          textAlign: publicite.textAlign,
-          textColor: publicite.textColor,
-          backgroundOverlay: publicite.backgroundOverlay,
-          imageFit: publicite.imageFit,
-          titlePosition: publicite.titlePosition,
-          descriptionPosition: publicite.descriptionPosition,
-          createdAt: publicite.createdAt,
-        })
+        .select(publiciteSelect)
         .from(publicite)
         .where(
           and(
-            or(
-              eq(publicite.slot, "home_hero"),
-              eq(publicite.slot, "home_search")
-            ),
-            or(
-              eq(publicite.status, "active"),
-              and(eq(publicite.status, "scheduled"), lte(publicite.startAt, now))
-            ),
-            or(isNull(publicite.endAt), gt(publicite.endAt, now)),
-            or(isNull(publicite.startAt), lte(publicite.startAt, now))
+            inArray(publicite.slot, slotValues),
+            eligiblePublicitesWhere(now)
           )
         )
         .orderBy(asc(publicite.displayOrder), desc(publicite.priority), desc(publicite.createdAt))
     })
 
-    // Handle case where db returns null (connection issue)
     if (!rows || !Array.isArray(rows)) {
       console.warn("[publicite] Query returned null/undefined, returning empty arrays")
-      return { home_hero: [], home_search: [] }
+      return { home_hero: [], home_search: [], PUBLIC_ABOVE_BENEFITS: [], PUBLIC_ABOVE_SUBSCRIPTION_PLANS: [] }
     }
 
-    const hero: PubliciteBannerData[] = []
-    const search: PubliciteBannerData[] = []
-    for (const row of rows) {
-      if (row.slot === "home_hero") hero.push(row as PubliciteBannerData)
-      else if (row.slot === "home_search") search.push(row as PubliciteBannerData)
+    const result: Record<string, PubliciteBannerData[]> = {
+      home_hero: [],
+      home_search: [],
+      PUBLIC_ABOVE_BENEFITS: [],
+      PUBLIC_ABOVE_SUBSCRIPTION_PLANS: [],
     }
-    return { home_hero: hero, home_search: search }
+    for (const row of rows) {
+      if (row.slot in result) {
+        result[row.slot].push(row as PubliciteBannerData)
+      }
+    }
+    return result
   } catch (error) {
     console.warn(
-      `[publicite] fetchPublicitesForBothSlots impossible : ${errorMessage(error)}`
+      `[publicite] fetchPublicitesForFourSlots impossible : ${errorMessage(error)}`
     )
-    return { home_hero: [], home_search: [] }
+    return { home_hero: [], home_search: [], PUBLIC_ABOVE_BENEFITS: [], PUBLIC_ABOVE_SUBSCRIPTION_PLANS: [] }
   }
 }
 
 /**
- * Version cachée de la requête groupée des deux slots.
+ * Version cachée de la requête groupée des quatre slots.
  * Utilisée par la page d'accueil pour un seul fetch.
- * En développement, si le cache n'est pas disponible, on utilise la version non cachée.
  */
-async function getCachedPublicitesForBothSlotsImpl() {
+async function getCachedPublicitesForFourSlotsImpl() {
   try {
-    // unstable_cache peut échouer en développement si incrementalCache n'est pas disponible
     const cached = unstable_cache(
-      fetchPublicitesForBothSlots,
-      ["publicite-both-slots"],
+      fetchPublicitesForFourSlots,
+      ["publicite-four-slots"],
       {
         revalidate: PUBLICITE_CACHE_TTL,
         tags: [PUBLICITE_CACHE_TAG],
@@ -242,19 +261,29 @@ async function getCachedPublicitesForBothSlotsImpl() {
     )
     return await cached()
   } catch (error) {
-    // Si le cache échoue (ex: "Invariant: incrementalCache missing"), ou si la requête DB échoue,
-    // fallback vers version non cachée qui renvoie des tableaux vides en cas d'erreur.
     if (!(error instanceof Error && error.message.includes("incrementalCache"))) {
       console.warn(
         "[publicite] Échec du cache, utilisation de la requête directe :",
         error instanceof Error ? error.message : error
       )
     }
-    return fetchPublicitesForBothSlots()
+    return fetchPublicitesForFourSlots()
   }
 }
 
-export const getCachedPublicitesForBothSlots = getCachedPublicitesForBothSlotsImpl
+export const getCachedPublicitesForFourSlots = getCachedPublicitesForFourSlotsImpl
+
+/**
+ * @deprecated Utiliser `getCachedPublicitesForFourSlots` côté serveur.
+ * Conservé pour compatibilité temporaire.
+ */
+export async function getCachedPublicitesForBothSlots(): Promise<{
+  home_hero: PubliciteBannerData[]
+  home_search: PubliciteBannerData[]
+}> {
+  const all = await getCachedPublicitesForFourSlots()
+  return { home_hero: all.home_hero, home_search: all.home_search }
+}
 
 /**
  * Invalide le cache publicités (appelé après CREATE/UPDATE/DELETE/cron).

@@ -10,6 +10,7 @@ import {
   vendorOnboarding,
 } from "@/db/schema"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
 import { normalizeCatalogValue } from "@/lib/vendor-catalog"
 import { invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
@@ -41,6 +42,13 @@ export async function GET(req: NextRequest) {
     const { user, role } = auth
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+    }
+
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
     }
 
     const { searchParams } = new URL(req.url)
@@ -133,6 +141,13 @@ export async function POST(req: NextRequest) {
     const { user, role } = auth
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+    }
+
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
     }
 
     const body = (await req.json().catch(() => null)) as {

@@ -230,11 +230,12 @@ export async function requireVendor() {
     )
   }
 
-  // Note: La vérification d'abonnement est gérée par le middleware (middleware.ts)
-  // qui a accès au pathname complet. Cela évite les boucles de redirection sur
-  // la page d'abonnement (/dashboard/vendeur/abonnement) et les pages de paiement.
-  // requireVendor ne vérifie que le rôle vendeur.
-
+  // La vérification des droits d'accès (abonnement payé OU accès promotionnel)
+  // est effectuée dans le layout vendeur via checkVendorAccess(). Le résultat
+  // est transmis à DashboardShell qui verrouille les fonctionnalités et affiche
+  // un warning si !hasAccess. requireVendor ne redirige pas ici pour éviter
+  // toute boucle sur la page /dashboard/vendeur/abonnement qui doit rester
+  // accessible aux vendeurs sans abonnement.
   return user
 }
 

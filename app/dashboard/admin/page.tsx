@@ -86,7 +86,6 @@ const formatDateFr = (iso: string) => {
 
 export default function AdminOverviewPage() {
   const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +97,7 @@ export default function AdminOverviewPage() {
         setLoading(true);
         const params = new URLSearchParams();
         if (from) params.set("from", from);
-        if (to) params.set("to", to);
+        params.set("to", defaultTo);
 
         const res = await fetch(`/api/admin/overview?${params.toString()}`, {
           headers: { Accept: "application/json" },
@@ -119,11 +118,8 @@ export default function AdminOverviewPage() {
     }
     loadStats();
     return () => { cancelled = true; };
-  }, [from, to]);
+  }, [from]);
 
-  const defaultFrom = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
   const defaultTo = new Date().toISOString().slice(0, 10);
 
   if (loading) {
@@ -168,24 +164,9 @@ export default function AdminOverviewPage() {
                 type="date"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
-                className="admin-input admin-input--sm w-[150px]"
+                className="admin-input admin-input--sm w-full sm:w-[150px]"
               />
-              <label className="sr-only">Date de fin</label>
-              <input
-                type="date"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                className="admin-input admin-input--sm w-[150px]"
-              />
-              <Button
-                onClick={() => { setFrom(defaultFrom); setTo(defaultTo); }}
-                variant="outline"
-                size="sm"
-              >
-                Mois en cours
-              </Button>
             </div>
-            
           </>
         }
       />

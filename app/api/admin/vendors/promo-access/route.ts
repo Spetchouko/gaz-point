@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server"
 import { db } from "@/db"
 import { vendorPromoAccess, user } from "@/db/schema"
-import { eq, and, desc } from "drizzle-orm"
+import { eq, and, desc, asc, ilike, or, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
-import { randomUUID } from "node:crypto"
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const auth = await getProUser()
     if (!auth) {
@@ -16,7 +15,51 @@ export async function GET() {
       return NextResponse.json({ error: "Accès réservé aux administrateurs" }, { status: 403 })
     }
 
-    // Fetch all promo access with vendor and admin details
+    const { searchParams } = new URL(req.url)
+    const page = Math.max(parseInt(searchParams.get("page") ?? "1", 10), 1)
+    const pageSize = Math.min(Math.max(parseInt(searchParams.get("pageSize") ?? "20", 10), 1), 100)
+    const search = (searchParams.get("search") ?? "").trim()
+    const filterStatus = searchParams.get("status") ?? "all"
+
+    const now = new Date()
+
+    // Construire les conditions de filtrage
+    const conditions = []
+
+    if (search) {
+      conditions.push(
+        or(
+          ilike(user.name, `%${search}%`),
+          ilike(user.email, `%${search}%`)
+        )
+      )
+    }
+
+    if (filterStatus === "active") {
+      conditions.push(
+        and(
+          eq(vendorPromoAccess.status, "active")
+        )
+      )
+    } else if (filterStatus === "revoked") {
+      conditions.push(eq(vendorPromoAccess.status, "revoked"))
+    } else if (filterStatus === "expired") {
+      conditions.push(eq(vendorPromoAccess.status, "expired"))
+    }
+    // "suspended" n'est pas un statut BD natif : on le gère comme un statut active
+    // dont la période est dépassée ou volontairement marquée suspendue côté UI.
+    // Aucun filtre spécifique requis au niveau BD pour "suspended" (géré par isExpired).
+
+    // Total (avec filtres)
+    const [totalResult] = await db
+      .select({ value: count() })
+      .from(vendorPromoAccess)
+      .innerJoin(user, eq(vendorPromoAccess.vendorId, user.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+
+    const total = Number(totalResult?.value ?? 0)
+
+    // Récupération paginée
     const promoAccess = await db
       .select({
         id: vendorPromoAccess.id,
@@ -36,31 +79,57 @@ export async function GET() {
       })
       .from(vendorPromoAccess)
       .innerJoin(user, eq(vendorPromoAccess.vendorId, user.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(vendorPromoAccess.createdAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize)
 
-    // Enrich with grantedBy and revokedBy admin names
+    // Récupérer tous les admins concernés (grantedBy + revokedBy)
     const adminIds = new Set<string>()
     promoAccess.forEach((p) => {
       if (p.grantedBy) adminIds.add(p.grantedBy)
       if (p.revokedBy) adminIds.add(p.revokedBy)
     })
 
-    const admins = await db
-      .select({ id: user.id, name: user.name, email: user.email })
-      .from(user)
-      .where(eq(user.id, Array.from(adminIds)[0] || "")) // Will be filtered below
+    const adminMap = new Map<string, { id: string; name: string; email: string }>()
+    if (adminIds.size > 0) {
+      const admins = await db
+        .select({ id: user.id, name: user.name, email: user.email })
+        .from(user)
+        .where(or(...Array.from(adminIds).map((id) => eq(user.id, id))))
+      admins.forEach((a) => adminMap.set(a.id, { id: a.id, name: a.name, email: a.email }))
+    }
 
-    const adminMap = new Map(admins.map((a) => [a.id, a]))
+    const enriched = promoAccess.map((p) => {
+      const periodEnd = p.periodEnd ? new Date(p.periodEnd) : null
+      const isExpired = periodEnd !== null && periodEnd <= now
+      const daysRemaining = periodEnd
+        ? Math.ceil((periodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+        : null
 
-    const enriched = promoAccess.map((p) => ({
-      ...p,
-      grantedByAdmin: p.grantedBy ? adminMap.get(p.grantedBy) ?? null : null,
-      revokedByAdmin: p.revokedBy ? adminMap.get(p.revokedBy) ?? null : null,
-      isExpired: new Date(p.periodEnd) <= new Date(),
-      daysRemaining: Math.ceil((new Date(p.periodEnd).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)),
-    }))
+      // Le statut effectif affiché : "suspended" est traité comme "active" mais expiré/suspendu
+      const effectiveStatus =
+        p.status === "active" && isExpired ? "expired" : p.status
 
-    return NextResponse.json({ promoAccess: enriched })
+      return {
+        ...p,
+        grantedByAdmin: p.grantedBy ? adminMap.get(p.grantedBy) ?? null : null,
+        revokedByAdmin: p.revokedBy ? adminMap.get(p.revokedBy) ?? null : null,
+        isExpired,
+        daysRemaining: daysRemaining ?? null,
+        effectiveStatus,
+      }
+    })
+
+    return NextResponse.json({
+      promoAccess: enriched,
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
+      },
+    })
   } catch (err) {
     console.error("[admin/vendors/promo-access] error:", err)
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
@@ -85,7 +154,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "ID vendeur requis" }, { status: 400 })
     }
 
-    // Verify vendor exists and is a vendor
+    // Vérifier que le vendeur existe et est bien un vendeur
     const [vendor] = await db
       .select({ id: user.id, role: user.role })
       .from(user)
@@ -99,7 +168,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "L'utilisateur n'est pas un vendeur" }, { status: 400 })
     }
 
-    // Check for existing active promo access
+    // Vérifier qu'il n'y a pas déjà un accès promotionnel actif ET non expiré
     const [existing] = await db
       .select()
       .from(vendorPromoAccess)
@@ -112,10 +181,14 @@ export async function POST(req: Request) {
       .limit(1)
 
     if (existing) {
-      return NextResponse.json(
-        { error: "Ce vendeur a déjà un accès promotionnel actif" },
-        { status: 409 }
-      )
+      const periodEnd = existing.periodEnd ? new Date(existing.periodEnd) : null
+      if (periodEnd && periodEnd > new Date()) {
+        return NextResponse.json(
+          { error: "Ce vendeur a déjà un accès promotionnel actif" },
+          { status: 409 }
+        )
+      }
+      // L'existant est expiré : on peut en créer un nouveau
     }
 
     const startDate = periodStart ? new Date(periodStart) : new Date()
@@ -125,7 +198,7 @@ export async function POST(req: Request) {
     const [newPromo] = await db
       .insert(vendorPromoAccess)
       .values({
-        id: randomUUID(),
+        id: crypto.randomUUID(),
         vendorId,
         grantedBy: currentUser.id,
         status: "active",
@@ -166,7 +239,7 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "ID accès requis" }, { status: 400 })
     }
 
-    // Verify the promo access exists and user is admin
+    // Vérifier que l'accès promotionnel existe
     const [promoAccess] = await db
       .select()
       .from(vendorPromoAccess)
@@ -177,34 +250,42 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Accès promotionnel introuvable" }, { status: 404 })
     }
 
-    // Build update data
-    const updateData: any = {
-      updatedAt: new Date(),
+    const now = new Date()
+    const updateData: Record<string, unknown> = {
+      updatedAt: now,
     }
 
-    if (status) {
-      // Change status (suspend, reactivate, revoke)
+    if (action === "suspend") {
+      updateData.status = "suspended"
+    } else if (action === "reactivate") {
+      // Réactiver : prolonger la période depuis maintenant pour éviter une réactivation immédiate expirée
+      const newEndDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
+      updateData.status = "active"
+      updateData.periodEnd = newEndDate
+      updateData.durationDays = 30
+    } else if (action === "revoke") {
+      updateData.status = "revoked"
+      updateData.revokedAt = now
+      updateData.revokedBy = currentUser.id
+    } else if (status) {
+      // Changement direct de statut
       updateData.status = status
       if (status === "revoked") {
-        updateData.revokedAt = new Date()
+        updateData.revokedAt = now
         updateData.revokedBy = currentUser.id
       } else {
         updateData.revokedAt = null
         updateData.revokedBy = null
       }
     } else if (action === "extend" && durationDays) {
-      // Extend the access period
       const newEndDate = new Date(promoAccess.periodEnd!.getTime() + durationDays * 24 * 60 * 60 * 1000)
       updateData.periodEnd = newEndDate
       updateData.durationDays = durationDays
-    } else if (action === "suspend") {
-      updateData.status = "suspended"
-      updateData.suspendedAt = new Date()
-    } else if (action === "reactivate") {
-      updateData.status = "active"
-      updateData.suspendedAt = null
+      if (promoAccess.status !== "active") {
+        updateData.status = "active"
+      }
     } else {
-      // Regular update with duration/period/reason
+      // Mise à jour classique (durée, date de début, raison)
       if (durationDays) {
         const newEndDate = new Date(promoAccess.periodEnd!.getTime() + durationDays * 24 * 60 * 60 * 1000)
         updateData.periodEnd = newEndDate

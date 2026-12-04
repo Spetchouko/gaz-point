@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/db"
-import { vendorSubscription } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { vendorSubscription, vendorPromoAccess } from "@/db/schema"
+import { eq, and } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import {
   VENDOR_SUBSCRIPTION_CURRENCY,
@@ -26,8 +26,33 @@ export async function GET() {
       .where(eq(vendorSubscription.vendorId, user.id))
       .limit(1)
 
+    // Accès promotionnel actif (non expiré)
+    const now = new Date()
+    const [promo] = await db
+      .select({
+        periodEnd: vendorPromoAccess.periodEnd,
+        status: vendorPromoAccess.status,
+        durationDays: vendorPromoAccess.durationDays,
+      })
+      .from(vendorPromoAccess)
+      .where(
+        and(
+          eq(vendorPromoAccess.vendorId, user.id),
+          eq(vendorPromoAccess.status, "active")
+        )
+      )
+      .orderBy(vendorPromoAccess.periodEnd)
+      .limit(1)
+
+    const promoPeriodEnd = promo?.periodEnd ? new Date(promo.periodEnd) : null
+    const promoActive = promo !== null && promoPeriodEnd !== null && promoPeriodEnd > now
+
+    const hasAccess = (sub?.status === "active" && promoPeriodEnd !== null && promoPeriodEnd > now) || promoActive
+
     if (!sub) {
       return NextResponse.json({
+        hasAccess: promoActive,
+        accessSource: promoActive ? "promo" : "none",
         subscription: {
           status: "missing",
           currentPeriodStart: null,
@@ -38,10 +63,19 @@ export async function GET() {
           currency: VENDOR_SUBSCRIPTION_CURRENCY,
           durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
         },
+        promo: promoActive
+          ? {
+              status: promo.status,
+              periodEnd: promo.periodEnd?.toISOString() ?? null,
+              durationDays: promo.durationDays,
+              daysRemaining: promoPeriodEnd
+                ? Math.ceil((promoPeriodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+                : null,
+            }
+          : null,
       })
     }
 
-    const now = new Date()
     const periodEnd = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null
     const daysRemaining = periodEnd ? Math.ceil((periodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null
 
@@ -57,6 +91,8 @@ export async function GET() {
     }
 
     return NextResponse.json({
+      hasAccess,
+      accessSource: (sub?.status === "active" && periodEnd && periodEnd > now) ? "subscription" : promoActive ? "promo" : "none",
       subscription: {
         status,
         currentPeriodStart: sub.currentPeriodStart?.toISOString() ?? null,
@@ -67,6 +103,16 @@ export async function GET() {
         currency: sub.currency,
         durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
       },
+      promo: promoActive
+        ? {
+            status: promo.status,
+            periodEnd: promo.periodEnd?.toISOString() ?? null,
+            durationDays: promo.durationDays,
+            daysRemaining: promoPeriodEnd
+              ? Math.ceil((promoPeriodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+              : null,
+          }
+        : null,
     })
   } catch (err) {
     console.error("[vendor/subscription/status] error:", err)
