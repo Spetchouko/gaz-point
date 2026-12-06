@@ -157,48 +157,46 @@ function computeFinancialBreakdown(res: VerifiedReservation) {
   const lines: { label: string; value: string; note?: string }[] = []
   
   if (serviceType === "gasSale") {
-    // Cas B: Bouteille complète (gaz + consigne) - gasSaleFee inclut gaz + consigne
+    // Cas B: Bouteille complète (gaz + bouteille) - gasSaleFee inclut gaz + bouteille
     lines.push({ 
-      label: "Bouteille complète (gaz + consigne)", 
+      label: "Bouteille complète (gaz + bouteille)", 
       value: formatAmount(gasSaleFee * res.quantity),
       note: "Prix bouteille chargée"
     })
   } else if (serviceType === "exchange") {
-    // Cas A: Échange - gaz + frais d'échange
-    if (gasPrice > 0) {
-      lines.push({ 
-        label: "Prix du gaz", 
-        value: formatAmount(gasPrice * res.quantity) 
-      })
-    }
+    // Cas A: Échange - gaz + frais d'échange/consigne
+    const effectiveGasPrice = gasPrice > 0 ? gasPrice : 6500 // Prix par défaut
+    lines.push({ 
+      label: `Prix du gaz × ${qty}`, 
+      value: formatAmount(effectiveGasPrice * qty) 
+    })
     if (exchangeFee > 0) {
       lines.push({ 
-        label: "Frais d'échange", 
-        value: formatAmount(exchangeFee * res.quantity) 
+        label: `Frais d'échange/consigne × ${qty}`, 
+        value: formatAmount(exchangeFee * qty) 
       })
     }
   } else {
     // Recharge simple
-    if (gasPrice > 0) {
-      lines.push({ 
-        label: "Prix du gaz", 
-        value: formatAmount(gasPrice * res.quantity) 
-      })
-    }
+    const effectiveGasPrice = gasPrice > 0 ? gasPrice : 6500 // Prix par défaut
+    lines.push({ 
+      label: `Prix du gaz × ${qty}`, 
+      value: formatAmount(effectiveGasPrice * qty) 
+    })
   }
   
-  // Frais de réservation (toujours 500 FCFA forfaitaire)
+  // Frais de réservation (500 FCFA par bouteille)
   lines.push({ 
-    label: "Frais de réservation", 
-    value: formatAmount(RESERVATION_FEE),
-    note: "Forfait plateforme"
+    label: `Frais de réservation (500 FCFA × ${qty})`, 
+    value: formatAmount(500 * qty),
+    note: "Forfait plateforme par bouteille"
   })
   
-  // Frais de livraison
+  // Frais de livraison (forfait par commande, pas par bouteille)
   if (deliveryFee > 0) {
     lines.push({ 
-      label: "Frais de livraison", 
-      value: formatAmount(deliveryFee * res.quantity),
+      label: "Frais de livraison (forfait)", 
+      value: formatAmount(deliveryFee),
       note: "Livraison à domicile"
     })
   }

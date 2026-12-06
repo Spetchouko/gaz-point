@@ -82,7 +82,12 @@ export default async function Home() {
         datePublished={now}
         dateModified={now}
       />
-      <Hero searchPublicites={searchPublicites} />
+      <Hero />
+      {searchPublicites.length > 0 && (
+        <PubliciteWithBadge className="py-6 md:py-8">
+          <PubliciteCarousel publicites={searchPublicites} />
+        </PubliciteWithBadge>
+      )}
       {heroPublicites.length > 0 && (
         <PubliciteWithBadge className="py-8 md:py-12">
           <PubliciteCarousel publicites={heroPublicites} />

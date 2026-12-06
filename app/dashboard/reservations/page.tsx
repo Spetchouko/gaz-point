@@ -17,11 +17,9 @@ import {
   Package,
   Pencil,
   RefreshCw,
+  Star,
   Trash2,
   X,
-  Check,
-  Square,
-  Minus,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -57,11 +55,9 @@ import {
 import { requestJson } from "@/lib/client-request"
 import { getReservationStatusLabel } from "@/lib/client-dashboard"
 import { buildCsv, downloadCsv } from "@/lib/csv-export"
-import {
-  RESERVATION_UNIT_AMOUNT,
-  calculateReservationAmount,
-} from "@/lib/reservation-amount"
+import { calculateReservationAmount } from "@/lib/reservation-amount"
 import { cn } from "@/lib/utils"
+import { RatingModal } from "@/app/_components/rating-modal"
 
 interface Reservation {
   id: string
@@ -198,6 +194,10 @@ function ReservationsPageContent() {
   const [confirmCancel, setConfirmCancel] = useState<Reservation | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Reservation | null>(null)
   const [confirmBulkDelete, setConfirmBulkDelete] = useState<{ open: boolean; count: number; mode: "bulk" | "all" }>({ open: false, count: 0, mode: "bulk" })
+
+  // Rating modal state
+  const [ratingReservation, setRatingReservation] = useState<Reservation | null>(null)
+  const [ratingResetKey, setRatingResetKey] = useState(0)
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -396,6 +396,12 @@ function ReservationsPageContent() {
     }
   }
 
+  // Prompt for rating when a reservation is collected
+  const promptRating = useCallback((res: Reservation) => {
+    setRatingResetKey((k) => k + 1)
+    setRatingReservation(res)
+  }, [])
+
   const handleDelete = async (res: Reservation) => {
     setActionBusyId(res.id)
     try {
@@ -575,7 +581,7 @@ function ReservationsPageContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Toute la période</SelectItem>
-                <SelectItem value="today">Aujourd'hui</SelectItem>
+                <SelectItem value="today">Aujourd&apos;hui</SelectItem>
                 <SelectItem value="week">Cette semaine</SelectItem>
                 <SelectItem value="month">Ce mois</SelectItem>
                 <SelectItem value="year">Cette année</SelectItem>
@@ -871,13 +877,23 @@ function ReservationsPageContent() {
                 <DetailRow label="Prix du gaz (unitaire)" value={formatAmount(detailReservation.gasPrice)} />
               )}
               <DetailRow label="Date de réservation" value={formatDateTime(detailReservation.reservedAt)} />
-              <DetailRow label="Date limite d’annulation" value={formatDateTime(detailReservation.cancellationDeadline)} />
+              <DetailRow label="Date limite d'annulation" value={formatDateTime(detailReservation.cancellationDeadline)} />
               <DetailRow label="Expiration" value={formatDateTime(detailReservation.expiresAt)} />
               <DetailRow label="Collectée le" value={formatDateTime(detailReservation.collectedAt)} />
               <DetailRow label="Annulée le" value={formatDateTime(detailReservation.cancelledAt)} />
             </div>
           )}
           <DialogFooter>
+            {detailReservation && detailReservation.status === "collected" && (
+              <Button
+                variant="outline"
+                onClick={() => promptRating(detailReservation)}
+                className="flex-1"
+              >
+                <Star className="size-4 mr-2" />
+                Évaluer ce point de vente
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setDetailReservation(null)}>
               Fermer
             </Button>
@@ -898,7 +914,7 @@ function ReservationsPageContent() {
           <DialogHeader>
             <DialogTitle>Modifier la réservation</DialogTitle>
             <DialogDescription>
-              Vous pouvez modifier la quantité. Le montant total à payer au dépôt (incluant frais de réservation 500 FCFA forfaitaire) sera recalculé.
+              Vous pouvez modifier la quantité. Le montant total à payer au dépôt (incluant frais de réservation 500 FCFA par bouteille) sera recalculé.
             </DialogDescription>
           </DialogHeader>
           {editReservation && (
@@ -967,12 +983,12 @@ function ReservationsPageContent() {
             <AlertDialogTitle>Supprimer la réservation ?</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDelete
-                ? `La réservation ${confirmDelete.reservationCode} (${confirmDelete.status === "cancelled" ? "annulée" : confirmDelete.status === "confirmed" ? "confirmée" : "expirée"}) sera supprimée définitivement de votre historique. Cette action est irréversible.`
+                ? `La réservation ${confirmDelete.reservationCode} (${confirmDelete.status === "cancelled" ? "annulée" : confirmDelete.status === "confirmed" ? "confirmée" : "expirée"}) sera supprim&eacute;e d&eacute;finitivement de votre historique. Cette action est irr&eacute;versible.`
                 : ""}
-              <p className="mt-2 text-xs text-muted-foreground">
-                Note : Les réservations déjà récupérées (statut "Récupérée") ne peuvent pas être supprimées par le client.
-                Contactez le vendeur si nécessaire.
-              </p>
+              <div className="mt-2 text-xs text-muted-foreground">
+                Note : Les réservations déjà récup&eacute;r&eacute;es (statut &laquo;&nbsp;R&eacute;cup&eacute;r&eacute;e&nbsp;&raquo;) ne peuvent pas &ecirc;tre supprim&eacute;es par le client.
+                Contactez le vendeur si n&eacute;cessaire.
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1013,6 +1029,21 @@ function ReservationsPageContent() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Rating Modal for collected reservations */}
+      {ratingReservation && (
+        <RatingModal
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) setRatingReservation(null)
+          }}
+          pointId={ratingReservation.id}
+          pointName={ratingReservation.pointName}
+          reservationId={ratingReservation.id}
+          reservationCode={ratingReservation.reservationCode}
+          resetKey={ratingResetKey}
+        />
+      )}
     </div>
   )
 }

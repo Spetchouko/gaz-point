@@ -15,6 +15,8 @@ export type UserRole = "client" | "vendor" | "admin" | "collaborateur";
 export type AvailabilityStatus = "disponible" | "a_confirmer" | "indisponible";
 export type AvailabilitySource = "vendeur" | "administration";
 
+export type PointDeVenteBadge = "none" | "evalue" | "recommande" | "excellent";
+
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -130,6 +132,10 @@ export const pointDeVente = pgTable(
     consigneFee: integer("consigne_fee"), // FCFA, frais de consigne
     consigneBrands: text("consigne_brands").array().default([]), // Marques acceptées en consigne
     consigneFormats: text("consigne_formats").array().default([]), // Formats acceptés en consigne
+    // Rating system
+    ratingAverage: integer("rating_average"), // moyenne × 100 (ex: 450 = 4.50)
+    ratingCount: integer("rating_count").default(0).notNull(),
+    badge: text("badge").default("none").notNull(), // 'none' | 'evalue' | 'recommande' | 'excellent'
     vendorId: text("vendor_id").references(() => user.id, { onDelete: "set null" }),
     isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -141,6 +147,7 @@ export const pointDeVente = pgTable(
   (table) => [
     index("point_de_vente_vendor_id_idx").on(table.vendorId),
     index("point_de_vente_is_active_idx").on(table.isActive),
+    index("point_de_vente_rating_idx").on(table.ratingAverage),
   ],
 );
 
@@ -590,6 +597,34 @@ export const vendorPromoAccess = pgTable(
   ]
 )
 
+export const pointDeVenteRating = pgTable(
+  "point_de_vente_rating",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    pointId: text("point_id")
+      .notNull()
+      .references(() => pointDeVente.id, { onDelete: "cascade" }),
+    reservationId: text("reservation_id")
+      .notNull()
+      .references(() => reservation.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(), // 1 to 5
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("rating_user_id_idx").on(table.userId),
+    index("rating_point_id_idx").on(table.pointId),
+    index("rating_reservation_id_idx").on(table.reservationId),
+    uniqueIndex("rating_user_point_unique_idx").on(table.userId, table.pointId),
+  ],
+)
+
 export const notification = pgTable("notification", {
   id: text("id").primaryKey(),
   userId: text("user_id")
@@ -672,7 +707,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, vendorOnboarding, notification, vendorPromoAccess },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating },
   (r) => ({
     user: {
       sessions: r.many.session(),
@@ -697,6 +732,10 @@ export const relations = defineRelations(
         from: r.user.id,
         to: r.vendorPromoAccess.vendorId,
       }),
+      pointDeVenteRatings: r.many.pointDeVenteRating({
+        from: r.user.id,
+        to: r.pointDeVenteRating.userId,
+      }),
     },
     session: {
       user: r.one.user({
@@ -718,6 +757,10 @@ export const relations = defineRelations(
       disponibilites: r.many.disponibilite(),
       recharges: r.many.recharge(),
       bouteilles: r.many.pointDeVenteBouteille(),
+      ratings: r.many.pointDeVenteRating({
+        from: r.pointDeVente.id,
+        to: r.pointDeVenteRating.pointId,
+      }),
     },
     pointDeVenteBouteille: {
       point: r.one.pointDeVente({
@@ -835,6 +878,20 @@ export const relations = defineRelations(
       user: r.one.user({
         from: r.notification.userId,
         to: r.user.id,
+      }),
+    },
+    pointDeVenteRating: {
+      user: r.one.user({
+        from: r.pointDeVenteRating.userId,
+        to: r.user.id,
+      }),
+      point: r.one.pointDeVente({
+        from: r.pointDeVenteRating.pointId,
+        to: r.pointDeVente.id,
+      }),
+      reservation: r.one.reservation({
+        from: r.pointDeVenteRating.reservationId,
+        to: r.reservation.id,
       }),
     },
   })

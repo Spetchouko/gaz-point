@@ -49,7 +49,7 @@ export const CLIENT_NAV_ITEMS: DashboardNavItem[] = [
   },
   {
     href: "/dashboard/recherches",
-    label: "Mes recherches",
+    label: "Recherchez du Gaz",
     icon: Search,
   },
   {

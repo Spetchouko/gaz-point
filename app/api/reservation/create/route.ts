@@ -16,8 +16,8 @@ import {
   buildNotificationLink,
   createNotification,
 } from "@/lib/notifications"
-import { calculateReservationAmount, calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
-import { serverCache, cacheKeys, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import { calculateDepotTotal, DELIVERY_FEE_PER_ORDER, type ReservationServiceType } from "@/lib/reservation-amount"
+import { invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
 const RESERVATION_EXPIRY_MINUTES = 1440 // 24 heures
 const MAX_RESERVATION_QUANTITY = 20
@@ -117,9 +117,8 @@ export async function POST(req: NextRequest) {
         : "recharge"
     // Prix du gaz (récupéré depuis la disponibilité plus bas)
     let gasPrice: number | null = null
-    // Frais de réservation (plateforme) - forfaitaire 500 FCFA
-    const reservationFee = 500
-    const amount = reservationFee
+    // Frais de réservation (plateforme) - 500 FCFA par bouteille
+    const reservationFee = 500 * quantity
     // Le montant total à payer au dépôt est calculé plus bas, une fois
     // que gasPrice et les frais du point de vente sont connus.
     let deliveryFee: number | null = null
@@ -285,6 +284,7 @@ export async function POST(req: NextRequest) {
         name: pointDeVente.name,
         district: pointDeVente.district,
         vendorId: pointDeVente.vendorId,
+        deliveryEnabled: pointDeVente.deliveryEnabled,
         deliveryFee: pointDeVente.deliveryFee,
         exchangeFee: pointDeVente.exchangeFee,
         gasSaleFee: pointDeVente.gasSaleFee,
@@ -305,19 +305,20 @@ export async function POST(req: NextRequest) {
     // - gasSale : gasSaleFee (prix bouteille complète), PAS gasPrice
     // - exchange : gasPrice + exchangeFee
     // - recharge (défaut) : gasPrice
+    // Livraison : tarif standard 1000 FCFA par commande (pas par bouteille)
+    const hasDelivery = point.deliveryEnabled === true && (point.deliveryFee ?? 0) > 0
     const depotTotal = calculateDepotTotal({
       serviceType,
       gasPrice,
       quantity,
       exchangeFee: point.exchangeFee ?? null,
       gasSaleFee: point.gasSaleFee ?? null,
-      deliveryFee: point.deliveryFee ?? null,
+      deliveryFee: hasDelivery ? DELIVERY_FEE_PER_ORDER : null,
     })
 
     // Déterminer le mode de retrait/livraison
-    const hasDelivery = point.deliveryFee != null && point.deliveryFee > 0
     deliveryMode = hasDelivery ? "delivery" : "pickup"
-    deliveryFee = hasDelivery ? point.deliveryFee ?? null : null
+    deliveryFee = hasDelivery ? DELIVERY_FEE_PER_ORDER : null
     exchangeFee = point.exchangeFee ?? null
     gasSaleFee = point.gasSaleFee ?? null
 
@@ -408,7 +409,7 @@ export async function POST(req: NextRequest) {
       userId: currentUser.id,
       type: "reservation",
       title: "Réservation enregistrée",
-      message: `Votre réservation ${reservationCode} est enregistrée. Montant total à payer au dépôt : ${depotTotal ?? "à confirmer"} FCFA (incluant frais de réservation 500 FCFA forfaitaire).`,
+      message: `Votre réservation ${reservationCode} est enregistrée. Montant total à payer au dépôt : ${depotTotal ?? "à confirmer"} FCFA (incluant frais de réservation ${reservationFee.toLocaleString("fr-FR")} FCFA).`,
       link: buildNotificationLink("reservation", reservationId, "client-reservations"),
     })
 
@@ -431,7 +432,7 @@ export async function POST(req: NextRequest) {
         code: reservationCode,
         status: "confirmed",
         expiresAt: expiresAt.toISOString(),
-        amount: reservationFee, // Frais de réservation plateforme (500 FCFA)
+        amount: reservationFee, // Frais de réservation plateforme (500 FCFA par bouteille)
         depotAmount: depotTotal ?? null, // Montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
         reservationFee,
         deliveryFee,

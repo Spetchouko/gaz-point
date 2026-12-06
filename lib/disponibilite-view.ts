@@ -1,6 +1,7 @@
 import type { AvailabilityStatus } from "@/db/schema"
 import { availabilityLabel, formatDateTime, formatPrice } from "@/lib/gaz"
 import type { SearchResultItem } from "@/lib/search-service"
+import { DELIVERY_FEE_PER_ORDER } from "@/lib/reservation-amount"
 
 /** Forme minimale de la réponse de GET /api/disponibilite/[id]. */
 export type DisponibiliteApiData = {
@@ -114,7 +115,6 @@ export function buildDisponibiliteView(
   const deliveryEnabled = point?.deliveryEnabled ?? dispo?.delivery ?? item.hasDelivery
   const exchangeEnabled = point?.exchangeEnabled ?? dispo?.exchange ?? item.hasExchange
   const gasSaleEnabled = point?.gasSaleEnabled ?? dispo?.gasSale ?? item.hasGasSale
-  const deliveryFee = point?.deliveryFee ?? item.deliveryFee
   const exchangeFee = point?.exchangeFee ?? null
   const gasSaleFee = point?.gasSaleFee ?? null
 
@@ -129,14 +129,14 @@ export function buildDisponibiliteView(
   const conditions: string[] = []
   if (note) conditions.push(`Note du vendeur : ${note}`)
   if (price != null) conditions.push(`Prix affiché : ${formatPrice(price)}`)
-  if (deliveryEnabled && deliveryFee != null) {
-    conditions.push(`Livraison : ${formatPrice(deliveryFee)}`)
+  if (deliveryEnabled) {
+    conditions.push(`Livraison à domicile : ${formatPrice(DELIVERY_FEE_PER_ORDER)} (forfait par commande)`)
   }
   if (exchangeEnabled && exchangeFee != null) {
-    conditions.push(`Échange : ${formatPrice(exchangeFee)}`)
+    conditions.push(`Échange : ${formatPrice(exchangeFee)} (par bouteille)`)
   }
   if (gasSaleEnabled && gasSaleFee != null) {
-    conditions.push(`Vente bouteille : ${formatPrice(gasSaleFee)}`)
+    conditions.push(`Vente bouteille : ${formatPrice(gasSaleFee)} (par bouteille)`)
   }
   const expiresAtLabel = readDateLabel(dispo?.expiresAt ?? item.expiresAt)
   if (expiresAtLabel) conditions.push(`Valable jusqu'au : ${expiresAtLabel}`)
@@ -169,7 +169,7 @@ export function buildDisponibiliteView(
       exchange: exchangeEnabled,
       gasSale: gasSaleEnabled,
       delivery: deliveryEnabled,
-      deliveryFeeLabel: deliveryEnabled && deliveryFee != null ? formatPrice(deliveryFee) : null,
+      deliveryFeeLabel: deliveryEnabled ? formatPrice(DELIVERY_FEE_PER_ORDER) : null,
       exchangeFeeLabel: exchangeEnabled && exchangeFee != null ? formatPrice(exchangeFee) : null,
       gasSaleFeeLabel: gasSaleEnabled && gasSaleFee != null ? formatPrice(gasSaleFee) : null,
     },

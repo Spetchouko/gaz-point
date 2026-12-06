@@ -81,7 +81,7 @@ export async function createClientReservation(
   const depotAmount = readNumber(reservation.depotAmount)
   const quantity = readNumber(reservation.quantity, input.quantity ?? 1)
 
-  // Valider le montant total à payer au dépôt (incluant frais de réservation 500 FCFA)
+  // Valider le montant total à payer au dépôt (incluant frais de réservation 500 FCFA par bouteille)
   if (!code || depotAmount <= 0 || quantity < 1) {
     throw new Error("La réservation n'a pas pu être confirmée.")
   }

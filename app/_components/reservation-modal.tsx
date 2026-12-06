@@ -64,11 +64,18 @@ export function ReservationModal({
 
   const maxQuantity = normalizeReservationQuantity(1, point?.maxQuantity ?? null)
 
-  // Montant total à payer au dépôt : frais de réservation (500 FCFA forfaitaire)
-  // + frais de livraison (par bouteille) quand le point propose la livraison
-  const RESERVATION_FEE = 500
-  const deliveryFee = point?.hasDelivery && point?.deliveryFee ? point.deliveryFee : null
-  const amount = RESERVATION_FEE + (deliveryFee ?? 0) * quantity
+  // Tarifs
+  const RESERVATION_FEE_PER_BOTTLE = 500 // 500 FCFA par bouteille
+  const DELIVERY_FEE_PER_ORDER = 1000 // 1 000 FCFA par commande (pas par bouteille)
+
+  // Frais de réservation = 500 FCFA × quantité
+  const reservationFeeTotal = RESERVATION_FEE_PER_BOTTLE * quantity
+
+  // Frais de livraison = 1 000 FCFA par commande (si sélectionnée et disponible)
+  const deliveryFee = point?.hasDelivery ? DELIVERY_FEE_PER_ORDER : 0
+
+  // Montant total à payer au dépôt
+  const amount = reservationFeeTotal + deliveryFee
 
   const handleConfirm = async () => {
     if (!point) return
@@ -272,11 +279,9 @@ export function ReservationModal({
                   {point.hasDelivery && (
                     <li>
                       <span className="font-medium">Livraison</span> à domicile
-                      {point.deliveryFee != null && point.deliveryFee > 0 && (
-                        <span className="font-semibold ml-2">
-                          · {formatPrice(point.deliveryFee)}
-                        </span>
-                      )}
+                      <span className="font-semibold ml-2">
+                        · {formatPrice(1000)} (forfait par commande)
+                      </span>
                     </li>
                   )}
                   {point.hasExchange && (
@@ -293,15 +298,31 @@ export function ReservationModal({
               </div>
             )}
 
-            <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-4">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Montant à payer au dépôt</span>
-                <span className="font-semibold text-foreground">{formatPrice(amount)}</span>
+            <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+              <h4 className="text-sm font-semibold text-foreground">Récapitulatif des frais</h4>
+              
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground flex-1">Frais de réservation (500 FCFA × {quantity} bouteille{quantity > 1 ? "s" : ""})</span>
+                  <span className="font-medium text-foreground whitespace-nowrap">{formatPrice(reservationFeeTotal)}</span>
+                </div>
+                
+                {deliveryFee > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground flex-1">Livraison à domicile (forfait par commande)</span>
+                    <span className="font-medium text-foreground whitespace-nowrap">{formatPrice(deliveryFee)}</span>
+                  </div>
+                )}
+                
+                <div className="flex items-center justify-between gap-2 border-t border-primary/20 pt-2">
+                  <span className="font-medium text-foreground">Total à payer au dépôt</span>
+                  <span className="font-bold text-primary text-lg">{formatPrice(amount)}</span>
+                </div>
               </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Le paiement s&apos;effectue directement auprès du vendeur, au dépôt,
-                après présentation de votre numéro de réservation généré sur
-                GazPoints. Aucun paiement n&apos;est effectué sur la plateforme.
+
+              <p className="text-xs leading-relaxed text-green-700 bg-green-50 rounded-lg p-3 border border-green-200">
+                <strong>Paiement au dépôt :</strong> Le paiement s&apos;effectue directement aupr&egrave;s du vendeur, au d&eacute;p&ocirc;t, 
+                apr&egrave;s pr&eacute;sentation de votre num&eacute;ro de r&eacute;servation. Aucun paiement n&apos;est effectu&eacute; sur la plateforme.
               </p>
             </div>
 

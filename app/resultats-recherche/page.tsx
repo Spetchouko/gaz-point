@@ -101,7 +101,7 @@ export default async function ResultatsRecherchePage({
           </div>
         }
       >
-        <ResultatsRecherche />
+        <ResultatsRecherche key={`results-${params?.brand || ''}-${params?.format || ''}-${params?.zone || ''}-${params?.lat || ''}-${params?.lng || ''}-${params?.page || ''}`} />
       </Suspense>
     </DashboardClientLayout>
   )

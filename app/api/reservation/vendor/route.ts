@@ -92,6 +92,13 @@ export async function GET(req: NextRequest) {
         pointDeliveryFee: pointDeVente.deliveryFee,
         pointExchangeFee: pointDeVente.exchangeFee,
         pointGasSaleFee: pointDeVente.gasSaleFee,
+        // Champs financiers stockés
+        reservationFee: reservation.reservationFee,
+        deliveryFee: reservation.deliveryFee,
+        gasPrice: reservation.gasPrice,
+        exchangeFee: reservation.exchangeFee,
+        gasSaleFee: reservation.gasSaleFee,
+        deliveryMode: reservation.deliveryMode,
       })
       .from(reservation)
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))

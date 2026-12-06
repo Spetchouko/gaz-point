@@ -1,11 +1,11 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, MapPin, Quote, Star } from "lucide-react"
+import { useState } from "react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { Star, Quote } from "lucide-react"
 import {
   avisFirstName,
   avisTypeLabel,
@@ -23,7 +23,7 @@ function AvatarMark({
 }) {
   if (avatarUrl) {
     return (
-      <Avatar className={cn("size-12 shrink-0", className)}>
+      <Avatar className={cn("size-10 shrink-0", className)}>
         <AvatarImage src={avatarUrl} alt="" />
         <AvatarFallback className="bg-mint text-base font-semibold text-primary-strong">
           {avisFirstName(name).charAt(0).toUpperCase()}
@@ -33,7 +33,7 @@ function AvatarMark({
   }
 
   return (
-    <Avatar className={cn("size-12 shrink-0", className)}>
+    <Avatar className={cn("size-10 shrink-0", className)}>
       <AvatarFallback className="bg-mint text-lg font-semibold text-primary-strong">
         {avisFirstName(name).charAt(0).toUpperCase()}
       </AvatarFallback>
@@ -49,158 +49,87 @@ function RatingStars({ rating }: { rating: number | null }) {
         <Star
           key={index}
           className={cn(
-            "size-4",
+            "size-3",
             index < rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40"
           )}
         />
       ))}
-      <span className="ml-1.5 text-xs font-semibold text-foreground">{rating}/5</span>
+      <span className="text-xs font-semibold text-foreground">{rating}/5</span>
     </div>
   )
 }
 
 export function TemoignageCard({ item }: { item: AvisPublic }) {
   return (
-    <li className="w-[85vw] max-w-sm shrink-0 snap-start sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.75rem)]">
-      <Card className="h-full border-border bg-card shadow-sm">
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <AvatarMark name={item.name} avatarUrl={item.avatarUrl} />
-            <div className="min-w-0">
-              <p className="truncate font-medium text-foreground">{avisFirstName(item.name)}</p>
-              {item.city && (
-                <p className="mt-0.5 inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <MapPin className="size-3.5" />
-                  {item.city}
-                </p>
-              )}
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-3">
-          <RatingStars rating={item.rating} />
-          <Quote className="size-4 text-primary/40" aria-hidden />
-          <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
-            {item.quote}
+    <Card className="h-auto border-border bg-card shadow-sm p-2">
+      <CardHeader className="flex items-center gap-2 pb-2">
+        <AvatarMark name={item.name} avatarUrl={item.avatarUrl} className="size-8" />
+        <div>
+          <p className="truncate font-medium text-sm text-foreground">
+            {avisFirstName(item.name)}
           </p>
-        </CardContent>
+          {item.city && (
+            <p className="text-xs text-muted-foreground">
+              <MapPin className="size-2.5" /> {item.city}
+            </p>
+          )}
+        </div>
+      </CardHeader>
 
-        <CardFooter className="mt-auto border-t border-border pt-4">
-          <Badge variant="secondary" className="text-xs font-medium">
-            {avisTypeLabel(item.type)}
-          </Badge>
-        </CardFooter>
-      </Card>
-    </li>
+      <CardContent className="space-y-1.5 p-0">
+        <RatingStars rating={item.rating} />
+        <Quote className="size-3 text-primary/40" aria-hidden />
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {item.quote}
+        </p>
+      </CardContent>
+
+      <CardFooter className="text-xs border-t border-border pt-2">
+        <Badge variant="secondary" className="font-medium">
+          {avisTypeLabel(item.type)}
+        </Badge>
+      </CardFooter>
+    </Card>
   )
 }
 
+// ✅ Grid de témoignages compacts - reprise alignement cartes abonnement
 export function Temoignages({ avis }: { avis: AvisPublic[] }) {
   const [items, setItems] = useState(avis)
-  const scrollerRef = useRef<HTMLUListElement>(null)
 
-  // Les avis sont rendus côté serveur. Au retour sur l'onglet (ou au focus),
-  // on recharge la liste publique pour refléter immédiatement une validation
-  // administrative récente.
-  useEffect(() => {
-    let cancelled = false
-    async function refresh() {
-      try {
-        const response = await fetch("/api/avis/public", {
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-        })
-        if (!response.ok) return
-        const data = await response.json()
-        if (!cancelled && Array.isArray(data.avis)) {
-          setItems(data.avis as AvisPublic[])
-        }
-      } catch {
-        // La liste servie par le serveur reste affichée en cas d'erreur réseau.
-      }
-    }
-
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") refresh()
-    }
-
-    window.addEventListener("focus", refresh)
-    document.addEventListener("visibilitychange", handleVisibility)
-    return () => {
-      cancelled = true
-      window.removeEventListener("focus", refresh)
-      document.removeEventListener("visibilitychange", handleVisibility)
-    }
-  }, [])
-
-  // Aucun avis approuvé : la section n'apparaît pas et ne laisse aucun espace.
+  // ✅ Aucun avis : section cachée
   if (items.length === 0) return null
 
-  const scroll = (direction: "left" | "right") => {
-    const element = scrollerRef.current
-    if (!element) return
-    const amount = Math.max(element.clientWidth * 0.8, 260)
-    element.scrollBy({
-      left: direction === "left" ? -amount : amount,
-      behavior: "smooth",
-    })
-  }
-
   return (
-    <section className="w-full bg-sand py-16 md:py-24">
-      <div className="container mx-auto px-4">
-        <div className="mx-auto max-w-2xl text-center">
+    <section
+      className="w-full bg-sand py-8 md:py-12"
+      aria-label="Section témoignages clients"
+    >
+      <div className="container mx-auto max-w-5xl px-2">
+        <div className="mx-auto max-w-md text-center">
           <Badge
             variant="secondary"
-            className="h-6 px-3 text-xs font-semibold uppercase tracking-[0.15em]"
+            className="h-5 px-2.5 text-xs font-semibold uppercase tracking-[0.15em]"
           >
             Ils nous font confiance
           </Badge>
 
-          <h2 className="mt-6 text-balance font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-5xl">
+          <h2 className="mt-4 text-balance font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl md:text-4xl">
             Ce que nos utilisateurs pensent de GazPoints
           </h2>
 
-          <p className="mt-5 text-pretty text-base text-muted-foreground sm:text-lg">
+          <p className="mt-2 text-pretty text-base text-muted-foreground sm:text-lg">
             Des clients et des vendeurs racontent ce que GazPoints change pour
             eux.
           </p>
         </div>
 
-        <div className="relative mt-12">
-          <ul
-            ref={scrollerRef}
-            className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 [scrollbar-width:thin]"
-          >
-            {items.map((item) => (
-              <TemoignageCard key={item.id} item={item} />
-            ))}
-          </ul>
-
-          {items.length > 1 && (
-            <div className="mt-4 flex items-center justify-center gap-4">
-              <button
-                type="button"
-                onClick={() => scroll("left")}
-                aria-label="Avis précédents"
-                className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted"
-              >
-                <ChevronLeft className="size-5" />
-              </button>
-              <span className="text-sm font-medium text-muted-foreground">
-                Faites défiler les avis
-              </span>
-              <button
-                type="button"
-                onClick={() => scroll("right")}
-                aria-label="Avis suivants"
-                className="inline-flex size-10 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:bg-muted"
-              >
-                <ChevronRight className="size-5" />
-              </button>
-            </div>
-          )}
+        {/* Positionnement : presque centré avec espace gauche (principe abonnements) */}
+        {/* grid max-w-5xl crée un largeur maximale + mx-auto partiellement centré */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 my-6">
+          {items.map((item) => (
+            <TemoignageCard key={item.id} item={item} />
+          ))}
         </div>
       </div>
     </section>

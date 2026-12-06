@@ -130,12 +130,7 @@ export function Header() {
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem asChild>
-                      <Link href="/connexion-admin" className="flex items-center gap-2 text-foreground">
-                        <Shield className="size-4" />
-                        Connexion admin
-                      </Link>
-                    </DropdownMenuItem>
+
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -192,7 +187,6 @@ export function Header() {
                   </Link>
                 ))}
 
-                <div className="my-2 border-t border-border" />
 
                 {/* Section 2: Compte */}
                 <div className="space-y-2">
@@ -220,20 +214,9 @@ export function Header() {
                         Se connecter
                       </Link>
                       <div className="border-t border-border my-1" />
-                      <Link
-                        href="/connexion-admin"
-                        onClick={closeMenu}
-                        className="flex items-center gap-2 rounded-lg px-3 py-3 text-base font-medium transition-colors text-foreground hover:bg-primary hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
-                      >
-                        <Shield className="size-4" />
-                        Connexion admin
-                      </Link>
-                    </div>
-                  )}
                 </div>
-
-                <div className="my-2 border-t border-border" />
-
+              )}
+              </div>
                 {/* Section 3: Apparence */}
                 <button
                   onClick={() => setTheme(theme === "light" ? "dark" : "light")}

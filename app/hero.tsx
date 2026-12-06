@@ -4,8 +4,6 @@ import { ArrowRight, Check } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { RechercheGazLanding } from "@/app/_components/recherche-gaz-landing"
-import { PubliciteCarousel, type PubliciteBannerData } from "@/app/_components/publicite-banner"
-
 const benefits = [
   "Vérifiez la disponibilité avant de partir",
   "Trouvez un point de vente proche",
@@ -13,9 +11,7 @@ const benefits = [
 ]
 
 export function Hero({
-  searchPublicites,
 }: {
-  searchPublicites?: PubliciteBannerData[]
 }) {
   return (
     <section id="accueil" className="relative w-full overflow-hidden">
@@ -58,12 +54,6 @@ export function Hero({
           id="trouver-du-gaz"
           className="mx-auto mt-8 max-w-3xl"
         >
-          {searchPublicites && searchPublicites.length > 0 && (
-            <PubliciteCarousel
-              publicites={searchPublicites}
-              className="mb-6 py-6 md:py-8"
-            />
-          )}
           <Suspense
             fallback={
               <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground shadow-sm">

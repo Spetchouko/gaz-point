@@ -52,6 +52,12 @@ export async function POST(req: NextRequest) {
         pointExchangeFee: pointDeVente.exchangeFee,
         pointGasSaleFee: pointDeVente.gasSaleFee,
         pointVendorId: pointDeVente.vendorId,
+        reservationFee: reservation.reservationFee,
+        deliveryFee: reservation.deliveryFee,
+        gasPrice: reservation.gasPrice,
+        exchangeFee: reservation.exchangeFee,
+        gasSaleFee: reservation.gasSaleFee,
+        deliveryMode: reservation.deliveryMode,
       })
       .from(reservation)
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
