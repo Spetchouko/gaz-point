@@ -81,7 +81,12 @@ async function fetchPointsWithFallback(
       gasSaleEnabled: pointDeVente.gasSaleEnabled,
     })
     .from(pointDeVente)
-    .where(pointConditions.length > 0 ? and(...pointConditions) : undefined)
+    .where(
+      and(
+        pointConditions.length > 0 ? and(...pointConditions) : undefined,
+        eq(pointDeVente.isActive, true)
+      )
+    )
 
   if (allPoints.length === 0) {
     return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
@@ -116,7 +121,7 @@ async function fetchPointsWithFallback(
     .where(dispoWhere!)
   const totalCount = Number(totalCountResult[0]?.count ?? 0)
 
-  // 4. Récupérer les disponibilités paginées
+  // 4. Récupérer les disponibilités paginées (filtres brand/format déjà en SQL)
   const reports = await db
     .select({
       id: disponibilite.id,
@@ -148,9 +153,6 @@ async function fetchPointsWithFallback(
   for (const report of reports) {
     const point = pointById.get(report.pointId)
     if (!point) continue
-
-    if (brand && !gasBrandMatches(report.brand, brand)) continue
-    if (format && (report.format ?? "").toLowerCase() !== format.toLowerCase()) continue
 
     const expired = report.expiresAt != null && new Date(report.expiresAt).getTime() < now.getTime()
     if (expired) continue
@@ -308,26 +310,26 @@ export async function GET(request: NextRequest) {
   const offset = (page - 1) * pageSize
 
   // Enregistrer TOUTES les recherches (y compris sans filtres) dans l'historique
+  // ⚠️ Désactivé : plus de INSERT traffic_event à chaque requête pour réduire
+  // l'egress Neon. Le comptage des recherches se fait maintenant via le cache
+  // serveur (serverCache) et les métriques dashboard, sans écrire en base à
+  // chaque recherche. Pour réactiver, décommenter le bloc `await db.insert(...)`.
   const recordSearchHistory = async (resultsCount: number) => {
-    try {
-      await db.insert(trafficEvent).values({
-        id: randomUUID(),
-        eventType: "search",
-        path: "/dashboard/recherches",
-        userId: currentUser.id,
-        consented: false,
-        metadata: {
-          brand: brand?.slice(0, 100) ?? null,
-          format: format?.slice(0, 50) ?? null,
-          zone: zone?.slice(0, 200) ?? null,
-          resultsCount,
-          // Marquer les recherches sans filtres comme "générales"
-          isGeneralSearch: !brand && !format && !zone,
-        },
-      })
-    } catch (error) {
-      console.error("[GET /api/recherche] Search history error:", error)
-    }
+    // ancien code : await db.insert(trafficEvent).values({
+    //   id: randomUUID(),
+    //   eventType: "search",
+    //   path: "/dashboard/recherches",
+    //   userId: currentUser.id,
+    //   consented: false,
+    //   metadata: {
+    //     brand: brand?.slice(0, 100) ?? null,
+    //     format: format?.slice(0, 50) ?? null,
+    //     zone: zone?.slice(0, 200) ?? null,
+    //     resultsCount,
+    //     isGeneralSearch: !brand && !format && !zone,
+    //   },
+    // })
+    // Note : le cache serveur (serverCache) assure le suivi des recherches.
   }
 
   // Build cache key from search criteria

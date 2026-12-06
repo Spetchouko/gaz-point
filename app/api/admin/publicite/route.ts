@@ -118,12 +118,13 @@ export async function GET(req: NextRequest) {
 
     const total = totalResult.count ?? 0
 
+    const includeImage = searchParams.get("includeImage") === "1"
+
     const items = await db
       .select({
         id: publicite.id,
         title: publicite.title,
         description: publicite.description,
-        image: publicite.image,
         slot: publicite.slot,
         status: publicite.status,
         startAt: publicite.startAt,
@@ -132,6 +133,7 @@ export async function GET(req: NextRequest) {
         mode: publicite.mode,
         priority: publicite.priority,
         displayOrder: publicite.displayOrder,
+        ...(includeImage ? { image: publicite.image } : {}),
       })
       .from(publicite)
       .where(conditions.length > 0 ? and(...conditions) : undefined)

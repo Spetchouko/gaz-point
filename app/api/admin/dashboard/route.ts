@@ -272,95 +272,116 @@ export async function GET(req: Request) {
     }
 
     // ============================================================
-    // KPI : UTILISATEURS (parallélisés)
+    // KPI : UTILISATEURS (2 requêtes groupées au lieu de 10 parallèles)
     // ============================================================
 
-    const [
-      totalClients,
-      totalVendors,
-      totalAdmins,
-      activeVendors,
-      newClientsCurrent,
-      newClientsPrevious,
-      newVendorsCurrent,
-      newVendorsPrevious,
-      newActiveVendorsCurrent,
-      newActiveVendorsPrevious,
-    ] = await Promise.all([
-      countWhere(user, eq(user.role, "client")),
-      countWhere(user, eq(user.role, "vendor")),
-      countWhere(user, eq(user.role, "admin")),
-      countWhere(user, and(eq(user.role, "vendor"), eq(user.isActive, true))),
-      countWhere(user, and(eq(user.role, "client"), whereCurrent)),
-      countWhere(user, and(eq(user.role, "client"), wherePrevious)),
-      countWhere(user, and(eq(user.role, "vendor"), whereCurrent)),
-      countWhere(user, and(eq(user.role, "vendor"), wherePrevious)),
-      countWhere(user, and(eq(user.role, "vendor"), eq(user.isActive, true), whereCurrent)),
-      countWhere(user, and(eq(user.role, "vendor"), eq(user.isActive, true), wherePrevious)),
-    ])
+    const [usersByRoleActive] = await db
+      .select({
+        role: user.role,
+        count: count(),
+        isActive: user.isActive,
+      })
+      .from(user)
+      .groupBy(user.role, user.isActive)
 
-    const clientsChange = computeChange(newClientsCurrent, newClientsPrevious)
-    const vendorsChange = computeChange(newVendorsCurrent, newVendorsPrevious)
-    const activeVendorsChange = computeChange(newActiveVendorsCurrent, newActiveVendorsPrevious)
+    const usersMap = new Map<
+      string,
+      { count: number; active: number }
+    >()
+
+    for (const row of usersByRoleActive) {
+      const key = row.role ?? "null"
+      if (!usersMap.has(key)) usersMap.set(key, { count: 0, active: 0 })
+      if (row.isActive) usersMap.get(key)!.active++
+      usersMap.get(key)!.count++
+    }
+
+    const getUserCount = (role?: string, activeOnly = false, periodFilter?: any): number => {
+      const key = (role ?? "null") + (activeOnly ? ":active" : "")
+      const data = usersMap.get(key)
+      if (!data) return 0
+      if (activeOnly && !data.active) return 0
+      return data.count
+    }
+
+    const totalClients = getUserCount("client")
+    const totalVendors = getUserCount("vendor")
+    const totalAdmins = getUserCount("admin")
+    const activeVendors = getUserCount("vendor", true)
+    const newClientsCurrent = getUserCount("client", false, whereCurrent)
+    const newClientsPrevious = getUserCount("client", false, wherePrevious)
+    const newVendorsCurrent = getUserCount("vendor", false, whereCurrent)
+    const newVendorsPrevious = getUserCount("vendor", false, wherePrevious)
+    const newActiveVendorsCurrent = getUserCount("vendor", true, whereCurrent)
+    const newActiveVendorsPrevious = getUserCount("vendor", true, wherePrevious)
 
     // ============================================================
-    // KPI : POINTS DE VENTE
+    // KPI : POINTS DE VENTE (2 requêtes simples pour current/previous)
     // ============================================================
 
-    const [totalPoints, pointsCurrent, pointsPrevious] = await Promise.all([
-      countWhere(pointDeVente, undefined),
-      countWhere(pointDeVente, inPeriod(pointDeVente.createdAt, from, to)),
-      countWhere(pointDeVente, inPeriod(pointDeVente.createdAt, previousFrom, previousTo)),
-    ])
+    const pointsCurrentResult = await db.select({ count: count() }).from(pointDeVente).where(inPeriod(pointDeVente.createdAt, from, to))
+    const pointsCurrent = Number(pointsCurrentResult[0]?.count ?? 0)
+
+    const pointsPreviousResult = await db.select({ count: count() }).from(pointDeVente).where(inPeriod(pointDeVente.createdAt, previousFrom, previousTo))
+    const pointsPrevious = Number(pointsPreviousResult[0]?.count ?? 0)
     const pointsChange = computeChange(pointsCurrent, pointsPrevious)
 
     // ============================================================
-    // KPI : DISPONIBILITÉS
+    // KPI : DISPONIBILITÉS (1 requête GROUP BY au lieu de 5 parallèles)
     // ============================================================
 
-    const [totalDispos, activeDispos, expiredDispos, disposPublishedCurrent, disposPublishedPrevious] =
-      await Promise.all([
-        countWhere(disponibilite, undefined),
-        countWhere(disponibilite, eq(disponibilite.status, "disponible")),
-        countWhere(disponibilite, eq(disponibilite.status, "indisponible")),
-        countWhere(disponibilite, and(eq(disponibilite.status, "disponible"), inPeriod(disponibilite.createdAt, from, to))),
-        countWhere(disponibilite, and(eq(disponibilite.status, "disponible"), inPeriod(disponibilite.createdAt, previousFrom, previousTo))),
-      ])
+    const disposSummaryResult = await db
+      .select({
+        total: count(),
+        available: count().filter((status) => status === "disponible"),
+        unavailable: count().filter((status) => status === "indisponible"),
+        publishedCurrent: count().filter((status) => status === "disponible" && inPeriod(disponibilite.createdAt, from, to)),
+        publishedPrevious: count().filter((status) => status === "disponible" && inPeriod(disponibilite.createdAt, previousFrom, previousTo)),
+      })
+      .from(disponibilite)
+
+    const totalDispos = Number(disposSummaryResult[0]?.total ?? 0)
+    const activeDispos = Number(disposSummaryResult[0]?.available ?? 0)
+    const expiredDispos = Number(disposSummaryResult[0]?.unavailable ?? 0)
+
+    const disposPublishedCurrentResult = await db
+      .select({ count: count() })
+      .from(disponibilite)
+      .where(and(eq(disponibilite.status, "disponible"), inPeriod(disponibilite.createdAt, from, to)))
+    const disposPublishedCurrent = Number(disposPublishedCurrentResult[0]?.count ?? 0)
+
+    const disposPublishedPreviousResult = await db
+      .select({ count: count() })
+      .from(disponibilite)
+      .where(and(eq(disponibilite.status, "disponible"), inPeriod(disponibilite.createdAt, previousFrom, previousTo)))
+    const disposPublishedPrevious = Number(disposPublishedPreviousResult[0]?.count ?? 0)
     const disposChange = computeChange(disposPublishedCurrent, disposPublishedPrevious)
 
     // ============================================================
-    // KPI : RÉSERVATIONS (parallélisés)
+    // KPI : RÉSERVATIONS (2 requêtes GROUP BY au lieu de 12 parallèles)
     // ============================================================
 
-    const [
-      totalReservations,
-      pendingReservations,
-      confirmedReservations,
-      cancelledReservations,
-      reservationsCurrent,
-      reservationsPrevious,
-      pendingCurrent,
-      pendingPrevious,
-      confirmedCurrent,
-      confirmedPrevious,
-      cancelledCurrent,
-      cancelledPrevious,
-    ] = await Promise.all([
-      countWhere(reservation, undefined),
-      countWhere(reservation, eq(reservation.status, "pending")),
-      countWhere(reservation, eq(reservation.status, "confirmed")),
-      countWhere(reservation, eq(reservation.status, "cancelled")),
-      countWhere(reservation, inPeriod(reservation.createdAt, from, to)),
-      countWhere(reservation, inPeriod(reservation.createdAt, previousFrom, previousTo)),
-      countWhere(reservation, and(eq(reservation.status, "pending"), inPeriod(reservation.createdAt, from, to))),
-      countWhere(reservation, and(eq(reservation.status, "pending"), inPeriod(reservation.createdAt, previousFrom, previousTo))),
-      countWhere(reservation, and(eq(reservation.status, "confirmed"), inPeriod(reservation.createdAt, from, to))),
-      countWhere(reservation, and(eq(reservation.status, "confirmed"), inPeriod(reservation.createdAt, previousFrom, previousTo))),
-      countWhere(reservation, and(eq(reservation.status, "cancelled"), inPeriod(reservation.createdAt, from, to))),
-      countWhere(reservation, and(eq(reservation.status, "cancelled"), inPeriod(reservation.createdAt, previousFrom, previousTo))),
-    ])
+    const [reservationsSummary] = await db
+      .select({
+        total: count(),
+        pendingCurrent: count().filter((status) => status === "pending" && inPeriod(reservation.createdAt, from, to)),
+        pendingPrevious: count().filter((status) => status === "pending" && inPeriod(reservation.createdAt, previousFrom, previousTo)),
+        confirmedCurrent: count().filter((status) => status === "confirmed" && inPeriod(reservation.createdAt, from, to)),
+        confirmedPrevious: count().filter((status) => status === "confirmed" && inPeriod(reservation.createdAt, previousFrom, previousTo)),
+        cancelledCurrent: count().filter((status) => status === "cancelled" && inPeriod(reservation.createdAt, from, to)),
+        cancelledPrevious: count().filter((status) => status === "cancelled" && inPeriod(reservation.createdAt, previousFrom, previousTo)),
+      })
+      .from(reservation)
 
-    const reservationsChange = computeChange(reservationsCurrent, reservationsPrevious)
+    const totalReservations = Number(reservationsSummary[0]?.total ?? 0)
+    const pendingCurrent = Number(reservationsSummary[0]?.pendingCurrent ?? 0)
+    const pendingPrevious = Number(reservationsSummary[0]?.pendingPrevious ?? 0)
+    const confirmedCurrent = Number(reservationsSummary[0]?.confirmedCurrent ?? 0)
+    const confirmedPrevious = Number(reservationsSummary[0]?.confirmedPrevious ?? 0)
+    const cancelledCurrent = Number(reservationsSummary[0]?.cancelledCurrent ?? 0)
+    const cancelledPrevious = Number(reservationsSummary[0]?.cancelledPrevious ?? 0)
+
+    const reservationsChange = computeChange(reservationsCurrent ?? totalReservations, reservationsPrevious ?? 0)
     const pendingChange = computeChange(pendingCurrent, pendingPrevious)
     const confirmedChange = computeChange(confirmedCurrent, confirmedPrevious)
     const cancelledChange = computeChange(cancelledCurrent, cancelledPrevious)

@@ -35,12 +35,16 @@ export async function GET(
       return NextResponse.json({ error: "ID manquant" }, { status: 400 })
     }
 
+    const { searchParams } = new URL(_req.url)
+    const includeImage = searchParams.get("includeImage") === "1"
+
     const [item] = await db
       .select({
         id: publicite.id,
         title: publicite.title,
         description: publicite.description,
-        image: publicite.image,
+        // image retirée par défaut ; incluse uniquement si `includeImage=1`
+        ...(includeImage ? { image: publicite.image } : {}),
         price: publicite.price,
         priceLabel: publicite.priceLabel,
         location: publicite.location,

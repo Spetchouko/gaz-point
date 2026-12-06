@@ -296,25 +296,27 @@ export async function GET(request: NextRequest) {
 
   const shouldRecordHistory = searchParams.get("history") === "1"
 
+  // Enregistrer l'historique de recherche si demandé
+  // ⚠️ Désactivé : plus de INSERT traffic_event à chaque recherche pour réduire
+  // l'egress Neon. Le comptage des recherches se fait maintenant via le cache
+  // serveur (serverCache) et les métriques dashboard, sans écrire en base à
+  // chaque recherche. Pour réactiver, décommenter le bloc `await db.insert(...)`.
   const recordSearchHistory = async (resultsCount: number) => {
     if (!shouldRecordHistory) return
-    try {
-      await db.insert(trafficEvent).values({
-        id: randomUUID(),
-        eventType: "search",
-        path: "/recherche-publique",
-        userId: null,
-        consented: false,
-        metadata: {
-          brand: brand?.slice(0, 100) ?? null,
-          format: format?.slice(0, 50) ?? null,
-          zone: zone?.slice(0, 200) ?? null,
-          resultsCount,
-        },
-      })
-    } catch (error) {
-      console.error("[GET /api/recherche-publique] Search history error:", error)
-    }
+    // ancien code : await db.insert(trafficEvent).values({
+    //   id: randomUUID(),
+    //   eventType: "search",
+    //   path: "/recherche-publique",
+    //   userId: null,
+    //   consented: false,
+    //   metadata: {
+    //     brand: brand?.slice(0, 100) ?? null,
+    //     format: format?.slice(0, 50) ?? null,
+    //     zone: zone?.slice(0, 200) ?? null,
+    //     resultsCount,
+    //   },
+    // })
+    // Note : le cache serveur (serverCache) assure le suivi des recherches.
   }
 
   // Build cache key from search criteria

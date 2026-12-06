@@ -24,11 +24,8 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "8mb",
     },
   },
-  turbopack: {
-    resolveAlias: {
-      "@tailwindcss/postcss": "@tailwindcss/postcss",
-    },
-  },
+  // turbolite disabled — webpack utilisé pour compatibilité JSX `}}`
+  // (Turbopack Next.js 16.3 est trop strict sur la fermeture de balises).
 };
 
 export default nextConfig;

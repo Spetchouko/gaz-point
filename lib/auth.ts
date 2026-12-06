@@ -79,6 +79,27 @@ export const auth = betterAuth({
         provider: "pg",
         schema,
     }),
+    // Activer le cache de cookies avec TTL court (60s) pour réduire
+    // les SELECT user répétés par requête HTTP.
+    // La session est stockée en cookie ; le rafraîchissement est limité.
+    cookieCache: {
+        ttlMs: 60_000, // 1 minute : l'état session change rarement
+    },
+    // Sécurité session : TTL court + rotation token + cookie hardening
+    // Réduit les risques d'usurpation de session et de fixation de cookie.
+    session: {
+        maxAge: 15 * 60 * 1000, // 15 minutes : session courte, forcer reconnexion
+        // Rotate refresh token à chaque utilisation (prevent reuse attacks)
+        rotateRefreshToken: true,
+        // Durcissement des cookies
+        cookie: {
+            httpOnly: true,
+            // Secure seulement en production (HTTPS) ; en dev http, mettre false
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "lax" as const,
+            path: "/",
+        },
+    },
     // Autoriser les origines de confiance pour éviter l'erreur "Invalid origin"
     trustedOrigins: [
         authBaseURL,

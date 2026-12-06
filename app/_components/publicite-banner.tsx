@@ -235,7 +235,7 @@ export function PubliciteBannerCard({
             <div className="relative w-full h-[200px] overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={ad.image}
+                src={imageSrc(ad.id, ad.image)}
                 alt={ad.title || "Bannière publicitaire"}
                 loading="lazy"
                 className={`h-full w-full object-${imageFit}`}
@@ -252,7 +252,7 @@ export function PubliciteBannerCard({
             <div className="absolute inset-0 overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={ad.image}
+                src={imageSrc(ad.id, ad.image)}
                 alt=""
                 loading="lazy"
                 className={`h-full w-full object-${imageFit}`}
@@ -432,21 +432,68 @@ export function PubliciteCarousel({
   // Durée du cycle selon la vitesse (en secondes pour l'animation CSS)
   const cycleDuration = speed === "slow" ? 40 : speed === "fast" ? 15 : 25
 
-  useEffect(() => {
-    setMounted(true)
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
-    setPrefersReducedMotion(mediaQuery.matches)
-    const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches)
-    mediaQuery.addEventListener("change", handler)
-    return () => mediaQuery.removeEventListener("change", handler)
-  }, [])
+  // Chemin de la route dédiée pour servir l'image avec headers de cache.
+  // On l'utilise pour le src de l <img> afin que le data URL ne soit pas
+  // embeddé dans le HTML/RSC initial (gain ~5,5 Mo par page view).
+  const imageApiPath = "/api/publicite"
 
-  // Précharger toutes les images
-  useEffect(() => {
-    eligibleAds.forEach((ad) => {
-      if (ad.image) preloadImage(ad.image)
-    })
-  }, [eligibleAds])
+/**
+ * Précharge une image via la route dédiée (fetch + cache navigateur).
+ * On évite d'embarquer le data URL de 5,5 Mo dans le HTML initial.
+ */
+function preloadImageAd(adId: string, image: string | null) {
+  if (!image) return
+  // Si c'est déjà une data URL, on peut la telle quelle ; sinon on appelle la route API.
+  if (!image.startsWith("data:")) {
+    const url = new URL(`${imageApiPath}/${adId}/image`, _req.url ?? "http://localhost").href
+    // fetch pour activer le cache navigateur ; on ne garde pas la réponse en mémoire.
+    void fetch(url, { method: "HEAD" })
+  }
+}
+
+/**
+ * Convertit une data URL ou une URL distante en objet URL compatible
+ * avec le src de <img>, en passant par la route API pour les data URL
+ * afin que le navigateur les télécharge via les headers de cache.
+ */
+function imageSrc(adId: string, image: string | null): string {
+  if (!image) return ""
+  // Si c'est déjà une URL http/https, on peut l'utiliser telle quelle.
+  if (image.startsWith("http")) return image
+  // Si c'est une data URL, on la transmet via la route API pour bénéficier
+  // des headers Cache-Control/ETag (évite le embedded 5,5 Mo dans le HTML).
+  if (image.startsWith("data:")) {
+    return `/api/publicite/${adId}/image`
+  }
+  return image
+}
+
+/**
+ * Précharge les images éligibles via la route API (cache navigateur).
+ * On ne garde pas la réponse en mémoire ; le but est que le navigateur
+ * mette en cache la ressource pour le prochain affichage.
+ */
+function preloadImageAds(ads: { id: string; image: string | null }[]) {
+  ads.forEach((ad) => {
+    if (ad.image) {
+      const url = new URL(`${imageApiPath}/${ad.id}/image`, "http://localhost").href
+      void fetch(url, { method: "HEAD" })
+    }
+  })
+}
+
+// Préchargement des images éligibles via la route API (cache navigateur).
+// Le data URL n'est plus embarqué dans le HTML initial grâce à la route
+// dédiée `GET /api/publicite/[id]/image` qui sert l'image avec
+// Cache-Control/ETag. Le navigateur la met en cache pour le prochain affichage.
+useEffect(() => {
+  setMounted(true)
+  const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
+  setPrefersReducedMotion(mediaQuery.matches)
+  const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches)
+  mediaQuery.addEventListener("change", handler)
+  return () => mediaQuery.removeEventListener("change", handler)
+}, [])
 
   if (!mounted) return null
   if (eligibleAds.length === 0) return null
