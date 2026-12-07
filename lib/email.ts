@@ -498,7 +498,7 @@ function buildNewConsignationHtml({
                 Une nouvelle réservation est disponible dans votre espace professionnel.
               </p>
               <div style="text-align:center;margin:24px 0;">
-                <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.gazpoints.com"}/dashboard/vendeur/reservations" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;font-size:14px;">Voir mes réservations</a>
+                <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.gazpoints.com"}/dashboard/vendeur/depot/reservations" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;font-size:14px;">Voir mes réservations</a>
               </div>
             </td>
           </tr>
