@@ -94,6 +94,10 @@ export async function GET(
       pointGasSaleEnabled: pointDeVente.gasSaleEnabled,
       pointGasSaleFee: pointDeVente.gasSaleFee,
       pointIsActive: pointDeVente.isActive,
+      // Rating fields
+      pointRatingAverage: pointDeVente.ratingAverage,
+      pointRatingCount: pointDeVente.ratingCount,
+      pointBadge: pointDeVente.badge,
       // Colonnes non migrées dans Neon (frais d'échange/vente et GPS) :
       // elles ne sont pas sélectionnées pour ne pas faire échouer la requête.
     })
@@ -166,6 +170,10 @@ export async function GET(
       gasSaleEnabled: dispo.pointGasSaleEnabled,
       gasSaleFee: dispo.pointGasSaleFee ?? null,
       isActive: dispo.pointIsActive,
+      // Rating fields
+      ratingAverage: dispo.pointRatingAverage ?? null,
+      ratingCount: dispo.pointRatingCount ?? 0,
+      badge: dispo.pointBadge ?? "none",
       // Pas de coordonnées GPS tant que la migration 0011 n'est pas appliquée.
       latitude: null,
       longitude: null,

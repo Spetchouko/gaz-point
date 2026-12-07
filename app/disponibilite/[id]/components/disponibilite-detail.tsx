@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { availabilityLabel, availabilityBadgeClass } from "@/lib/gaz"
 import { ReservationModal } from "@/app/_components/reservation-modal"
+import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 import type { AvailabilityStatus } from "@/db/schema"
 import { createClientReservation } from "@/lib/client-reservation"
 
@@ -69,6 +70,10 @@ type PointDeVenteDetail = {
   isActive: boolean
   latitude: string | null
   longitude: string | null
+  // Rating fields
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
 }
 
 type DetailData = {
@@ -166,6 +171,14 @@ export default function DisponibiliteDetailPage({
           {point.name}
         </h1>
       </div>
+
+      {/* Note du point de vente */}
+      {(point.ratingAverage !== null && point.ratingCount > 0) && (
+        <div className="flex flex-wrap items-center gap-3">
+          <AverageRating average={point.ratingAverage / 100} count={point.ratingCount} size="md" showCount={true} />
+          <RatingBadge badge={point.badge} size="md" />
+        </div>
+      )}
 
       {/* Carte principale : disponibilité */}
       <Card className="border border-border rounded-xl bg-card shadow-sm">

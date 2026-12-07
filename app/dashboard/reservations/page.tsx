@@ -82,6 +82,7 @@ interface Reservation {
   cancelledAt: string | null
   expiresAt: string | null
   qrCode: string | null
+  pointId: string
   pointName: string
   pointDistrict: string
   pointCity: string
@@ -1037,7 +1038,7 @@ function ReservationsPageContent() {
           onOpenChange={(open) => {
             if (!open) setRatingReservation(null)
           }}
-          pointId={ratingReservation.id}
+          pointId={ratingReservation.pointId}
           pointName={ratingReservation.pointName}
           reservationId={ratingReservation.id}
           reservationCode={ratingReservation.reservationCode}

@@ -422,6 +422,9 @@ export function RechercheGaz({
                 format={point.format}
                 status={point.status}
                 disponibiliteId={point.disponibiliteId}
+                ratingAverage={point.ratingAverage}
+                ratingCount={point.ratingCount}
+                badge={point.badge}
                 hasDelivery={point.hasDelivery}
                 hasExchange={point.hasExchange}
                 hasGasSale={point.hasGasSale}

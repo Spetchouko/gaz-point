@@ -592,6 +592,9 @@ export function ResultatsRecherche() {
                   format={point.format}
                   status={point.status}
                   disponibiliteId={point.disponibiliteId}
+                  ratingAverage={point.ratingAverage}
+                  ratingCount={point.ratingCount}
+                  badge={point.badge}
                   onVoirDisponibilite={() => handleOpenDetails(point)}
                   onReserver={() => handleOpenReservation(point)}
                 />

@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import { availabilityBadgeClass, formatPrice } from "@/lib/gaz"
 import type { AvailabilityStatus } from "@/db/schema"
+import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 
 export type ResultatRechercheCardProps = {
   id: string
@@ -24,6 +25,10 @@ export type ResultatRechercheCardProps = {
   hasExchange?: boolean
   hasGasSale?: boolean
   deliveryFee?: number | null
+  // Rating fields
+  ratingAverage?: number | null
+  ratingCount?: number
+  badge?: "none" | "evalue" | "recommande" | "excellent"
   onReserver?: () => void
   onVoirDisponibilite?: () => void
   className?: string
@@ -42,6 +47,9 @@ export function ResultatRechercheCard({
   hasExchange = false,
   hasGasSale = false,
   deliveryFee = null,
+  ratingAverage,
+  ratingCount,
+  badge,
   onReserver,
   onVoirDisponibilite,
   className,
@@ -178,6 +186,14 @@ export function ResultatRechercheCard({
             {statusLabel}
           </Badge>
         </div>
+
+        {/* Note du point de vente */}
+        {(ratingAverage !== null && ratingAverage !== undefined && ratingCount > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <AverageRating average={ratingAverage / 100} count={ratingCount} size="sm" showCount={true} />
+            <RatingBadge badge={badge ?? "none"} size="sm" />
+          </div>
+        )}
 
         {/* LIGNE 2 — marque à gauche, grammage à droite, uniquement si renseignés */}
         {(brand || format) && (

@@ -193,6 +193,10 @@ export function normalizeDepotRow(row: RawRow) {
     isActive: Boolean(row.is_active),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
+    // Rating fields
+    ratingAverage: row.rating_average == null ? null : Number(row.rating_average),
+    ratingCount: asNumber(row.rating_count, 0),
+    badge: (row.badge as "none" | "evalue" | "recommande" | "excellent") ?? "none",
   }
 }
 

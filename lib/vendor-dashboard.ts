@@ -45,6 +45,10 @@ export type VendorDepotDto = {
   isActive: boolean
   createdAt: string
   updatedAt: string
+  // Rating fields
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
 }
 
 // Keep existing VendorOverviewData type (backward compatible)

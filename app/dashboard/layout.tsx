@@ -33,7 +33,7 @@ export default function DashboardClientLayoutWrapper({
   const pathname = usePathname();
   const redirectingToLoginRef = useRef(false);
 
-  // Les espaces admin, vendeur et collaborateur ont leur propre coquille
+  // Les espaces admin, vendeur, collaborateur et avis ont leur propre coquille
   // (sidebar + en-tête + footer) dans leur layout dédié. La protection de
   // ces routes est assurée côté serveur par requireVendor()/requireAdmin()/
   // requireCollaborator() dans leurs layouts respectifs. Aucun effet de
@@ -44,7 +44,9 @@ export default function DashboardClientLayoutWrapper({
   const hasDedicatedShell =
     pathname.startsWith("/dashboard/admin") ||
     pathname.startsWith("/dashboard/vendeur") ||
-    pathname.startsWith("/dashboard/collaborateur");
+    pathname.startsWith("/dashboard/collaborateur") ||
+    pathname === "/dashboard/avis" ||
+    pathname.startsWith("/dashboard/avis/");
 
   // Le rafraîchissement automatique au focus n'est activé que pour les
   // routes client. Les routes dédiées sont protégées côté serveur.
@@ -107,8 +109,7 @@ export default function DashboardClientLayoutWrapper({
     pathname === "/dashboard/depot" ||
     pathname.startsWith("/dashboard/depot/") ||
     pathname === "/dashboard/reservations/vendor" ||
-    pathname === "/dashboard/reservations/verify" ||
-    (isVendorUser && pathname === "/dashboard/avis");
+    pathname === "/dashboard/reservations/verify";
 
   if (usesVendorShell) {
     return (

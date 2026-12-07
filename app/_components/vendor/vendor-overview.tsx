@@ -22,6 +22,7 @@ import {
   VendorSectionCard,
   VendorStatusBadge,
 } from "@/app/_components/vendor/vendor-ui"
+import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
 
 const RESERVATION_LABELS: Record<string, string> = {
@@ -90,6 +91,12 @@ function DepotGridCard({
         </div>
       </div>
       <div className="mt-2 space-y-1.5 text-xs">
+        {depot.ratingAverage !== null && depot.ratingCount > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <AverageRating average={depot.ratingAverage / 100} count={depot.ratingCount} size="sm" showCount={true} />
+            <RatingBadge badge={depot.badge} size="sm" />
+          </div>
+        )}
         <p className="text-muted-foreground line-clamp-1">{depot.address}</p>
         {depot.phone && (
           <p className="text-muted-foreground flex items-center gap-1">

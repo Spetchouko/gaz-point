@@ -193,7 +193,7 @@ export function MonAvis({ role }: { role: AvisType }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="space-y-6">
       <Card className="border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -259,22 +259,22 @@ export function MonAvis({ role }: { role: AvisType }) {
 
               {avis.status === "pending" && (
                 <p className="text-xs text-muted-foreground">
-                  Votre avis est en attente de validation. Il sera publié une fois validé par l’administration.
+                  Votre avis est en attente de validation. Il sera publié une fois validé par l'administration.
                 </p>
               )}
               {avis.status === "approved" && (
                 <p className="text-xs text-emerald-600">
-                  Votre avis est publié et visible sur la page d’accueil.
+                  Votre avis est publié et visible sur la page d'accueil.
                 </p>
               )}
               {avis.status === "rejected" && (
                 <p className="text-xs text-muted-foreground">
-                  Cet avis n’a pas été retenu. Vous pouvez le modifier puis le soumettre à nouveau.
+                  Cet avis n'a pas été retenu. Vous pouvez le modifier puis le soumettre à nouveau.
                 </p>
               )}
               {avis.status === "hidden" && (
                 <p className="text-xs text-muted-foreground">
-                  Cet avis n’est plus affiché publiquement.
+                  Cet avis n'est plus affiché publiquement.
                 </p>
               )}
 
@@ -365,7 +365,7 @@ export function MonAvis({ role }: { role: AvisType }) {
 
           <p className="border-t border-border pt-4 text-xs text-muted-foreground">
             Votre avis est soumis à validation administrative avant toute publication. Vous restez
-            propriétaire de votre avis et pouvez le modifier ou le supprimer tant qu’il n’est pas publié.
+            propriétaire de votre avis et pouvez le modifier ou le supprimer tant qu'il n'est pas publié.
           </p>
         </CardContent>
       </Card>

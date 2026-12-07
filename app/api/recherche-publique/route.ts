@@ -36,6 +36,10 @@ type SearchResult = {
   hasGasSale: boolean
   deliveryFee: number | null
   distanceKm: number | null
+  // Rating fields
+  ratingAverage: number | null // stored as x100 (e.g., 450 = 4.5)
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
 }
 
 /**
@@ -75,6 +79,10 @@ async function fetchPointsWithFallback(
       deliveryFee: pointDeVente.deliveryFee,
       exchangeEnabled: pointDeVente.exchangeEnabled,
       gasSaleEnabled: pointDeVente.gasSaleEnabled,
+      // Rating fields
+      ratingAverage: pointDeVente.ratingAverage,
+      ratingCount: pointDeVente.ratingCount,
+      badge: pointDeVente.badge,
     })
     .from(pointDeVente)
     .where(and(...pointConditions))
@@ -176,6 +184,10 @@ async function fetchPointsWithFallback(
       hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
       deliveryFee: point.deliveryEnabled ? point.deliveryFee : report.price ?? null,
       distanceKm: null,
+      // Rating fields
+      ratingAverage: point.ratingAverage ?? null,
+      ratingCount: point.ratingCount ?? 0,
+      badge: point.badge ?? "none",
     })
   }
 
@@ -214,6 +226,10 @@ async function fetchPointsWithFallback(
         hasGasSale: Boolean(point.gasSaleEnabled),
         deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
         distanceKm: null,
+        // Rating fields
+        ratingAverage: point.ratingAverage ?? null,
+        ratingCount: point.ratingCount ?? 0,
+        badge: point.badge ?? "none",
       })
     }
   } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
@@ -253,6 +269,10 @@ async function fetchPointsWithFallback(
         hasGasSale: Boolean(point.gasSaleEnabled),
         deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
         distanceKm: null,
+        // Rating fields
+        ratingAverage: point.ratingAverage ?? null,
+        ratingCount: point.ratingCount ?? 0,
+        badge: point.badge ?? "none",
       }))
     }
   }

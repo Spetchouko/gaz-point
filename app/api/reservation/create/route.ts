@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, disponibilite, pointDeVente } from "@/db/schema"
-import { eq, and, or, sql } from "drizzle-orm"
+import { reservation, disponibilite, pointDeVente, user } from "@/db/schema"
+import { eq, and, sql } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { getCurrentUser } from "@/lib/session"
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/lib/notifications"
 import { calculateDepotTotal, DELIVERY_FEE_PER_ORDER, type ReservationServiceType } from "@/lib/reservation-amount"
 import { invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import { sendNewConsignationEmail } from "@/lib/email"
 
 const RESERVATION_EXPIRY_MINUTES = 1440 // 24 heures
 const MAX_RESERVATION_QUANTITY = 20
@@ -293,7 +294,7 @@ export async function POST(req: NextRequest) {
       .where(eq(pointDeVente.id, targetPointId))
       .limit(1)
 
-    if (!point || !point.vendorId) {
+if (!point || !point.vendorId) {
       return NextResponse.json(
         { error: "Point de vente introuvable" },
         { status: 404 }
@@ -420,6 +421,36 @@ export async function POST(req: NextRequest) {
       message: `Réservation ${reservationCode} — ${quantity} bouteille${quantity > 1 ? "s" : ""} — À payer au dépôt : ${depotTotal ?? "à confirmer"} FCFA.`,
       link: buildNotificationLink("reservation", reservationId, "vendor-reservations"),
     })
+
+    // Envoi d'e-mail automatique au vendeur (infrastructure existante OTP)
+    // Cet envoi ne bloque pas la confirmation de réservation
+    try {
+      // Récupérer l'adresse e-mail du vendeur depuis la table user
+      let vendorEmail: string | null = null
+      if (point.vendorId) {
+        const [vendorUser] = await db
+          .select({ email: user.email })
+          .from(user)
+          .where(eq(user.id, point.vendorId))
+          .limit(1)
+        vendorEmail = vendorUser?.email ?? null
+      }
+
+      if (vendorEmail) {
+        await sendNewConsignationEmail({
+          vendorEmail,
+          reservationCode,
+          pointName: point.name,
+          brand,
+          format,
+          reservedAt: new Date(),
+          clientName: currentUser?.name ?? null,
+        })
+      }
+    } catch (emailError) {
+      // L'envoi d'e-mail n'empêche jamais la réservation d'être enregistrée
+      console.error("[reservation/create] Erreur envoi e-mail:", emailError)
+    }
 
     // Invalidate related caches
     await invalidateOnReservationChange(currentUser.id, point.vendorId)
