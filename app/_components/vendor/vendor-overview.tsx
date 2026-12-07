@@ -12,6 +12,7 @@ import {
   Plus,
   Power,
   Settings,
+  Star,
   Store,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -92,9 +93,11 @@ function DepotGridCard({
       </div>
       <div className="mt-2 space-y-1.5 text-xs">
         {depot.ratingAverage !== null && depot.ratingCount > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <AverageRating average={depot.ratingAverage / 100} count={depot.ratingCount} size="sm" showCount={true} />
-            <RatingBadge badge={depot.badge} size="sm" />
+          <div className="flex items-center gap-2">
+            <Star className="size-3.5 text-green-500" aria-hidden />
+            <span className="text-sm font-medium text-green-600">
+              {((depot.ratingAverage / 100).toFixed(1)).replace('.', ',')}/5 ({depot.ratingCount} avis)
+            </span>
           </div>
         )}
         <p className="text-muted-foreground line-clamp-1">{depot.address}</p>

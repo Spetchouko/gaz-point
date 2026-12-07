@@ -472,6 +472,8 @@ export const avis = pgTable(
     /** Note de 1 à 5. Nullable pour les avis historiques sans note. */
     rating: integer("rating"),
     status: text("status").notNull().default("pending"), // 'pending' | 'approved' | 'rejected' | 'hidden'
+    // Pour les évaluations vendeur -> client (type "client")
+    reservationId: text("reservation_id").references(() => reservation.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -481,7 +483,9 @@ export const avis = pgTable(
   (table) => [
     index("avis_status_created_idx").on(table.status, table.createdAt),
     index("avis_user_id_idx").on(table.userId),
-    uniqueIndex("avis_user_id_unique_idx").on(table.userId),
+    index("avis_reservation_id_idx").on(table.reservationId),
+    // Unique per vendor per reservation for vendor->client ratings
+    uniqueIndex("avis_vendor_reservation_unique_idx").on(table.userId, table.reservationId),
   ]
 )
 
@@ -621,7 +625,8 @@ export const pointDeVenteRating = pgTable(
     index("rating_user_id_idx").on(table.userId),
     index("rating_point_id_idx").on(table.pointId),
     index("rating_reservation_id_idx").on(table.reservationId),
-    uniqueIndex("rating_user_point_unique_idx").on(table.userId, table.pointId),
+    // Unique per user per reservation (not per point de vente)
+    uniqueIndex("rating_user_reservation_unique_idx").on(table.userId, table.reservationId),
   ],
 )
 

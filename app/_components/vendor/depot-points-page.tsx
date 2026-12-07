@@ -19,6 +19,7 @@ import {
   VendorPageHeader,
   VendorSectionCard,
 } from "@/app/_components/vendor/vendor-ui"
+import { VendorRatingDisplay } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
 import { requestJson } from "@/lib/client-request"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
@@ -181,6 +182,9 @@ function DepotCard({ depot }: { depot: VendorDepotDto }) {
                 className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
                 aria-hidden
               />
+            </div>
+            <div className="mt-1">
+              <VendorRatingDisplay average={depot.ratingAverage} count={depot.ratingCount} />
             </div>
             <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
               <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useCallback } from "react"
-import { Star, CheckCircle2, Loader2 } from "lucide-react"
+import { Star, CheckCircle2, Loader2, AlertCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -40,8 +40,14 @@ export function RatingModal({
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
 
-  // Reset state when resetKey changes (via parent component)
-  // This avoids the useEffect setState lint warning
+  // Mapping des notes vers des descriptions (format : 5/5 : Excellent)
+  const ratingDescriptions: Record<number, string> = {
+    1: "1/5 : Très insatisfait",
+    2: "2/5 : Insatisfait",
+    3: "3/5 : Moyen",
+    4: "4/5 : Satisfait",
+    5: "5/5 : Excellent",
+  }
 
   const handleSubmit = async () => {
     if (rating === 0) {
@@ -87,17 +93,22 @@ export function RatingModal({
   return (
     <Dialog key={resetKey} open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+        <DialogHeader className="pb-4">
+          <DialogTitle className="flex flex-col items-center gap-2">
             <Star className="text-yellow-400 size-5" aria-hidden />
-            Évaluer ce point de vente
+            <span className="text-sm font-medium text-foreground">Évaluer ce point de vente</span>
           </DialogTitle>
-          <DialogDescription>
-            <p className="font-medium">{pointName}</p>
-            <p className="text-sm text-muted-foreground mt-1">
-              Réservation <code className="px-1.5 py-0.5 bg-muted rounded text-xs">{reservationCode}</code>
-            </p>
-          </DialogDescription>
+          {/* Nom du dépôt centré sur sa propre ligne */}
+          <div className="text-center mt-1">
+            <span className="font-medium text-foreground">{pointName}</span>
+          </div>
+          {/* Séparation horizontale sous le nom du dépôt */}
+          <hr className="my-2 border-y border-muted/50 w-full" />
+          {/* Informations de réservation sur la ligne suivante */}
+          <div className="text-center text-sm text-muted-foreground">
+            <span>Réservation :</span>
+            <code className="px-1.5 py-0.5 bg-muted rounded text-xs">{reservationCode}</code>
+          </div>
         </DialogHeader>
 
         <div className="space-y-6">
@@ -117,9 +128,11 @@ export function RatingModal({
           </div>
 
           {rating > 0 && (
-            <p className="text-center text-sm text-primary font-medium">
-              {rating} étoile{rating > 1 ? "s" : ""} sur 5
-            </p>
+            <div className="text-center">
+              <p className="text-sm font-medium text-primary">
+                {rating}/5 : {ratingDescriptions[rating].split(" : ")[1]}
+              </p>
+            </div>
           )}
 
           {error && (
@@ -140,29 +153,23 @@ export function RatingModal({
           )}
         </div>
 
-        <DialogFooter className="gap-2">
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={submitting || success}
-          >
-            {success ? "Fermer" : "Annuler"}
-          </Button>
+        <DialogFooter className="flex flex-col gap-2">
           <Button
             onClick={handleSubmit}
             disabled={rating === 0 || submitting || success}
-            className="flex-1"
+            type="button"
+            className="w-full sm:w-auto bg-primary text-white rounded-md py-2.5 px-4"
           >
-            {submitting ? (
-              <>
-                <Loader2 className="size-4 animate-spin mr-2" />
-                Envoi en cours…
-              </>
-            ) : success ? (
-              "Fermer"
-            ) : (
-              "Envoyer mon évaluation"
-            )}
+            Envoyer mon évaluation
+          </Button>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => onOpenChange(false)}
+            disabled={submitting || success}
+            className="w-full sm:w-auto rounded-md border border-border py-2.5 px-4"
+          >
+            Annuler
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -192,6 +199,3 @@ export function useRatingPrompt() {
     closeRating,
   }
 }
-
-// Import AlertCircle for error display
-import { AlertCircle } from "lucide-react"

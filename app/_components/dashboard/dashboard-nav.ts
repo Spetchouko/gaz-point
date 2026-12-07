@@ -108,12 +108,6 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     subscriptionRequired: true,
   },
   {
-    href: "/dashboard/depot/disponibilites-enregistrees",
-    label: "Disponibilités enregistrées",
-    icon: Archive,
-    subscriptionRequired: true,
-  },
-  {
     href: "/dashboard/vendeur/resultats-recherche",
     label: "Rechercher du gaz",
     icon: Search,

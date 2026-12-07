@@ -32,7 +32,10 @@ type ActionError = {
 
 const REGISTERED_HREF = "/dashboard/depot/disponibilites-enregistrees"
 
-export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | null }) {
+export function VendorAvailabilityCreate({
+  depot,
+  isCompact = false,
+}: { depot: VendorDepotDto | null; isCompact?: boolean }) {
   const formRef = useRef<HTMLFormElement | null>(null)
   const [brand, setBrand] = useState(depot?.brands[0] ?? "")
   const [format, setFormat] = useState(depot?.formats[0] ?? "")
@@ -158,11 +161,12 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
           <VendorSectionCard
             title="Nouvelle disponibilité"
             description="Les marques et grammages proposés sont ceux de votre dépôt."
+            contentClassName={isCompact ? "space-y-2.5 p-4" : "space-y-3 p-6"}
           >
-            <form ref={formRef} onSubmit={handleAdd} className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="dispo-brand">Marque</Label>
+            <form ref={formRef} onSubmit={handleAdd} className={isCompact ? "space-y-2.5" : "space-y-3"}>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="dispo-brand" className={isCompact ? "text-sm" : undefined}>Marque</Label>
                   <Select value={brand} onValueChange={(value) => setBrand(value ?? "")}>
                     <SelectTrigger id="dispo-brand" className="w-full">
                       <SelectValue placeholder="Choisir une marque" />
@@ -176,8 +180,8 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="dispo-format">Grammage</Label>
+                <div className="space-y-1">
+                  <Label htmlFor="dispo-format" className={isCompact ? "text-sm" : undefined}>Grammage</Label>
                   <Select value={format} onValueChange={(value) => setFormat(value ?? "")}>
                     <SelectTrigger id="dispo-format" className="w-full">
                       <SelectValue placeholder="Choisir un grammage" />
@@ -193,9 +197,9 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="dispo-quantity">Quantité</Label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <Label htmlFor="dispo-quantity" className={isCompact ? "text-sm" : undefined}>Quantité</Label>
                   <Input
                     id="dispo-quantity"
                     type="number"
@@ -206,8 +210,8 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
                     disabled={savingAdd}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="dispo-price">Prix (FCFA)</Label>
+                <div className="space-y-1">
+                  <Label htmlFor="dispo-price" className={isCompact ? "text-sm" : undefined}>Prix (FCFA)</Label>
                   <Input
                     id="dispo-price"
                     type="number"
@@ -221,11 +225,11 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="dispo-note">Note</Label>
+              <div className="space-y-1">
+                <Label htmlFor="dispo-note" className={isCompact ? "text-sm" : undefined}>Note</Label>
                 <Textarea
                   id="dispo-note"
-                  rows={2}
+                  rows={isCompact ? 2 : 2}
                   maxLength={500}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
@@ -234,8 +238,8 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
                 />
               </div>
 
-              <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-                <Label htmlFor="dispo-status" className="text-xs">
+              <div className={isCompact ? "flex items-center justify-between rounded-lg border border-border px-2.5 py-1.5" : "flex items-center justify-between rounded-lg border border-border px-3 py-2"}>
+                <Label htmlFor="dispo-status" className={isCompact ? "text-xs" : "text-xs"}>
                   Publier immédiatement
                 </Label>
                 <Switch
@@ -263,7 +267,7 @@ export function VendorAvailabilityCreate({ depot }: { depot: VendorDepotDto | nu
               </Button>
             </form>
 
-            <div className="mt-3 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+            <div className={isCompact ? "mt-2 flex items-center justify-between gap-2 border-t border-border/70 pt-2 text-xs text-muted-foreground" : "mt-3 flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground"}>
               <span>La liste complète est gérée sur une page séparée.</span>
               <Button
                 variant="link"

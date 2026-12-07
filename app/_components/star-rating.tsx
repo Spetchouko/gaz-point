@@ -24,9 +24,9 @@ interface StarRatingProps {
 }
 
 const SIZE_CLASSES = {
-  sm: "h-4 w-4",
-  md: "h-5 w-5",
-  lg: "h-6 w-6",
+  sm: "h-6 w-6",
+  md: "h-8 w-8",
+  lg: "h-10 w-10",
 }
 
 const GAP_CLASSES = {
@@ -174,10 +174,12 @@ export function RatingBadge({
   badge,
   size = "md",
   className,
+  onClick,
 }: {
   badge: "none" | "evalue" | "recommande" | "excellent"
   size?: "sm" | "md" | "lg"
   className?: string
+  onClick?: () => void
 }) {
   if (badge === "none") return null
 
@@ -189,7 +191,7 @@ export function RatingBadge({
     },
     recommande: {
       label: "Recommandé",
-      className: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
+      className: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-gray-300",
       icon: "✅",
     },
     excellent: {
@@ -216,9 +218,68 @@ export function RatingBadge({
         sizeClasses[size],
         className
       )}
+      onClick={onClick}
     >
       <span aria-hidden>{config.icon}</span>
       {config.label}
     </span>
+  )
+}
+
+/** Affichage de la note client pour le dashboard vendeur (étoiles + note + nb avis sur ligne 1, label sur ligne 2) */
+export function VendorRatingDisplay({
+  average,
+  count,
+  className,
+}: {
+  average: number | null
+  count: number
+  className?: string
+}) {
+  if (average === null || average === undefined || count === 0) {
+    return (
+      <span className={cn("text-muted-foreground text-sm", className)}>
+        Aucun avis
+      </span>
+    )
+  }
+
+  const avg = average / 100
+  let label: string
+  let color: string
+  if (avg >= 4.5) {
+    label = "Excellent"
+    color = "text-green-600"
+  } else if (avg >= 4) {
+    label = "Satisfait"
+    color = "text-green-500"
+  } else if (avg >= 3) {
+    label = "Moyen"
+    color = "text-yellow-500"
+  } else if (avg >= 2) {
+    label = "Insatisfait"
+    color = "text-orange-500"
+  } else {
+    label = "Tr\u00E8s insatisfait"
+    color = "text-red-500"
+  }
+
+  const roundedAvg = Math.round(avg)
+  const avisLabel = count === 1 ? "avis" : "avis"
+
+  return (
+    <div className={cn("flex flex-col gap-0.5", className)}>
+      {/* Ligne 1 : Étoiles + note numérique + nombre d'avis */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <StarRating value={roundedAvg} size="sm" interactive={false} max={5} />
+        <span className={cn("font-medium text-sm", color)}>
+          {avg.toFixed(1)}/5 ({count} {avisLabel})
+        </span>
+      </div>
+      {/* Ligne 2 : Appréciation qualitative seule */}
+      <span className={cn("text-sm font-medium", color)}>
+        {label}
+      </span>
+    </div>
   )
 }

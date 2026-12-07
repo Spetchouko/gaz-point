@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { MapPin, Package, RotateCcw, Truck } from "lucide-react"
+import { MapPin, Package, RotateCcw, Truck, Star } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -9,7 +9,7 @@ import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import { availabilityBadgeClass, formatPrice } from "@/lib/gaz"
 import type { AvailabilityStatus } from "@/db/schema"
-import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
+import { AverageRating } from "@/app/_components/star-rating"
 
 export type ResultatRechercheCardProps = {
   id: string
@@ -32,6 +32,15 @@ export type ResultatRechercheCardProps = {
   onReserver?: () => void
   onVoirDisponibilite?: () => void
   className?: string
+}
+
+// Traduction de la moyenne en mention qualitative
+function getRatingLabel(average: number): string {
+  if (average >= 4.5) return "Excellent"
+  if (average >= 4) return "Satisfait"
+  if (average >= 3) return "Moyen"
+  if (average >= 2) return "Insatisfait"
+  return "Non satisfait"
 }
 
 export function ResultatRechercheCard({
@@ -189,9 +198,17 @@ export function ResultatRechercheCard({
 
         {/* Note du point de vente */}
         {(ratingAverage !== null && ratingAverage !== undefined && ratingCount > 0) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <AverageRating average={ratingAverage / 100} count={ratingCount} size="sm" showCount={true} />
-            <RatingBadge badge={badge ?? "none"} size="sm" />
+          <div className="flex items-center gap-2 text-sm">
+            <Star className="size-3.5 text-green-500" aria-hidden />
+            <span className="font-medium text-foreground">
+              {ratingAverage / 100}
+            </span>
+            <span className="text-muted-foreground/80">·</span>
+            <span>
+              {getRatingLabel(ratingAverage / 100)}{ratingCount > 1 ? ` (${
+                ratingCount
+              } avis)` : `${ratingCount} avis`}
+            </span>
           </div>
         )}
 

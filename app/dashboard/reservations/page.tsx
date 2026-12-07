@@ -166,6 +166,12 @@ function canDelete(res: Reservation) {
   return ["confirmed", "cancelled", "expired"].includes(res.status)
 }
 
+function canRate(res: Reservation) {
+  // Peut noter uniquement si réserve collectée et pas déjà notée
+  // Vérification côté UI ; la double notation est empêchée côté API
+  return res.status === "collected"
+}
+
 function ReservationsPageContent() {
   const searchParams = useSearchParams()
   const selectedReservationId = searchParams.get("reservation")
@@ -769,46 +775,78 @@ function ReservationsPageContent() {
                         </div>
 
                         <div className="flex flex-wrap gap-2 lg:justify-end lg:max-w-[320px]">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={(e) => { e.stopPropagation(); setDetailReservation(res) }}
-                          >
-                            <Eye className="size-3 mr-1" /> Consulter
-                          </Button>
-                          {canModify(res) && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setEditReservation(res)
-                                setEditQuantity(res.quantity)
-                                setEditAmountType(res.amountType)
-                              }}
-                              disabled={busy}
-                            >
-                              <Pencil className="size-3 mr-1" /> Modifier
-                            </Button>
-                          )}
-                          {canCancel(res) && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setConfirmCancel(res)}
-                              disabled={busy}
-                            >
-                              <X className="size-3 mr-1" /> Annuler
-                            </Button>
-                          )}
-                          {canDelete(res) && (
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              onClick={() => setConfirmDelete(res)}
-                              disabled={busy}
-                            >
-                              <Trash2 className="size-3 mr-1" /> Supprimer
-                            </Button>
+                          {res.status === "collected" ? (
+                            // Réservation terminée : montrer "Noter" et "Consulter"
+                            <>
+                              {canRate(res) && (
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  onClick={() => promptRating(res)}
+                                  className="flex-1"
+                                >
+                                  <Star className="size-3 mr-1" /> Noter le point de vente
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDetailReservation(res)
+                                }}
+                              >
+                                <Eye className="size-3 mr-1" /> Consulter
+                              </Button>
+                            </>
+                          ) : (
+                            // Réservation en cours : montrer Modifier, Consulter, Annuler, Supprimer
+                            <>
+                              {canModify(res) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditReservation(res)
+                                    setEditQuantity(res.quantity)
+                                    setEditAmountType(res.amountType)
+                                  }}
+                                  disabled={busy}
+                                >
+                                  <Pencil className="size-3 mr-1" /> Modifier
+                                </Button>
+                              )}
+                              {canCancel(res) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setConfirmCancel(res)}
+                                  disabled={busy}
+                                >
+                                  <X className="size-3 mr-1" /> Annuler
+                                </Button>
+                              )}
+                              {canDelete(res) && (
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => setConfirmDelete(res)}
+                                  disabled={busy}
+                                >
+                                  <Trash2 className="size-3 mr-1" /> Supprimer
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setDetailReservation(res)
+                                }}
+                              >
+                                <Eye className="size-3 mr-1" /> Consulter
+                              </Button>
+                            </>
                           )}
                         </div>
                       </div>

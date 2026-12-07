@@ -8,6 +8,7 @@ import {
   Package,
   Phone,
   RefreshCcw,
+  Star,
   Store,
   Truck,
 } from "lucide-react"
@@ -17,6 +18,7 @@ import {
   VendorPageHeader,
   VendorSectionCard,
 } from "@/app/_components/vendor/vendor-ui"
+import { VendorRatingDisplay } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 
@@ -30,13 +32,13 @@ const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
 })
 
 function formatDate(value: string | null | undefined): string {
-  if (!value) return "—"
+  if (!value) return "\u2014"
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? "—" : `${dateFormatter.format(date)} UTC`
+  return Number.isNaN(date.getTime()) ? "\u2014" : `${dateFormatter.format(date)} UTC`
 }
 
 function formatFee(fee: number | null | undefined): string {
-  if (fee == null) return "Non renseigné"
+  if (fee == null) return "Non renseign\u00E9"
   return `${fee} FCFA`
 }
 
@@ -56,7 +58,7 @@ function BadgeList({ label, values }: { label: string; values: string[] }) {
     <div className="space-y-2">
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
       {values.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Aucune valeur enregistrée.</p>
+        <p className="text-sm text-muted-foreground">Aucune valeur enregistr\u00E9e.</p>
       ) : (
         <div className="flex flex-wrap gap-2">
           {values.map((value) => (
@@ -101,7 +103,7 @@ function ServiceCard({
               : "border-border bg-muted text-muted-foreground"
           )}
         >
-          {active ? "Activé" : "Désactivé"}
+          {active ? "Activ\u00E9" : "D\u00E9sactiv\u00E9"}
         </span>
       </div>
       {active && (
@@ -138,25 +140,26 @@ export function DepotDetail({
 
   return (
     <div className="space-y-5">
-      <VendorPageHeader
-        title={depot.name}
-        description={`${depot.district} · ${depot.address}`}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            render={<Link prefetch={false} href={LIST_HREF} />}
-          >
-            <ArrowLeft className="size-4 mr-2" aria-hidden />
-            Retour à la liste
-          </Button>
-        }
-      />
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <VendorPageHeader
+          title={depot.name}
+          description={`${depot.district} \u00B7 ${depot.address}`}
+        />
+        <VendorRatingDisplay average={depot.ratingAverage} count={depot.ratingCount} />
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        render={<Link prefetch={false} href={LIST_HREF} />}
+      >
+        <ArrowLeft className="size-4 mr-2" aria-hidden />
+        Retour \u00E0 la liste
+      </Button>
 
       {updated && (
         <div role="status" aria-live="polite">
           <VendorNotice tone="success">
-            Les modifications de ce point de vente sont enregistrées.
+            Les modifications de ce point de vente sont enregistr\u00E9es.
           </VendorNotice>
         </div>
       )}
@@ -164,7 +167,7 @@ export function DepotDetail({
       <div className="grid gap-4 lg:grid-cols-3">
         <VendorSectionCard
           title="Informations du point de vente"
-          description="Données enregistrées pour cet établissement."
+          description="Donn\u00E9es enregistr\u00E9es pour cet \u00E9tablissement."
           className="lg:col-span-2"
           contentClassName="p-4"
           actions={
@@ -180,14 +183,14 @@ export function DepotDetail({
             <InfoRow label="Nom">{depot.name}</InfoRow>
             <InfoRow label="Quartier / ville">{depot.district}</InfoRow>
             <InfoRow label="Adresse">{depot.address}</InfoRow>
-            <InfoRow label="Téléphone">
+            <InfoRow label="T\u00E9l\u00E9phone">
               {depot.phone ? (
-                <a href={`tel:${depot.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-2 hover:underline">
+                <a href={`tel:${depot.phone.replace(/\D/g, "")}`} className="inline-flex items-center gap-2 hover:underline">
                   <Phone className="size-4 text-muted-foreground" aria-hidden />
                   {depot.phone}
                 </a>
               ) : (
-                <span className="text-muted-foreground">Non renseigné</span>
+                <span className="text-muted-foreground">Non renseign\u00E9</span>
               )}
             </InfoRow>
             <InfoRow label="Statut">
@@ -203,17 +206,17 @@ export function DepotDetail({
                 {depot.isActive ? "Actif" : "Inactif"}
               </span>
             </InfoRow>
-            <InfoRow label="Référence">
+            <InfoRow label="R\u00E9f\u00E9rence">
               <span className="font-mono text-xs text-muted-foreground">{depot.id}</span>
             </InfoRow>
-            <InfoRow label="Créé le">{formatDate(depot.createdAt)}</InfoRow>
-            <InfoRow label="Mis à jour le">{formatDate(depot.updatedAt)}</InfoRow>
+            <InfoRow label="Cr\u00E9\u00E9 le">{formatDate(depot.createdAt)}</InfoRow>
+            <InfoRow label="Mis \u00E0 jour le">{formatDate(depot.updatedAt)}</InfoRow>
           </dl>
         </VendorSectionCard>
 
         <VendorSectionCard
-          title="Disponibilités"
-          description="Références rattachées à ce point précis."
+          title="Disponibilit\u00E9s"
+          description="R\u00E9f\u00E9rences rattach\u00E9es \u00E0 ce point pr\u00E9cis."
           contentClassName="p-4"
         >
           <div className="flex flex-col items-start gap-4">
@@ -222,7 +225,7 @@ export function DepotDetail({
                 {availabilityCount}
               </p>
               <p className="text-xs text-muted-foreground">
-                disponibilité{availabilityCount > 1 ? "s" : ""} enregistrée{availabilityCount > 1 ? "s" : ""}
+                disponibilit\u00E9{availabilityCount > 1 ? "s" : ""} enregistr\u00E9e{availabilityCount > 1 ? "s" : ""}
               </p>
             </div>
             <Button
@@ -231,11 +234,11 @@ export function DepotDetail({
               render={<Link prefetch={false} href={AVAILABILITIES_HREF} />}
             >
               <Package className="size-4 mr-2" aria-hidden />
-              Voir les disponibilités
+              Voir les disponibilit\u00E9s
             </Button>
             <p className="flex items-start gap-2 text-xs text-muted-foreground">
               <CalendarDays className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              Les disponibilités restent associées à ce point de vente.
+              Les disponibilit\u00E9s restent associ\u00E9es \u00E0 ce point de vente.
             </p>
           </div>
         </VendorSectionCard>
@@ -243,7 +246,7 @@ export function DepotDetail({
 
       <VendorSectionCard
         title="Catalogue bouteilles"
-        description="Marques et grammages proposés par cet établissement."
+        description="Marques et grammages propos\u00E9s par cet \u00E9tablissement."
         contentClassName="p-4"
       >
         <div className="grid gap-6 sm:grid-cols-2">
@@ -253,7 +256,7 @@ export function DepotDetail({
       </VendorSectionCard>
 
       <VendorSectionCard
-        title="Services proposés"
+        title="Services propos\u00E9s"
         description="Configuration commerciale de ce point de vente."
         contentClassName="p-4"
       >
@@ -265,7 +268,7 @@ export function DepotDetail({
             fee={depot.deliveryFee}
           />
           <ServiceCard
-            title="Échange"
+            title="\u00C9change"
             icon={RefreshCcw}
             active={depot.exchangeEnabled}
             fee={depot.exchangeFee}
@@ -289,7 +292,7 @@ export function DepotDetail({
         {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && !depot.consigneEnabled && (
           <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
             <MapPin className="size-4" aria-hidden />
-            Aucun service supplémentaire n&apos;est activé pour ce point de vente.
+            Aucun service suppl\u00E9mentaire n\u0027est activ\u00E9 pour ce point de vente.
           </p>
         )}
       </VendorSectionCard>
@@ -301,7 +304,7 @@ export function DepotDetail({
           render={<Link prefetch={false} href={LIST_HREF} />}
         >
           <ArrowLeft className="size-4 mr-2" aria-hidden />
-          Retour à Mes points de vente
+          Retour \u00E0 Mes points de vente
         </Button>
       </div>
     </div>
