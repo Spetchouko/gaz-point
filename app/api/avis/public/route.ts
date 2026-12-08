@@ -7,6 +7,6 @@ export const dynamic = "force-dynamic"
 export async function GET() {
   return NextResponse.json(
     { avis: await getApprovedAvis() },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: { "Cache-Control": "public, max-age=300" } }
   )
 }

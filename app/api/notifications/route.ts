@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { notification } from "@/db/schema";
-import { eq, and, desc, ilike, or, count } from "drizzle-orm";
+import { eq, and, desc, ilike, or, count, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getSafeInternalRedirect } from "@/lib/auth-routing";
 
@@ -161,46 +161,27 @@ export async function GET(req: NextRequest) {
       .limit(pageSize)
       .offset((page - 1) * pageSize);
 
-    // Compteursglobaux, calculés sur le compte de l'utilisateur et non sur
-    // la page affichée.
-    const [unreadResult, activeResult, archivedResult] = await Promise.all([
-      db
-        .select({ c: count() })
-        .from(notification)
-        .where(
-          and(
-            eq(notification.userId, session.user.id),
-            eq(notification.archived, false),
-            eq(notification.read, false)
-          )
-        ),
-      db
-        .select({ c: count() })
-        .from(notification)
-        .where(
-          and(
-            eq(notification.userId, session.user.id),
-            eq(notification.archived, false)
-          )
-        ),
-      db
-        .select({ c: count() })
-        .from(notification)
-        .where(
-          and(
-            eq(notification.userId, session.user.id),
-            eq(notification.archived, true)
-          )
-        ),
-    ]);
+    // Compteurs globaux en une seule requête (au lieu de 3 requêtes COUNT séparées)
+    const [countsResult] = await db
+      .select({
+        unread: sql<number>`count(*) filter (where archived = false and read = false)::int`,
+        active: sql<number>`count(*) filter (where archived = false)::int`,
+        archived: sql<number>`count(*) filter (where archived = true)::int`,
+      })
+      .from(notification)
+      .where(eq(notification.userId, session.user.id));
+
+    const unreadCount = Number(countsResult?.unread ?? 0);
+    const activeCount = Number(countsResult?.active ?? 0);
+    const archivedCount = Number(countsResult?.archived ?? 0);
 
     return NextResponse.json({
       notifications: rows,
-      unreadCount: Number(unreadResult[0]?.c || 0),
+      unreadCount,
       counts: {
-        all: Number(activeResult[0]?.c || 0),
-        unread: Number(unreadResult[0]?.c || 0),
-        archived: Number(archivedResult[0]?.c || 0),
+        all: activeCount,
+        unread,
+        archived: archivedCount,
       },
       pagination: {
         total,

@@ -47,10 +47,12 @@ const existingDepot: VendorDepotDto = {
   gasSaleFee: null,
   gasSaleBrands: [],
   gasSaleFormats: [],
+  gasSaleTarifs: [{ brand: "Bocom", format: "12,5 kg", price: 28000 }],
   consigneEnabled: false,
   consigneFee: null,
   consigneBrands: [],
   consigneFormats: [],
+  consigneTarifs: [{ brand: "Bocom", format: "12,5 kg", price: 2000 }],
   isActive: true,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-02T00:00:00.000Z",
@@ -75,6 +77,8 @@ expectEq("création : vente gaz désactivée", createState.gasSaleEnabled, false
 expectEq("création : frais vente gaz vides", createState.gasSaleFee, "")
 expectEq("création : aucune marque gaz", createState.gasSaleBrands.length, 0)
 expectEq("création : aucun format gaz", createState.gasSaleFormats.length, 0)
+expectEq("création : aucun tarif consigne", createState.consigneTarifs.length, 0)
+expectEq("création : aucun tarif gasSale", createState.gasSaleTarifs.length, 0)
 expectEq("création sans dépôt : nom vierge", buildDepotFormState("create", null).name, "")
 
 const editState = buildDepotFormState("edit", existingDepot)
@@ -92,6 +96,12 @@ expectEq("édition : marques échange", editState.exchangeBrands.join(","), "But
 expectEq("édition : formats échange", editState.exchangeFormats.join(","), "6kg")
 expectEq("édition : vente gaz inactive", editState.gasSaleEnabled, false)
 expectEq("édition : frais gaz vides", editState.gasSaleFee, "")
+expectEq("édition : tarifs consigne", editState.consigneTarifs.length, 1)
+expectEq("édition : tarif consigne brand", editState.consigneTarifs[0].brand, "Bocom")
+expectEq("édition : tarif consigne price", editState.consigneTarifs[0].price, "2000")
+expectEq("édition : tarifs gasSale", editState.gasSaleTarifs.length, 1)
+expectEq("édition : tarif gasSale brand", editState.gasSaleTarifs[0].brand, "Bocom")
+expectEq("édition : tarif gasSale price", editState.gasSaleTarifs[0].price, "28000")
 expectEq("édition sans dépôt : nom vierge", buildDepotFormState("edit", null).name, "")
 
 const isolatedBrands = buildDepotFormState("edit", existingDepot)

@@ -20,6 +20,16 @@ export type AvailabilityStatus = "disponible" | "a_confirmer" | "indisponible"
 export type AvailabilitySource = "vendeur" | "administration"
 
 // Keep existing VendorDepotDto type (same as before)
+export type VendorDepotTarifDto = {
+  /** Identifiant DB (permet la mise à jour ciblée à la sauvegarde). */
+  id?: string
+  brand: string
+  format: string
+  price: number
+  /** false = tarif masqué côté client, toujours visible pour le vendeur. */
+  isActive?: boolean
+}
+
 export type VendorDepotDto = {
   id: string
   name: string
@@ -42,6 +52,10 @@ export type VendorDepotDto = {
   consigneFee: number | null
   consigneBrands: string[]
   consigneFormats: string[]
+  /** Tarifs de consignation par marque + grammage. */
+  consigneTarifs: VendorDepotTarifDto[]
+  /** Tarifs de vente de bouteilles complètes par marque + grammage. */
+  gasSaleTarifs: VendorDepotTarifDto[]
   isActive: boolean
   createdAt: string
   updatedAt: string

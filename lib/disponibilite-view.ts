@@ -40,10 +40,20 @@ export type DisponibiliteApiData = {
     exchangeFee: number | null
     gasSaleEnabled: boolean
     gasSaleFee: number | null
+    /** Tarifs de consignation par marque + grammage. */
+    consigneTarifs?: { brand: string; format: string; price: number }[]
+    /** Tarifs de vente de bouteilles complètes par marque + grammage. */
+    gasSaleTarifs?: { brand: string; format: string; price: number }[]
   }
 }
 
 export type DisponibiliteServiceKey = "delivery" | "exchange" | "gasSale"
+
+export type DisponibiliteTarif = {
+  brand: string
+  format: string
+  price: number
+}
 
 export type DisponibiliteService = {
   exchange: boolean
@@ -52,12 +62,17 @@ export type DisponibiliteService = {
   deliveryFeeLabel: string | null
   exchangeFeeLabel: string | null
   gasSaleFeeLabel: string | null
+  /** Tarifs de consigne par grammage (format + prix). */
+  exchangeTarifs: DisponibiliteTarif[]
+  /** Tarifs de vente complète par grammage (format + prix). */
+  gasSaleTarifs: DisponibiliteTarif[]
 }
 
 export type DisponibiliteServiceOption = {
   key: DisponibiliteServiceKey
   label: string
   detail: string | null
+  tarifs?: DisponibiliteTarif[]
 }
 
 export type DisponibiliteView = {
@@ -117,6 +132,16 @@ export function buildDisponibiliteView(
   const gasSaleEnabled = point?.gasSaleEnabled ?? dispo?.gasSale ?? item.hasGasSale
   const exchangeFee = point?.exchangeFee ?? null
   const gasSaleFee = point?.gasSaleFee ?? null
+  const exchangeTarifs: DisponibiliteTarif[] = (point?.consigneTarifs ?? []).map((t) => ({
+    brand: t.brand,
+    format: t.format,
+    price: t.price,
+  }))
+  const gasSaleTarifs: DisponibiliteTarif[] = (point?.gasSaleTarifs ?? []).map((t) => ({
+    brand: t.brand,
+    format: t.format,
+    price: t.price,
+  }))
 
   const localisation = [point?.district ?? item.district, point?.address ?? item.address]
     .filter((part) => Boolean(part && part.trim()))
@@ -132,10 +157,20 @@ export function buildDisponibiliteView(
   if (deliveryEnabled) {
     conditions.push(`Livraison à domicile : ${formatPrice(DELIVERY_FEE_PER_ORDER)} (forfait par commande)`)
   }
-  if (exchangeEnabled && exchangeFee != null) {
+  if (exchangeEnabled && exchangeTarifs.length > 0) {
+    const tarifsLabel = exchangeTarifs
+      .map((t) => `${t.format} : ${formatPrice(t.price)}`)
+      .join(", ")
+    conditions.push(`Échange (consigne) : ${tarifsLabel}`)
+  } else if (exchangeEnabled && exchangeFee != null) {
     conditions.push(`Échange : ${formatPrice(exchangeFee)} (par bouteille)`)
   }
-  if (gasSaleEnabled && gasSaleFee != null) {
+  if (gasSaleEnabled && gasSaleTarifs.length > 0) {
+    const tarifsLabel = gasSaleTarifs
+      .map((t) => `${t.format} : ${formatPrice(t.price)}`)
+      .join(", ")
+    conditions.push(`Vente bouteille complète : ${tarifsLabel}`)
+  } else if (gasSaleEnabled && gasSaleFee != null) {
     conditions.push(`Vente bouteille : ${formatPrice(gasSaleFee)} (par bouteille)`)
   }
   const expiresAtLabel = readDateLabel(dispo?.expiresAt ?? item.expiresAt)
@@ -172,6 +207,8 @@ export function buildDisponibiliteView(
       deliveryFeeLabel: deliveryEnabled ? formatPrice(DELIVERY_FEE_PER_ORDER) : null,
       exchangeFeeLabel: exchangeEnabled && exchangeFee != null ? formatPrice(exchangeFee) : null,
       gasSaleFeeLabel: gasSaleEnabled && gasSaleFee != null ? formatPrice(gasSaleFee) : null,
+      exchangeTarifs,
+      gasSaleTarifs,
     },
     conditions,
   }
@@ -198,6 +235,7 @@ export function listDisponibiliteServices(
       key: "exchange",
       label: "Échange de bouteille",
       detail: view.services.exchangeFeeLabel,
+      tarifs: view.services.exchangeTarifs,
     })
   }
   if (view.services.gasSale) {
@@ -205,6 +243,7 @@ export function listDisponibiliteServices(
       key: "gasSale",
       label: "Vente de bouteille de gaz",
       detail: view.services.gasSaleFeeLabel,
+      tarifs: view.services.gasSaleTarifs,
     })
   }
 

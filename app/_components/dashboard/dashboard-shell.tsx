@@ -388,6 +388,7 @@ export function DashboardShell({
             )}
             aria-label="Se déconnecter"
             disabled={buttonDisabled}
+            suppressHydrationWarning
           >
             <LogOut className={cn("size-4 shrink-0", sidebarCollapsed && "mx-auto")} aria-hidden />
             {!sidebarCollapsed && <span>Déconnexion</span>}

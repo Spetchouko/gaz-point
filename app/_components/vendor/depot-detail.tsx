@@ -80,12 +80,14 @@ function ServiceCard({
   active,
   fee,
   details,
+  tarifs,
   icon: Icon,
 }: {
   title: string
   active: boolean
   fee?: number | null
   details?: string[]
+  tarifs?: { brand: string; format: string; price: number }[]
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
 }) {
   return (
@@ -109,6 +111,22 @@ function ServiceCard({
       {active && (
         <div className="mt-3 space-y-2 text-sm text-muted-foreground">
           {fee !== undefined && <p>Frais : {formatFee(fee)}</p>}
+          {tarifs && tarifs.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wide">
+                Tarifs
+              </p>
+              {tarifs.map((t) => (
+                <p
+                  key={`${t.brand}-${t.format}`}
+                  className="text-xs flex justify-between"
+                >
+                  <span>{t.brand} — {t.format}</span>
+                  <span className="font-medium">{t.price} FCFA</span>
+                </p>
+              ))}
+            </div>
+          )}
           {details && details.length > 0 && (
             <p className="flex flex-wrap gap-1">
               {details.map((detail) => (
@@ -278,15 +296,13 @@ export function DepotDetail({
             title="Vente de gaz"
             icon={Package}
             active={depot.gasSaleEnabled}
-            fee={depot.gasSaleFee}
-            details={[...depot.gasSaleBrands, ...depot.gasSaleFormats]}
+            tarifs={depot.gasSaleTarifs}
           />
           <ServiceCard
             title="Consigne"
             icon={RefreshCcw}
             active={depot.consigneEnabled}
-            fee={depot.consigneFee}
-            details={[...depot.consigneBrands, ...depot.consigneFormats]}
+            tarifs={depot.consigneTarifs}
           />
         </div>
         {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && !depot.consigneEnabled && (

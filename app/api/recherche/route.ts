@@ -11,7 +11,11 @@ import {
   recordConversionFromRequest,
 } from "@/lib/publicite-attribution"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
+import { RateLimiter } from "@/lib/rate-limit"
 import type { SQL } from "drizzle-orm"
+
+/** Rate limiter recherche : 30 requêtes par minute par IP. */
+const searchRateLimiter = RateLimiter.ipOnly(30, 60_000)
 
 type SearchResult = {
   id: string
@@ -309,6 +313,15 @@ async function fetchPointsWithFallback(
 }
 
 export async function GET(request: NextRequest) {
+  // Rate limiting : 30 requêtes par minute par IP (protège contre les appels abusifs)
+  const rateCheck = searchRateLimiter.checkRateLimit(request)
+  if (!rateCheck.allowed) {
+    return NextResponse.json(
+      { error: "Trop de requêtes. Veuillez patienter avant de réessayer." },
+      { status: 429 }
+    )
+  }
+
   const currentUser = await getCurrentUser()
   if (!currentUser) {
     return NextResponse.json({ error: "Authentification requise" }, { status: 401 })
@@ -413,7 +426,9 @@ export async function GET(request: NextRequest) {
     // Cache for 30 seconds (short TTL for availability freshness) with tags for invalidation
     serverCache.set(cacheKey, response, { ttlMs: 30_000, tags: ['availabilities', 'search'] })
 
-    return NextResponse.json(response)
+    return NextResponse.json(response, {
+      headers: { "Cache-Control": "private, max-age=30" },
+    })
   } catch (err) {
     console.error("[GET /api/recherche] Database error:", err)
     await recordSearchHistory(0)
@@ -428,7 +443,7 @@ export async function GET(request: NextRequest) {
         disponibiliteIds: [],
         error: "La recherche est momentanément indisponible. Réessayez.",
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "private, max-age=30" } }
     )
   }
 }

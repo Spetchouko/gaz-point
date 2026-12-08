@@ -206,8 +206,15 @@ export default function DisponibiliteModal({
   )
 
   // Prix des services additionnels (payés au dépôt)
-  const exchangeFee = view.services.exchangeFeeLabel ? parseInt(view.services.exchangeFeeLabel.replace(/\D/g, "")) : 0
-  const gasSaleFee = view.services.gasSaleFeeLabel ? parseInt(view.services.gasSaleFeeLabel.replace(/\D/g, "")) : 0
+  // Recherche le tarif par grammage correspondant à la disponibilité sélectionnée
+  const exchangeTarif = view.services.exchangeTarifs.find(
+    (t) => t.format === view.format
+  )
+  const gasSaleTarif = view.services.gasSaleTarifs.find(
+    (t) => t.format === view.format
+  )
+  const exchangeFee = exchangeTarif ? exchangeTarif.price : 0
+  const gasSaleFee = gasSaleTarif ? gasSaleTarif.price : 0
   const gasPrice = view.priceLabel ? parseInt(view.priceLabel.replace(/\D/g, "")) : 0
 
   // Calcul du total à payer au dépôt selon les services sélectionnés
@@ -440,14 +447,23 @@ export default function DisponibiliteModal({
                 </h4>
                 {availableServices.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
-                    {availableServices.map((service) => (
-                      <ServiceBadge
-                        key={service.key}
-                        icon={SERVICE_ICONS[service.key]}
-                        label={service.label}
-                        detail={service.detail}
-                      />
-                    ))}
+                    {availableServices.map((service) => {
+                      // Prix par grammage si disponible, sinon libellé unique
+                      const tarifPourFormat =
+                        service.tarifs?.find((t) => t.format === view.format)
+                      return (
+                        <ServiceBadge
+                          key={service.key}
+                          icon={SERVICE_ICONS[service.key]}
+                          label={service.label}
+                          detail={
+                            tarifPourFormat
+                              ? formatPrice(tarifPourFormat.price)
+                              : service.detail
+                          }
+                        />
+                      )
+                    })}
                   </div>
                 ) : (
                   <p className="text-sm text-green-700">
@@ -717,7 +733,11 @@ export default function DisponibiliteModal({
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-2">
                                     <p className="font-semibold text-foreground">Échanger ma bouteille (consigne)</p>
-                                    {view.services.exchangeFeeLabel && (
+                                    {exchangeTarif ? (
+                                      <span className="text-sm font-semibold text-primary whitespace-nowrap px-2 py-0.5 rounded bg-primary/10">
+                                        {formatPrice(exchangeTarif.price)} {exchangeTarif.format}
+                                      </span>
+                                    ) : view.services.exchangeFeeLabel && (
                                       <span className="text-sm font-semibold text-primary whitespace-nowrap px-2 py-0.5 rounded bg-primary/10">
                                         {view.services.exchangeFeeLabel}
                                       </span>
@@ -768,7 +788,11 @@ export default function DisponibiliteModal({
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-2">
                                     <p className="font-semibold text-foreground">Acheter une bouteille complète avec gaz</p>
-                                    {view.services.gasSaleFeeLabel && (
+                                    {gasSaleTarif ? (
+                                      <span className="text-sm font-semibold text-primary whitespace-nowrap px-2 py-0.5 rounded bg-primary/10">
+                                        {formatPrice(gasSaleTarif.price)} {gasSaleTarif.format}
+                                      </span>
+                                    ) : view.services.gasSaleFeeLabel && (
                                       <span className="text-sm font-semibold text-primary whitespace-nowrap px-2 py-0.5 rounded bg-primary/10">
                                         {view.services.gasSaleFeeLabel}
                                       </span>

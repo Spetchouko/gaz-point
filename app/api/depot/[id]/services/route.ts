@@ -15,6 +15,7 @@ import {
   filterSupportedDepotFields,
   getDepotRowById,
 } from "@/lib/vendor-depot-compat"
+import { syncDepotTarifs, validateDepotTarifs } from "@/lib/depot-tarifs"
 import { isBuildPhase } from "@/lib/env"
 
 type ServicesPatchBody = {
@@ -28,6 +29,10 @@ type ServicesPatchBody = {
   exchangeFormats?: unknown
   gasSaleBrands?: unknown
   gasSaleFormats?: unknown
+  /** Tarifs de consignation par marque + grammage (nombre libre de propositions). */
+  consigneTarifs?: unknown
+  /** Tarifs de vente de bouteilles complètes par marque + grammage (nombre libre). */
+  gasSaleTarifs?: unknown
 }
 
 function parseRequiredFee(value: unknown, fallback: number): number | null {
@@ -155,6 +160,25 @@ export async function PATCH(
       .set(safeUpdates)
       .where(and(eq(pointDeVente.id, id), eq(pointDeVente.vendorId, user.id)))
 
+    // Mettre à jour les tarifs par marque + grammage (mise à jour ciblée,
+    // transaction atomique côté lib/depot-tarifs). Une liste absente du corps
+    // ne touche jamais aux tarifs déjà enregistrés.
+    const now = new Date()
+    const consigneValidation = validateDepotTarifs(body.consigneTarifs, "d'échange")
+    if (!consigneValidation.ok) {
+      return NextResponse.json({ error: consigneValidation.error }, { status: 400 })
+    }
+    const gasSaleValidation = validateDepotTarifs(body.gasSaleTarifs, "de vente complète")
+    if (!gasSaleValidation.ok) {
+      return NextResponse.json({ error: gasSaleValidation.error }, { status: 400 })
+    }
+    if (body.consigneTarifs !== undefined) {
+      await syncDepotTarifs(id, consigneValidation.tarifs, "consigne", now)
+    }
+    if (body.gasSaleTarifs !== undefined) {
+      await syncDepotTarifs(id, gasSaleValidation.tarifs, "gas_sale", now)
+    }
+
     const updated = await getDepotRowById(id)
     await invalidateOnPointChange(user.id)
     return NextResponse.json({ point: updated })
@@ -199,7 +223,7 @@ export async function PATCH(
             errorMessage = `Colonne manquante en base: ${pgError.column ?? "inconnue"}. Migration requise.`
             break
           case "42P01":
-            errorMessage = "Table point_de_vente introuvable. Migration requise."
+            errorMessage = `Table "${pgError.table ?? "point_de_vente"}" introuvable. Migration requise.`
             break
           case "08006":
           case "08001":

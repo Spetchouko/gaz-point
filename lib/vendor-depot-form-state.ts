@@ -19,11 +19,40 @@ export type DepotFormState = {
   gasSaleFee: string
   gasSaleBrands: string[]
   gasSaleFormats: string[]
-  consigneEnabled: boolean
-  consigneFee: string
-  consigneBrands: string[]
-  consigneFormats: string[]
 }
+
+// Official GazPoints brand list (source: lib/gas-brands.ts OFFICIAL_GAS_BRANDS)
+export const OFFICIAL_GAS_BRANDS = [
+  "Tradex Gaz",
+  "SCTM Gaz",
+  "TotalEnergies",
+  "Bocom",
+  "Green Oil",
+  "AfriGaz",
+  "Neptune Gaz",
+  "Ola Gaz",
+  "MRS",
+  "PleinGaz",
+] as const
+
+export type OfficialGasBrand = (typeof OFFICIAL_GAS_BRANDS)[number]
+
+// Official grammages list
+export const OFFICIAL_GAS_FORMATS = [
+  "6 kg",
+  "12,5 kg",
+  "15 kg",
+  "25 kg",
+  "32 kg",
+  "35 kg",
+  "50 kg",
+] as const
+
+// Helper to get all brands as plain strings (for form state that doesn't use as const)
+export const ALL_BRANDS_STRINGS = [...OFFICIAL_GAS_BRANDS]
+
+// Helper to get all formats as plain strings
+export const ALL_FORMATS_STRINGS = [...OFFICIAL_GAS_FORMATS]
 
 const EMPTY_DEPOT_FORM: DepotFormState = {
   name: "",
@@ -42,17 +71,13 @@ const EMPTY_DEPOT_FORM: DepotFormState = {
   gasSaleFee: "",
   gasSaleBrands: [],
   gasSaleFormats: [],
-  consigneEnabled: false,
-  consigneFee: "",
-  consigneBrands: [],
-  consigneFormats: [],
 }
 
 /**
  * Construit l'état du formulaire à partir d'un mode explicite.
  *
  * En création, aucun dépôt existant ni brouillon d'onboarding n'est utilisé :
- * chaque nouvel établissement démarre avec des champs vierges. En édition,
+ * chaque nouvel établissement démarre avec des champs vides. En édition,
  * seules les données du dépôt sélectionné sont chargées.
  */
 export function buildDepotFormState(
@@ -78,9 +103,5 @@ export function buildDepotFormState(
     gasSaleFee: depot.gasSaleFee != null ? String(depot.gasSaleFee) : "",
     gasSaleBrands: [...(depot.gasSaleBrands ?? [])],
     gasSaleFormats: [...(depot.gasSaleFormats ?? [])],
-    consigneEnabled: Boolean(depot.consigneEnabled),
-    consigneFee: depot.consigneFee != null ? String(depot.consigneFee) : "",
-    consigneBrands: [...(depot.consigneBrands ?? [])],
-    consigneFormats: [...(depot.consigneFormats ?? [])],
   }
 }

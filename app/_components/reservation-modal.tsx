@@ -41,6 +41,10 @@ type PointData = {
   deliveryFee?: number | null
   hasExchange: boolean
   hasGasSale: boolean
+  /** Tarifs de consignation par marque + grammage. */
+  consigneTarifs?: { brand: string; format: string; price: number }[]
+  /** Tarifs de vente de bouteilles complètes par marque + grammage. */
+  gasSaleTarifs?: { brand: string; format: string; price: number }[]
   maxQuantity?: number | null
 }
 
@@ -270,7 +274,7 @@ export function ReservationModal({
               </div>
             </div>
 
-            {(point.hasDelivery || point.hasExchange || point.hasGasSale) && (
+            {(point.hasDelivery || point.hasExchange || point.hasGasSale || (point.consigneTarifs?.length ?? 0) > 0 || (point.gasSaleTarifs?.length ?? 0) > 0) && (
               <div className="rounded-lg bg-muted/30 p-3">
                 <p className="font-medium text-muted-foreground">
                   Autres services disponibles au dépôt
@@ -288,7 +292,30 @@ export function ReservationModal({
                     <li><span className="font-medium">Échange de bouteille</span></li>
                   )}
                   {point.hasGasSale && (
-                    <li><span className="font-medium">Vente de bouteille de gaz</span></li>
+                    <li>
+                      <span className="font-medium">Vente de bouteille de gaz</span>
+                      {point.gasSaleTarifs && point.gasSaleTarifs.length > 0 && (
+                        <ul className="mt-1 list-inside list-disc space-y-1 text-xs text-muted-foreground ml-4">
+                          {point.gasSaleTarifs.map((t) => (
+                            <li key={`${t.brand}-${t.format}`}>
+                              {t.brand} — {t.format} : {t.price} FCFA
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  )}
+                  {point.consigneTarifs && point.consigneTarifs.length > 0 && (
+                    <li>
+                      <span className="font-medium">Consignation</span>
+                      <ul className="mt-1 list-inside list-disc space-y-1 text-xs text-muted-foreground ml-4">
+                        {point.consigneTarifs.map((t) => (
+                          <li key={`${t.brand}-${t.format}`}>
+                            {t.brand} — {t.format} : {t.price} FCFA
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
                   )}
                 </ul>
                 <p className="mt-2 text-xs text-muted-foreground">

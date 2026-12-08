@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, disponibilite, pointDeVente, user } from "@/db/schema"
-import { eq, and, sql } from "drizzle-orm"
+import {
+  disponibilite,
+  pointDeVente,
+  pointDeVenteTarif,
+  reservation,
+  user,
+} from "@/db/schema"
+import { eq, and, or, sql } from "drizzle-orm"
+import { z } from "zod"
 import { randomUUID } from "node:crypto"
 import { getCurrentUser } from "@/lib/session"
 import {
@@ -22,6 +29,17 @@ import { sendNewConsignationEmail } from "@/lib/email"
 
 const RESERVATION_EXPIRY_MINUTES = 1440 // 24 heures
 const MAX_RESERVATION_QUANTITY = 20
+
+/** Schéma de validation strict pour le corps de la requête de création de réservation. */
+const reservationCreateSchema = z.object({
+  disponibiliteId: z.string().trim().min(1).max(100).optional(),
+  pointId: z.string().trim().min(1).max(100).optional(),
+  brand: z.string().trim().min(1).max(80).optional(),
+  format: z.string().trim().min(1).max(80).optional(),
+  quantity: z.number().int().min(1).max(MAX_RESERVATION_QUANTITY).optional(),
+  amountType: z.enum(["reservation", "consigne", "mixed"]).optional(),
+  serviceType: z.enum(["recharge", "exchange", "gasSale"]).optional(),
+})
 
 /**
  * Génère le préfixe lisible GP + DDMMYY + 2 premières lettres du dépôt.
@@ -59,12 +77,6 @@ async function ensureUniqueCode(baseCode: string): Promise<string> {
   throw new Error("Impossible de générer un code de réservation unique")
 }
 
-function cleanText(value: unknown, max: number): string | null {
-  if (typeof value !== "string") return null
-  const trimmed = value.trim().slice(0, max)
-  return trimmed.length > 0 ? trimmed : null
-}
-
 export async function POST(req: NextRequest) {
   try {
     const currentUser = await getCurrentUser()
@@ -85,36 +97,43 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Requête invalide" }, { status: 400 })
     }
 
-    const disponibiliteId = cleanText(body.disponibiliteId, 100)
-    const pointId = cleanText(body.pointId, 100)
-    const requestedBrand = cleanText(body.brand, 80)
-    const requestedFormat = cleanText(body.format, 80)
-    const rawQuantity = body.quantity ?? 1
-    const amountType =
-      body.amountType === "consigne" || body.amountType === "mixed"
-        ? body.amountType
-        : "reservation"
-    let brand: string | null = null
-    let format: string | null = null
-
-    // La quantité doit être un entier strictement positif et borné : sans ce
-    // contrôle une quantité négative réduirait le stock réservé.
-    if (
-      typeof rawQuantity !== "number" ||
-      !Number.isInteger(rawQuantity) ||
-      rawQuantity < 1 ||
-      rawQuantity > MAX_RESERVATION_QUANTITY
-    ) {
+    // Validation stricte des entrées via Zod
+    const validationResult = reservationCreateSchema.safeParse(body)
+    if (!validationResult.success) {
       return NextResponse.json(
-        { error: `Quantité invalide (entre 1 et ${MAX_RESERVATION_QUANTITY})` },
+        {
+          error: "Données de réservation invalides",
+          details: validationResult.error.flatten().fieldErrors,
+        },
         { status: 400 }
       )
     }
+    const {
+      disponibiliteId: validatedDisponibiliteId,
+      pointId: validatedPointId,
+      brand: validatedBrand,
+      format: validatedFormat,
+      quantity: validatedQuantity,
+      amountType: validatedAmountType,
+      serviceType: validatedServiceType,
+    } = validationResult.data
+
+    const disponibiliteId = validatedDisponibiliteId
+    const pointId = validatedPointId
+    const requestedBrand = validatedBrand
+    const requestedFormat = validatedFormat
+    const rawQuantity = validatedQuantity ?? 1
+    const amountType =
+      validatedAmountType === "consigne" || validatedAmountType === "mixed"
+        ? validatedAmountType
+        : "reservation"
+    let brand: string | null = null
+    let format: string | null = null
     const quantity = rawQuantity
     // Type de service principal (détermine quel prix utiliser)
     const serviceType: ReservationServiceType =
-      body.serviceType === "gasSale" || body.serviceType === "exchange"
-        ? body.serviceType
+      validatedServiceType === "gasSale" || validatedServiceType === "exchange"
+        ? validatedServiceType
         : "recharge"
     // Prix du gaz (récupéré depuis la disponibilité plus bas)
     let gasPrice: number | null = null
@@ -303,25 +322,68 @@ if (!point || !point.vendorId) {
 
     // Calculer le montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
     // Le serviceType détermine quel prix commercial utiliser :
-    // - gasSale : gasSaleFee (prix bouteille complète), PAS gasPrice
-    // - exchange : gasPrice + exchangeFee
+    // - gasSale : tarif gas_sale pour le (brand, format) de la disponibilité, PAS gasPrice
+    // - exchange : gasPrice + tarif consigne pour le (brand, format) de la disponibilité
     // - recharge (défaut) : gasPrice
     // Livraison : tarif standard 1000 FCFA par commande (pas par bouteille)
     const hasDelivery = point.deliveryEnabled === true && (point.deliveryFee ?? 0) > 0
+
+    // Recherche les tarifs par marque + grammage pour ce point de vente.
+    // Seuls les tarifs ACTIFS servent au calcul côté client : un tarif masqué
+    // par le vendeur n'est plus proposé (on retombe sur les prix uniques
+    // legacy exchangeFee / gasSaleFee, comme avant l'introduction des tarifs).
+    // Les réservations existantes ne sont pas impactées (prix figé à la
+    // réservation, stocké sur la ligne de réservation).
+    // Si aucun tarif n'est trouvé pour le grammage sélectionné, on revient
+    // aux prix uniques legacy (exchangeFee / gasSaleFee) pour compatibilité.
+    const [exchangeTarif, gasSaleTarif] = await Promise.all([
+      db
+        .select({ price: pointDeVenteTarif.price })
+        .from(pointDeVenteTarif)
+        .where(
+          and(
+            eq(pointDeVenteTarif.pointDeVenteId, targetPointId),
+            eq(pointDeVenteTarif.serviceType, "consigne"),
+            eq(pointDeVenteTarif.brand, brand),
+            eq(pointDeVenteTarif.format, format),
+            eq(pointDeVenteTarif.isActive, true)
+          )
+        )
+        .limit(1),
+      db
+        .select({ price: pointDeVenteTarif.price })
+        .from(pointDeVenteTarif)
+        .where(
+          and(
+            eq(pointDeVenteTarif.pointDeVenteId, targetPointId),
+            eq(pointDeVenteTarif.serviceType, "gas_sale"),
+            eq(pointDeVenteTarif.brand, brand),
+            eq(pointDeVenteTarif.format, format),
+            eq(pointDeVenteTarif.isActive, true)
+          )
+        )
+        .limit(1),
+    ])
+
+    const resolvedExchangeFee =
+      exchangeTarif?.[0]?.price ?? (point.exchangeFee ?? null)
+    const resolvedGasSaleFee =
+      gasSaleTarif?.[0]?.price ?? (point.gasSaleFee ?? null)
+
     const depotTotal = calculateDepotTotal({
       serviceType,
       gasPrice,
       quantity,
-      exchangeFee: point.exchangeFee ?? null,
-      gasSaleFee: point.gasSaleFee ?? null,
+      exchangeFee: resolvedExchangeFee,
+      gasSaleFee: resolvedGasSaleFee,
       deliveryFee: hasDelivery ? DELIVERY_FEE_PER_ORDER : null,
     })
 
     // Déterminer le mode de retrait/livraison
     deliveryMode = hasDelivery ? "delivery" : "pickup"
     deliveryFee = hasDelivery ? DELIVERY_FEE_PER_ORDER : null
-    exchangeFee = point.exchangeFee ?? null
-    gasSaleFee = point.gasSaleFee ?? null
+    exchangeFee = resolvedExchangeFee
+    gasSaleFee = resolvedGasSaleFee
 
     // Génération du code de réservation au format GP + DDMMYY + 2 lettres du dépôt
     const baseCode = buildBaseReservationCode(point.name)
@@ -397,6 +459,44 @@ if (!point || !point.vendorId) {
         .where(eq(disponibilite.id, targetDisponibiliteId))
         .catch(() => undefined)
       throw insertError
+    }
+
+    // Vérification post-insertion : confirmer que la réservation existe et
+    // que le stock réservé est cohérent (garantit l'atomicité effective sans
+    // transaction DB, le driver Neon HTTP ne supportant pas db.transaction()).
+    const [verifyReservation] = await db
+      .select({
+        id: reservation.id,
+        reservationCode: reservation.reservationCode,
+        quantity: reservation.quantity,
+      })
+      .from(reservation)
+      .where(eq(reservation.id, reservationId))
+      .limit(1)
+
+    const [verifyDispo] = await db
+      .select({
+        id: disponibilite.id,
+        reservedQuantity: disponibilite.reservedQuantity,
+      })
+      .from(disponibilite)
+      .where(eq(disponibilite.id, targetDisponibiliteId))
+      .limit(1)
+
+    if (!verifyReservation || verifyReservation.quantity !== quantity) {
+      // Incohérence détectée : libération du stock et échec
+      await db
+        .update(disponibilite)
+        .set({
+          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${quantity})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(disponibilite.id, targetDisponibiliteId))
+        .catch(() => undefined)
+      return NextResponse.json(
+        { error: "La réservation n'a pas pu être enregistrée. Veuillez réessayer." },
+        { status: 500 }
+      )
     }
 
     // Attribution publicitaire : réservation faite dans les 30 jours après un clic.

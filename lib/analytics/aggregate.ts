@@ -42,7 +42,7 @@ export type StatsEvent = {
   createdAt: Date
 }
 
-export const MAX_STATS_EVENTS = 60_000
+export const MAX_STATS_EVENTS = 10_000
 /** Un visiteur est « actif » s'il a émis un événement dans cette fenêtre. */
 export const ACTIVE_VISITOR_WINDOW_MS = 5 * 60_000
 

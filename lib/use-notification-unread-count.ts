@@ -7,7 +7,7 @@ export const NOTIFICATIONS_UPDATED_EVENT = "notifications:updated";
 /**
  * Configuration pour le polling des notifications.
  */
-const POLLING_INTERVAL_MS = 60_000; // 60 secondes (au lieu de 30)
+const POLLING_INTERVAL_MS = 120_000; // 2 minutes (au lieu de 60)
 const FOCUS_DEBOUNCE_MS = 5_000; // 5 secondes anti-rebond sur focus
 const VISIBILITY_DEBOUNCE_MS = 2_000; // 2 secondes sur changement visibilité
 

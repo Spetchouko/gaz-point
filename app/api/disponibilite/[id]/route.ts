@@ -7,6 +7,7 @@ import { getCurrentUser, getProUser } from "@/lib/session"
 import { hasVendorAccess } from "@/lib/vendor-access"
 import { normalizeCatalogValue } from "@/lib/vendor-catalog"
 import { invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import { getDepotTarifsByPointIds } from "@/lib/vendor-depot-compat"
 import {
   availabilityDeleteResponse,
   deleteVendorAvailabilities,
@@ -126,6 +127,18 @@ export async function GET(
     ? "indisponible"
     : dispo.status
 
+  // Tarifs de services par marque + grammage du point de vente (consignation
+  // et vente de bouteilles complètes). Seuls les tarifs actifs sont
+  // visibles côté client.
+  const tarifsByPoint = await getDepotTarifsByPointIds([dispo.pointId])
+  const allTarifs = tarifsByPoint.get(dispo.pointId) ?? []
+  const consigneTarifs = allTarifs.filter(
+    (t) => t.serviceType === "consigne" && t.isActive !== false
+  )
+  const gasSaleTarifs = allTarifs.filter(
+    (t) => t.serviceType === "gas_sale" && t.isActive !== false
+  )
+
   return NextResponse.json({
     disponibilite: {
       id: dispo.id,
@@ -169,6 +182,17 @@ export async function GET(
       exchangeFee: dispo.pointExchangeFee ?? null,
       gasSaleEnabled: dispo.pointGasSaleEnabled,
       gasSaleFee: dispo.pointGasSaleFee ?? null,
+      // Tarifs par marque + grammage (remplacent les prix uniques legacy)
+      consigneTarifs: consigneTarifs.map((t) => ({
+        brand: t.brand,
+        format: t.format,
+        price: t.price,
+      })),
+      gasSaleTarifs: gasSaleTarifs.map((t) => ({
+        brand: t.brand,
+        format: t.format,
+        price: t.price,
+      })),
       isActive: dispo.pointIsActive,
       // Rating fields
       ratingAverage: dispo.pointRatingAverage ?? null,

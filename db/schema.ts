@@ -203,6 +203,47 @@ export const brand = pgTable(
   (table) => [uniqueIndex("brand_name_key_idx").on(table.nameKey)]
 );
 
+/**
+ * Tarifs de services par marque et grammage pour un point de vente.
+ *
+ * Remplace le système de prix unique (consigneFee, gasSaleFee) par une liste
+ * de tarifs configurables individuellement : une combinaison marque + grammage
+ * a son propre prix pour chaque type de service (consignation, vente de
+ * bouteille complète). Un tarif ne peut pas être dupliqué pour un même point
+ * de vente, un même service et une même marque + grammage.
+ */
+export const pointDeVenteTarif = pgTable(
+  "point_de_vente_tarif",
+  {
+    id: text("id").primaryKey(),
+    pointDeVenteId: text("point_de_vente_id")
+      .notNull()
+      .references(() => pointDeVente.id, { onDelete: "cascade" }),
+    serviceType: text("service_type").notNull(), // 'consigne' | 'gas_sale'
+    brand: text("brand").notNull(), // marque de la bouteille
+    format: text("format").notNull(), // grammage ex: '6 kg', '12,5 kg'
+    price: integer("price").notNull(), // prix en FCFA
+    /** Visibilité côté client : false = masqué (jamais supprimé). */
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("point_de_vente_tarif_unique_idx").on(
+      table.pointDeVenteId,
+      table.serviceType,
+      table.brand,
+      table.format
+    ),
+    index("point_de_vente_tarif_point_idx").on(table.pointDeVenteId),
+    index("point_de_vente_tarif_service_idx").on(table.serviceType),
+    index("point_de_vente_tarif_is_active_idx").on(table.isActive),
+  ]
+);
+
 export const pointDeVenteBouteille = pgTable(
   "point_de_vente_bouteille",
   {
@@ -712,7 +753,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating },
   (r) => ({
     user: {
       sessions: r.many.session(),
@@ -762,6 +803,10 @@ export const relations = defineRelations(
       disponibilites: r.many.disponibilite(),
       recharges: r.many.recharge(),
       bouteilles: r.many.pointDeVenteBouteille(),
+      tarifs: r.many.pointDeVenteTarif({
+        from: r.pointDeVente.id,
+        to: r.pointDeVenteTarif.pointDeVenteId,
+      }),
       ratings: r.many.pointDeVenteRating({
         from: r.pointDeVente.id,
         to: r.pointDeVenteRating.pointId,
@@ -775,6 +820,12 @@ export const relations = defineRelations(
       brand: r.one.brand({
         from: r.pointDeVenteBouteille.brandId,
         to: r.brand.id,
+      }),
+    },
+    pointDeVenteTarif: {
+      point: r.one.pointDeVente({
+        from: r.pointDeVenteTarif.pointDeVenteId,
+        to: r.pointDeVente.id,
       }),
     },
     vendorOnboarding: {

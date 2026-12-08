@@ -11,6 +11,7 @@ import {
   MAX_VENDOR_FORMATS,
   cleanCatalogValues,
 } from "@/lib/vendor-catalog"
+import { syncDepotTarifs, validateDepotTarifs } from "@/lib/depot-tarifs"
 import {
   filterSupportedDepotFields,
   getDepotRowById,
@@ -40,6 +41,10 @@ type DepotPatchBody = {
   consigneFee?: unknown
   consigneBrands?: unknown
   consigneFormats?: unknown
+  /** Tarifs de consignation par marque + grammage. */
+  consigneTarifs?: unknown
+  /** Tarifs de vente de bouteilles complètes par marque + grammage. */
+  gasSaleTarifs?: unknown
 }
 
 function cleanText(value: unknown, max: number): string | null | undefined {
@@ -238,6 +243,18 @@ export async function PATCH(
       )
     }
 
+    // Validation stricte des tarifs AVANT toute écriture : un payload invalide
+    // est refusé (400) plutôt que d'être interprété comme « masquer tout ».
+    const consigneValidation = validateDepotTarifs(body.consigneTarifs, "d'échange")
+    if (!consigneValidation.ok) {
+      return NextResponse.json({ error: consigneValidation.error }, { status: 400 })
+    }
+    const gasSaleValidation = validateDepotTarifs(body.gasSaleTarifs, "de vente complète")
+    if (!gasSaleValidation.ok) {
+      return NextResponse.json({ error: gasSaleValidation.error }, { status: 400 })
+    }
+
+    const now = new Date()
     const finalDeliveryEnabled = updates.deliveryEnabled ?? undefined
     const finalExchangeEnabled = updates.exchangeEnabled ?? undefined
     const finalGasSaleEnabled = updates.gasSaleEnabled ?? undefined
@@ -266,6 +283,15 @@ export async function PATCH(
       .update(pointDeVente)
       .set(safeUpdates as Partial<typeof pointDeVente.$inferInsert>)
       .where(and(eq(pointDeVente.id, id), eq(pointDeVente.vendorId, user.id)))
+
+    // Mettre à jour les tarifs de services (mise à jour ciblée, atomique).
+    // Une liste absente du corps ne touche pas aux tarifs enregistrés.
+    if (body.consigneTarifs !== undefined) {
+      await syncDepotTarifs(id, consigneValidation.tarifs, "consigne", now)
+    }
+    if (body.gasSaleTarifs !== undefined) {
+      await syncDepotTarifs(id, gasSaleValidation.tarifs, "gas_sale", now)
+    }
 
     const updated = await getDepotRowById(id)
     await invalidateOnPointChange(user.id)

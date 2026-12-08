@@ -67,6 +67,8 @@ type PointDeVenteDetail = {
   exchangeFee: number | null
   gasSaleEnabled: boolean
   gasSaleFee: number | null
+  // Tarifs par marque + grammage (remplacent les prix uniques legacy)
+  gasSaleTarifs: { brand: string; format: string; price: number }[] | null
   isActive: boolean
   latitude: string | null
   longitude: string | null
@@ -282,7 +284,8 @@ export default function DisponibiliteDetailPage({
           {(
             point.deliveryEnabled ||
             point.exchangeEnabled ||
-            point.gasSaleEnabled
+            point.gasSaleEnabled ||
+            (point.gasSaleTarifs?.length ?? 0) > 0
           ) && (
             <div className="mt-4">
               <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
@@ -292,11 +295,6 @@ export default function DisponibiliteDetailPage({
                 {point.gasSaleEnabled && (
                   <Badge variant="secondary" className="text-xs flex items-center gap-1.5">
                     <Package className="size-3" /> Vente de gaz
-                    {point.gasSaleFee != null && point.gasSaleFee > 0 && (
-                      <span className="text-xs text-muted-foreground ml-1">
-                        ({point.gasSaleFee.toLocaleString()} FCFA)
-                      </span>
-                    )}
                   </Badge>
                 )}
                 {point.deliveryEnabled && (
@@ -326,6 +324,48 @@ export default function DisponibiliteDetailPage({
                   </Badge>
                 )}
               </div>
+              {point.gasSaleEnabled && point.gasSaleTarifs && point.gasSaleTarifs.length > 0 && (
+                <div className="mt-3 space-y-1">
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                    Vente de bouteilles complètes
+                  </p>
+                  {point.gasSaleTarifs.map((t) => (
+                    <span
+                      key={`${t.brand}-${t.format}`}
+                      className="text-xs block"
+                    >
+                      {t.brand} — {t.format} :{" "}
+                      {t.price.toLocaleString("fr-FR")} FCFA
+                    </span>
+                  ))}
+                </div>
+              )}
+              {point.deliveryEnabled && (
+                <div className="mt-3 space-y-1">
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                    Livraison
+                  </p>
+                  {point.deliveryFee != null && point.deliveryFee > 0 ? (
+                    <span className="text-xs text-muted-foreground">
+                      · {point.deliveryFee.toLocaleString()} FCFA
+                    </span>
+                  ) : (
+                    "Livraison"
+                  )}
+                </div>
+              )}
+              {point.exchangeEnabled && (
+                <div className="mt-3 space-y-1">
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                    Échange
+                  </p>
+                  {point.exchangeFee != null && point.exchangeFee > 0 && (
+                    <span className="text-xs text-muted-foreground">
+                      ({point.exchangeFee.toLocaleString()} FCFA)
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -402,6 +442,7 @@ export default function DisponibiliteDetailPage({
             deliveryFee: point.deliveryFee,
             hasExchange: point.exchangeEnabled,
             hasGasSale: point.gasSaleEnabled,
+            gasSaleTarifs: point.gasSaleTarifs ?? [],
             maxQuantity: availableQty,
           }}
           onConfirm={(disponibiliteId, quantity) =>

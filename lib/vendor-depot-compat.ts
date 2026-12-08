@@ -19,6 +19,15 @@ import { db } from "@/db"
 
 type RawRow = Record<string, unknown>
 
+export type DepotTarif = {
+  serviceType: "consigne" | "gas_sale"
+  brand: string
+  format: string
+  price: number // FCFA
+  id?: string // Identifiant DB du tarif
+  isActive?: boolean // Visible côté client
+}
+
 const DEPOT_FIELD_TO_COLUMN: Record<string, string> = {
   id: "id",
   name: "name",
@@ -119,6 +128,62 @@ export async function getSupportedDepotColumns(): Promise<Set<string>> {
   return columnsPromise
 }
 
+/**
+ * Charge les tarifs de services (consignation + vente complète) pour plusieurs
+ * points de vente en une seule requête, puis les regroupe par point de vente.
+ *
+ * Évite les appels répétés à Neon (une seule requête pour tous les dépôts).
+ */
+export async function getDepotTarifsByPointIds(
+  pointIds: string[]
+): Promise<Map<string, DepotTarif[]>> {
+  const map = new Map<string, DepotTarif[]>()
+
+  if (pointIds.length === 0) return map
+
+  const escapedIds = pointIds
+    .map((id) => `'${String(id).replace(/'/g, "''")}'`)
+    .join(", ")
+
+  try {
+    const result = await db.execute(
+      sql.raw(
+        `select * from point_de_vente_tarif where point_de_vente_id in (${escapedIds}) order by service_type, brand, format`
+      )
+    )
+
+    for (const row of rowsOf(result)) {
+      const pointId = String(row.point_de_vente_id ?? "")
+      const serviceType = String(row.service_type ?? "")
+      const brand = String(row.brand ?? "")
+      const format = String(row.format ?? "")
+      const price = row.price == null ? 0 : asNumber(row.price)
+
+      const tarif: DepotTarif = {
+        serviceType: serviceType as DepotTarif["serviceType"],
+        brand,
+        format,
+        price,
+        id: String(row.id ?? ""),
+        isActive: row.is_active == null ? true : Boolean(row.is_active),
+      }
+      const existing = map.get(pointId) ?? []
+      existing.push(tarif)
+      map.set(pointId, existing)
+    }
+  } catch (error) {
+    // La table point_de_vente_tarif n'existe pas encore sur les bases dont la
+    // migration 0025 n'a pas été appliquée : on retourne une carte vide plutôt
+    // que de faire échouer la lecture des dépôts.
+    console.warn(
+      "[depot-compat] lecture des tarifs impossible (table point_de_vente_tarif absente ?):",
+      error instanceof Error ? error.message : String(error)
+    )
+  }
+
+  return map
+}
+
 /** Retire des valeurs à écrire les champs dont la colonne n'existe pas en base. */
 export async function filterSupportedDepotFields<T extends Record<string, unknown>>(
   values: T
@@ -197,6 +262,9 @@ export function normalizeDepotRow(row: RawRow) {
     ratingAverage: row.rating_average == null ? null : Number(row.rating_average),
     ratingCount: asNumber(row.rating_count, 0),
     badge: (row.badge as "none" | "evalue" | "recommande" | "excellent") ?? "none",
+    // Tarifs remplis par getDepotRowsByVendorId / getDepotRowById.
+    consigneTarifs: [] as DepotTarif[],
+    gasSaleTarifs: [] as DepotTarif[],
   }
 }
 
@@ -206,11 +274,32 @@ export async function getDepotRowsByVendorId(vendorId: string): Promise<VendorDe
   const result = await db.execute(
     sql`select * from point_de_vente where vendor_id = ${vendorId} order by created_at desc`
   )
-  return rowsOf(result).map(normalizeDepotRow)
+  const depots = rowsOf(result).map(normalizeDepotRow)
+
+  const pointIds = depots.map((d) => d.id)
+  const tarifsByPoint = await getDepotTarifsByPointIds(pointIds)
+
+  return depots.map((depot) => {
+    const all = tarifsByPoint.get(depot.id) ?? []
+    return {
+      ...depot,
+      consigneTarifs: all.filter((t) => t.serviceType === "consigne"),
+      gasSaleTarifs: all.filter((t) => t.serviceType === "gas_sale"),
+    }
+  })
 }
 
 export async function getDepotRowById(id: string): Promise<VendorDepotRecord | null> {
   const result = await db.execute(sql`select * from point_de_vente where id = ${id} limit 1`)
   const row = rowsOf(result)[0]
-  return row ? normalizeDepotRow(row) : null
+  if (!row) return null
+  const depot = normalizeDepotRow(row)
+
+  const tarifsByPoint = await getDepotTarifsByPointIds([id])
+  const all = tarifsByPoint.get(id) ?? []
+  return {
+    ...depot,
+    consigneTarifs: all.filter((t) => t.serviceType === "consigne"),
+    gasSaleTarifs: all.filter((t) => t.serviceType === "gas_sale"),
+  }
 }

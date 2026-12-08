@@ -11,6 +11,7 @@ import {
   MAX_VENDOR_FORMATS,
   cleanCatalogValues,
 } from "@/lib/vendor-catalog"
+import { syncDepotTarifs, validateDepotTarifs } from "@/lib/depot-tarifs"
 import {
   filterSupportedDepotFields,
   getDepotRowById,
@@ -114,6 +115,10 @@ export async function POST(req: NextRequest) {
       consigneFee?: unknown
       consigneBrands?: unknown
       consigneFormats?: unknown
+      /** Tarifs de consignation par marque + grammage. */
+      consigneTarifs?: unknown
+      /** Tarifs de vente de bouteilles complètes par marque + grammage. */
+      gasSaleTarifs?: unknown
     } | null
 
     if (!body) {
@@ -205,6 +210,16 @@ export async function POST(req: NextRequest) {
     const consigneFormats = cleanCatalogValues(body.consigneFormats, MAX_VENDOR_FORMATS).filter(
       (format) => format.length <= 30
     )
+
+    // Validation stricte des tarifs avant toute écriture (400 si invalide).
+    const consigneValidation = validateDepotTarifs(body.consigneTarifs, "d'échange")
+    if (!consigneValidation.ok) {
+      return NextResponse.json({ error: consigneValidation.error }, { status: 400 })
+    }
+    const gasSaleValidation = validateDepotTarifs(body.gasSaleTarifs, "de vente complète")
+    if (!gasSaleValidation.ok) {
+      return NextResponse.json({ error: gasSaleValidation.error }, { status: 400 })
+    }
 
     // Allow multiple depots per vendor - no limit check
 
@@ -332,6 +347,14 @@ export async function POST(req: NextRequest) {
         sql.raw(", ")
       )}) VALUES (${sql.join(insertValues as SQLChunk[], sql.raw(", "))})
     `)
+
+    // 2bis. Insérer les tarifs de services (consignation et vente complète)
+    if (body.consigneTarifs !== undefined) {
+      await syncDepotTarifs(pointId, consigneValidation.tarifs, "consigne", now)
+    }
+    if (body.gasSaleTarifs !== undefined) {
+      await syncDepotTarifs(pointId, gasSaleValidation.tarifs, "gas_sale", now)
+    }
 
     // 3. Mettre à jour le brouillon d'onboarding si c'est le premier dépôt
     // Le brouillon d'onboarding décrit le premier établissement uniquement :
