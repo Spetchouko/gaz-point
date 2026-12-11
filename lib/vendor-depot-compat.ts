@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm"
+import { sql, count, eq } from "drizzle-orm"
 import { db } from "@/db"
+import { disponibilite } from "@/db/schema"
 
 /**
  * Compatibilité entre le schéma Drizzle et la base Neon réellement déployée.
@@ -40,6 +41,7 @@ const DEPOT_FIELD_TO_COLUMN: Record<string, string> = {
   longitude: "longitude",
   deliveryEnabled: "delivery_enabled",
   deliveryFee: "delivery_fee",
+  deliveryDescription: "delivery_description",
   exchangeEnabled: "exchange_enabled",
   exchangeFee: "exchange_fee",
   exchangeBrands: "exchange_brands",
@@ -242,6 +244,8 @@ export function normalizeDepotRow(row: RawRow) {
     formats: asStringArray(row.formats),
     deliveryEnabled: Boolean(row.delivery_enabled),
     deliveryFee: asNumber(row.delivery_fee),
+    deliveryDescription:
+      typeof row.delivery_description === "string" ? row.delivery_description : null,
     exchangeEnabled: Boolean(row.exchange_enabled),
     exchangeFee: row.exchange_fee == null ? null : asNumber(row.exchange_fee),
     exchangeBrands: asStringArray(row.exchange_brands),
@@ -262,6 +266,8 @@ export function normalizeDepotRow(row: RawRow) {
     ratingAverage: row.rating_average == null ? null : Number(row.rating_average),
     ratingCount: asNumber(row.rating_count, 0),
     badge: (row.badge as "none" | "evalue" | "recommande" | "excellent") ?? "none",
+    // Rempli par getDepotRowsByVendorId / getDepotRowById.
+    availableCount: 0,
     // Tarifs remplis par getDepotRowsByVendorId / getDepotRowById.
     consigneTarifs: [] as DepotTarif[],
     gasSaleTarifs: [] as DepotTarif[],
@@ -279,10 +285,25 @@ export async function getDepotRowsByVendorId(vendorId: string): Promise<VendorDe
   const pointIds = depots.map((d) => d.id)
   const tarifsByPoint = await getDepotTarifsByPointIds(pointIds)
 
+  // Compter les disponibilités par point de vente en une seule requête
+  const availabilityCounts: Record<string, number> = {}
+  if (pointIds.length > 0) {
+    const escapedIds = pointIds.map((id) => `'${String(id).replace(/'/g, "''")}'`).join(", ")
+    const countResult = await db.execute(
+      sql.raw(
+        `select point_id as id, count(*) as cnt from disponibilite where point_id in (${escapedIds}) group by point_id`
+      )
+    )
+    for (const row of rowsOf(countResult)) {
+      availabilityCounts[String(row.id)] = Number(row.cnt ?? 0)
+    }
+  }
+
   return depots.map((depot) => {
     const all = tarifsByPoint.get(depot.id) ?? []
     return {
       ...depot,
+      availableCount: availabilityCounts[depot.id] ?? 0,
       consigneTarifs: all.filter((t) => t.serviceType === "consigne"),
       gasSaleTarifs: all.filter((t) => t.serviceType === "gas_sale"),
     }
@@ -295,10 +316,17 @@ export async function getDepotRowById(id: string): Promise<VendorDepotRecord | n
   if (!row) return null
   const depot = normalizeDepotRow(row)
 
+  // Compter les disponibilités de ce point
+  const countResult = await db.execute(
+    sql.raw(`select count(*) as cnt from disponibilite where point_id = '${String(id).replace(/'/g, "''")}'`)
+  )
+  const availableCount = Number(rowsOf(countResult)[0]?.cnt ?? 0)
+
   const tarifsByPoint = await getDepotTarifsByPointIds([id])
   const all = tarifsByPoint.get(id) ?? []
   return {
     ...depot,
+    availableCount,
     consigneTarifs: all.filter((t) => t.serviceType === "consigne"),
     gasSaleTarifs: all.filter((t) => t.serviceType === "gas_sale"),
   }

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, disponibilite, pointDeVente } from "@/db/schema"
+import { reservation, disponibilite, pointDeVente, user } from "@/db/schema"
 import { eq, and, sql } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { isValidReservationCodeLength } from "@/lib/reservation-code"
+import { buildNotificationLink, createNotification } from "@/lib/notifications"
 
 /**
  * Libère le stock réservé par une réservation qui ne sera jamais retirée.
@@ -45,12 +46,14 @@ export async function POST(req: NextRequest) {
     const [res] = await db
       .select({
         id: reservation.id,
+        userId: reservation.userId,
         vendorId: reservation.vendorId,
         pointId: reservation.pointId,
         disponibiliteId: reservation.disponibiliteId,
         quantity: reservation.quantity,
         status: reservation.status,
         expiresAt: reservation.expiresAt,
+        reservationCode: reservation.reservationCode,
         pointVendorId: pointDeVente.vendorId,
       })
       .from(reservation)
@@ -148,6 +151,15 @@ export async function POST(req: NextRequest) {
         })
         .where(eq(disponibilite.id, res.disponibiliteId))
     }
+
+    // Notifier le client que sa réservation a été retirée
+    await createNotification({
+      userId: res.userId,
+      type: "reservation",
+      title: "Réservation retirée",
+      message: `Votre réservation ${res.reservationCode} a été retirée au point de vente.`,
+      link: buildNotificationLink("reservation", res.id, "client-reservations"),
+    })
 
     return NextResponse.json({ ok: true, message: "Retrait confirmé" })
   } catch (err) {

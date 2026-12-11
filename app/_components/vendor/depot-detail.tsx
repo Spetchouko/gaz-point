@@ -2,13 +2,10 @@
 
 import Link from "next/link"
 import {
-  ArrowLeft,
   CalendarDays,
-  MapPin,
   Package,
   Phone,
-  RefreshCcw,
-  Star,
+  RotateCcw,
   Store,
   Truck,
 } from "lucide-react"
@@ -21,6 +18,10 @@ import {
 import { VendorRatingDisplay } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
+import {
+  getActiveDepotInfoServices,
+  type DepotInfoServiceKey,
+} from "@/lib/depot-info-services"
 
 const LIST_HREF = "/dashboard/depot/points"
 const AVAILABILITIES_HREF = "/dashboard/depot/disponibilites-enregistrees"
@@ -38,8 +39,8 @@ function formatDate(value: string | null | undefined): string {
 }
 
 function formatFee(fee: number | null | undefined): string {
-  if (fee == null) return "Non renseign\u00E9"
-  return `${fee} FCFA`
+  if (fee == null) return "Non renseigné"
+  return `${fee.toLocaleString("fr-FR")} FCFA`
 }
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -75,17 +76,23 @@ function BadgeList({ label, values }: { label: string; values: string[] }) {
   )
 }
 
+/**
+ * Carte d'un service officiel réellement activé pour ce point de vente.
+ * Les services désactivés ne sont jamais rendus ici (voir
+ * `getActiveDepotInfoServices`) : leur configuration reste en base sans
+ * être présentée comme disponible.
+ */
 function ServiceCard({
   title,
-  active,
   fee,
+  description,
   details,
   tarifs,
   icon: Icon,
 }: {
   title: string
-  active: boolean
   fee?: number | null
+  description?: string | null
   details?: string[]
   tarifs?: { brand: string; format: string; price: number }[]
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
@@ -97,52 +104,54 @@ function ServiceCard({
           <Icon className="size-4 text-muted-foreground" aria-hidden />
           <p className="font-medium text-foreground">{title}</p>
         </div>
-        <span
-          className={cn(
-            "rounded-full border px-2 py-0.5 text-xs font-medium",
-            active
-              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600"
-              : "border-border bg-muted text-muted-foreground"
-          )}
-        >
-          {active ? "Activ\u00E9" : "D\u00E9sactiv\u00E9"}
+        <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-600">
+          Activé
         </span>
       </div>
-      {active && (
-        <div className="mt-3 space-y-2 text-sm text-muted-foreground">
-          {fee !== undefined && <p>Frais : {formatFee(fee)}</p>}
-          {tarifs && tarifs.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wide">
-                Tarifs
-              </p>
-              {tarifs.map((t) => (
-                <p
-                  key={`${t.brand}-${t.format}`}
-                  className="text-xs flex justify-between"
-                >
-                  <span>{t.brand} — {t.format}</span>
-                  <span className="font-medium">{t.price} FCFA</span>
-                </p>
-              ))}
-            </div>
-          )}
-          {details && details.length > 0 && (
-            <p className="flex flex-wrap gap-1">
-              {details.map((detail) => (
-                <span
-                  key={detail}
-                  className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs"
-                >
-                  {detail}
-                </span>
-              ))}
+      <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+        {fee !== undefined && <p>Frais : {formatFee(fee)}</p>}
+        {description && <p className="break-words">{description}</p>}
+        {tarifs && tarifs.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wide">
+              Tarifs
             </p>
-          )}
-        </div>
-      )}
+            {tarifs.map((t) => (
+              <p key={`${t.brand}-${t.format}`} className="flex justify-between gap-3 text-xs">
+                <span className="min-w-0 break-words">
+                  {t.brand} — {t.format}
+                </span>
+                <span className="shrink-0 font-medium">
+                  {t.price.toLocaleString("fr-FR")} FCFA
+                </span>
+              </p>
+            ))}
+          </div>
+        )}
+        {details && details.length > 0 && (
+          <p className="flex flex-wrap gap-1">
+            {details.map((detail) => (
+              <span
+                key={detail}
+                className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs"
+              >
+                {detail}
+              </span>
+            ))}
+          </p>
+        )}
+      </div>
     </div>
   )
+}
+
+const SERVICE_ICON_BY_KEY: Record<
+  DepotInfoServiceKey,
+  React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
+> = {
+  delivery: Truck,
+  exchangeConsigne: RotateCcw,
+  gasSaleComplete: Package,
 }
 
 export function DepotDetail({
@@ -155,6 +164,10 @@ export function DepotDetail({
   updated?: boolean
 }) {
   const editHref = `${LIST_HREF}/${depot.id}/modifier`
+  // Seuls les services officiellement activés pour ce point de vente sont
+  // présentés : l'ancien service générique de consigne et les services
+  // désactivés n'apparaissent jamais ici.
+  const infoServices = getActiveDepotInfoServices(depot)
 
   return (
     <div className="space-y-5">
@@ -165,19 +178,13 @@ export function DepotDetail({
         />
         <VendorRatingDisplay average={depot.ratingAverage} count={depot.ratingCount} />
       </div>
-      <Button
-        variant="outline"
-        size="sm"
-        render={<Link prefetch={false} href={LIST_HREF} />}
-      >
-        <ArrowLeft className="size-4 mr-2" aria-hidden />
-        Retour \u00E0 la liste
-      </Button>
+      {/* Les boutons retour haut/bas sont fournis par le shell du dashboard
+          (DashboardPageBackNav), généralisés depuis cette fiche. */}
 
       {updated && (
         <div role="status" aria-live="polite">
           <VendorNotice tone="success">
-            Les modifications de ce point de vente sont enregistr\u00E9es.
+            Les modifications de ce point de vente sont enregistrées.
           </VendorNotice>
         </div>
       )}
@@ -185,7 +192,7 @@ export function DepotDetail({
       <div className="grid gap-4 lg:grid-cols-3">
         <VendorSectionCard
           title="Informations du point de vente"
-          description="Donn\u00E9es enregistr\u00E9es pour cet \u00E9tablissement."
+          description="Données enregistrées pour cet établissement."
           className="lg:col-span-2"
           contentClassName="p-4"
           actions={
@@ -201,14 +208,14 @@ export function DepotDetail({
             <InfoRow label="Nom">{depot.name}</InfoRow>
             <InfoRow label="Quartier / ville">{depot.district}</InfoRow>
             <InfoRow label="Adresse">{depot.address}</InfoRow>
-            <InfoRow label="T\u00E9l\u00E9phone">
+            <InfoRow label="Téléphone">
               {depot.phone ? (
                 <a href={`tel:${depot.phone.replace(/\D/g, "")}`} className="inline-flex items-center gap-2 hover:underline">
                   <Phone className="size-4 text-muted-foreground" aria-hidden />
                   {depot.phone}
                 </a>
               ) : (
-                <span className="text-muted-foreground">Non renseign\u00E9</span>
+                <span className="text-muted-foreground">Non renseigné</span>
               )}
             </InfoRow>
             <InfoRow label="Statut">
@@ -224,17 +231,17 @@ export function DepotDetail({
                 {depot.isActive ? "Actif" : "Inactif"}
               </span>
             </InfoRow>
-            <InfoRow label="R\u00E9f\u00E9rence">
+            <InfoRow label="Référence">
               <span className="font-mono text-xs text-muted-foreground">{depot.id}</span>
             </InfoRow>
-            <InfoRow label="Cr\u00E9\u00E9 le">{formatDate(depot.createdAt)}</InfoRow>
-            <InfoRow label="Mis \u00E0 jour le">{formatDate(depot.updatedAt)}</InfoRow>
+            <InfoRow label="Créé le">{formatDate(depot.createdAt)}</InfoRow>
+            <InfoRow label="Mis à jour le">{formatDate(depot.updatedAt)}</InfoRow>
           </dl>
         </VendorSectionCard>
 
         <VendorSectionCard
-          title="Disponibilit\u00E9s"
-          description="R\u00E9f\u00E9rences rattach\u00E9es \u00E0 ce point pr\u00E9cis."
+          title="Disponibilités"
+          description="Références rattachées à ce point précis."
           contentClassName="p-4"
         >
           <div className="flex flex-col items-start gap-4">
@@ -243,7 +250,7 @@ export function DepotDetail({
                 {availabilityCount}
               </p>
               <p className="text-xs text-muted-foreground">
-                disponibilit\u00E9{availabilityCount > 1 ? "s" : ""} enregistr\u00E9e{availabilityCount > 1 ? "s" : ""}
+                disponibilité{availabilityCount > 1 ? "s" : ""} enregistrée{availabilityCount > 1 ? "s" : ""}
               </p>
             </div>
             <Button
@@ -252,11 +259,11 @@ export function DepotDetail({
               render={<Link prefetch={false} href={AVAILABILITIES_HREF} />}
             >
               <Package className="size-4 mr-2" aria-hidden />
-              Voir les disponibilit\u00E9s
+              Voir les disponibilités
             </Button>
             <p className="flex items-start gap-2 text-xs text-muted-foreground">
               <CalendarDays className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              Les disponibilit\u00E9s restent associ\u00E9es \u00E0 ce point de vente.
+              Les disponibilités restent associées à ce point de vente.
             </p>
           </div>
         </VendorSectionCard>
@@ -264,7 +271,7 @@ export function DepotDetail({
 
       <VendorSectionCard
         title="Catalogue bouteilles"
-        description="Marques et grammages propos\u00E9s par cet \u00E9tablissement."
+        description="Marques et grammages proposés par cet établissement."
         contentClassName="p-4"
       >
         <div className="grid gap-6 sm:grid-cols-2">
@@ -274,55 +281,31 @@ export function DepotDetail({
       </VendorSectionCard>
 
       <VendorSectionCard
-        title="Services propos\u00E9s"
+        title="Services proposés"
         description="Configuration commerciale de ce point de vente."
         contentClassName="p-4"
       >
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <ServiceCard
-            title="Livraison"
-            icon={Truck}
-            active={depot.deliveryEnabled}
-            fee={depot.deliveryFee}
-          />
-          <ServiceCard
-            title="\u00C9change"
-            icon={RefreshCcw}
-            active={depot.exchangeEnabled}
-            fee={depot.exchangeFee}
-            details={[...depot.exchangeBrands, ...depot.exchangeFormats]}
-          />
-          <ServiceCard
-            title="Vente de gaz"
-            icon={Package}
-            active={depot.gasSaleEnabled}
-            tarifs={depot.gasSaleTarifs}
-          />
-          <ServiceCard
-            title="Consigne"
-            icon={RefreshCcw}
-            active={depot.consigneEnabled}
-            tarifs={depot.consigneTarifs}
-          />
-        </div>
-        {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && !depot.consigneEnabled && (
-          <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-            <MapPin className="size-4" aria-hidden />
-            Aucun service suppl\u00E9mentaire n\u0027est activ\u00E9 pour ce point de vente.
+        {infoServices.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {infoServices.map((service) => (
+              <ServiceCard
+                key={service.key}
+                title={service.title}
+                icon={SERVICE_ICON_BY_KEY[service.key]}
+                fee={service.fee}
+                description={service.description}
+                details={service.details}
+                tarifs={service.tarifs}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Aucun service n&apos;est activé pour ce point de vente.
           </p>
         )}
       </VendorSectionCard>
 
-      <div className="flex justify-start">
-        <Button
-          variant="ghost"
-          size="sm"
-          render={<Link prefetch={false} href={LIST_HREF} />}
-        >
-          <ArrowLeft className="size-4 mr-2" aria-hidden />
-          Retour \u00E0 Mes points de vente
-        </Button>
-      </div>
     </div>
   )
 }

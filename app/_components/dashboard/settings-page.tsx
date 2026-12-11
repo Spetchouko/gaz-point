@@ -125,7 +125,7 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
         {/* Header */}
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          <p className="text-muted-foreground">Gérez vos préférences de notifications et d&apos;affichage.</p>
+          <p className="text-muted-foreground">Gérez vos préférences de notifications et d'affichage.</p>
         </div>
 
         {/* Notifications Card */}
@@ -173,7 +173,7 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
               <Palette className="size-5 text-primary" />
               Affichage
             </CardTitle>
-            <CardDescription>Personnalisez l&apos;apparence de l&apos;interface.</CardDescription>
+            <CardDescription>Personnalisez l'apparence de l'interface.</CardDescription>
           </CardHeader>
           <CardContent className="pt-0">
             <div className="space-y-2 max-w-sm">

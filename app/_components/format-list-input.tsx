@@ -96,7 +96,7 @@ export function FormatListInput({
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <Label>{label}</Label>
           <p className="mt-1 text-xs text-muted-foreground">
             {hint ??
@@ -108,7 +108,7 @@ export function FormatListInput({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3">
         {allOptions.map((format) => {
           const selected = values.some(
             (item) => normalizeCatalogValue(item) === normalizeCatalogValue(format)
@@ -137,6 +137,7 @@ export function FormatListInput({
           <Input
             id="custom-format"
             type="text"
+            className="min-w-0 flex-1"
             value={customFormat}
             maxLength={30}
             disabled={disabled}

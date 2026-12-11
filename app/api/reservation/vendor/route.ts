@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, pointDeVente, disponibilite } from "@/db/schema"
+import { reservation, pointDeVente, disponibilite, user } from "@/db/schema"
 import { eq, desc, and, inArray, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { hasVendorAccess } from "@/lib/vendor-access"
 import { formatDateTime } from "@/lib/gaz"
 import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
+import { buildNotificationLink, createNotification } from "@/lib/notifications"
 
 export async function GET(req: NextRequest) {
   try {
@@ -217,6 +218,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Action invalide" }, { status: 400 })
     }
 
+    // Récupérer la réservation pour les notifications
+    const [res] = await db
+      .select({
+        id: reservation.id,
+        userId: reservation.userId,
+        vendorId: reservation.vendorId,
+        reservationCode: reservation.reservationCode,
+        status: reservation.status,
+        quantity: reservation.quantity,
+        amount: reservation.amount,
+        amountType: reservation.amountType,
+      })
+      .from(reservation)
+      .where(eq(reservation.id, reservationId))
+      .limit(1)
+
+    if (!res || res.vendorId !== user.id) {
+      return NextResponse.json(
+        { error: "Réservation introuvable" },
+        { status: 404 }
+      )
+    }
+
     const updates: Record<
       string,
       Partial<typeof reservation.$inferInsert>
@@ -227,11 +251,11 @@ export async function POST(req: NextRequest) {
       en_attente: { status: "en_attente" },
     }
 
-    const messages: Record<string, string> = {
-      confirm: "Réservation confirmée",
-      cancel: "Réservation annulée",
-      terminee: "Réservation marquée comme terminée",
-      en_attente: "Réservation en attente",
+    const actionLabels: Record<string, string> = {
+      confirm: "confirmée",
+      cancel: "annulée",
+      terminee: "marquée comme terminée",
+      en_attente: "mise en attente",
     }
 
     const [updated] = await db
@@ -252,7 +276,17 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    return NextResponse.json({ ok: true, message: messages[action!] })
+    // Notifier le client du changement de statut
+    const newStatus = updates[action!].status
+    await createNotification({
+      userId: res.userId,
+      type: "reservation",
+      title: `Réservation ${actionLabels[action!]}`,
+      message: `Votre réservation ${res.reservationCode} a été ${actionLabels[action!]}. ${newStatus === "confirmed" ? "Elle est maintenant confirmée." : newStatus === "cancelled" ? "Elle a été annulée." : newStatus === "terminee" ? "Elle est maintenant terminée." : "Elle est en attente de traitement."}`,
+      link: buildNotificationLink("reservation", res.id, "client-reservations"),
+    })
+
+    return NextResponse.json({ ok: true, message: `Réservation ${actionLabels[action!]}` })
   } catch (err) {
     console.error("[reservation/vendor/action] error:", err)
     return NextResponse.json(

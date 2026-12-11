@@ -90,7 +90,9 @@ export async function GET(
       pointFormats: pointDeVente.formats,
       pointDeliveryEnabled: pointDeVente.deliveryEnabled,
       pointDeliveryFee: pointDeVente.deliveryFee,
+      pointDeliveryDescription: pointDeVente.deliveryDescription,
       pointExchangeEnabled: pointDeVente.exchangeEnabled,
+      pointConsigneEnabled: pointDeVente.consigneEnabled,
       pointExchangeFee: pointDeVente.exchangeFee,
       pointGasSaleEnabled: pointDeVente.gasSaleEnabled,
       pointGasSaleFee: pointDeVente.gasSaleFee,
@@ -128,16 +130,20 @@ export async function GET(
     : dispo.status
 
   // Tarifs de services par marque + grammage du point de vente (consignation
-  // et vente de bouteilles complètes). Seuls les tarifs actifs sont
-  // visibles côté client.
+  // et vente de bouteilles complètes). Seuls les tarifs actifs d'un service
+  // activé sont visibles côté client : la configuration d'un service
+  // désactivé reste conservée en base, sans être présentée comme disponible.
   const tarifsByPoint = await getDepotTarifsByPointIds([dispo.pointId])
   const allTarifs = tarifsByPoint.get(dispo.pointId) ?? []
-  const consigneTarifs = allTarifs.filter(
-    (t) => t.serviceType === "consigne" && t.isActive !== false
+  const exchangeServiceEnabled = Boolean(
+    dispo.pointExchangeEnabled || dispo.pointConsigneEnabled,
   )
-  const gasSaleTarifs = allTarifs.filter(
-    (t) => t.serviceType === "gas_sale" && t.isActive !== false
-  )
+  const consigneTarifs = exchangeServiceEnabled
+    ? allTarifs.filter((t) => t.serviceType === "consigne" && t.isActive !== false)
+    : []
+  const gasSaleTarifs = dispo.pointGasSaleEnabled
+    ? allTarifs.filter((t) => t.serviceType === "gas_sale" && t.isActive !== false)
+    : []
 
   return NextResponse.json({
     disponibilite: {
@@ -178,6 +184,9 @@ export async function GET(
       formats: dispo.pointFormats,
       deliveryEnabled: dispo.pointDeliveryEnabled,
       deliveryFee: dispo.pointDeliveryFee,
+      deliveryDescription: dispo.pointDeliveryEnabled
+        ? (dispo.pointDeliveryDescription ?? null)
+        : null,
       exchangeEnabled: dispo.pointExchangeEnabled,
       exchangeFee: dispo.pointExchangeFee ?? null,
       gasSaleEnabled: dispo.pointGasSaleEnabled,

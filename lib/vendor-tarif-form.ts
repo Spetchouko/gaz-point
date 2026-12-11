@@ -19,7 +19,9 @@ import type { VendorDepotTarifDto } from "@/lib/vendor-dashboard"
  * aucun risque de divergences entre les deux côtés.
  */
 export function depotTarifKey(brand: string, format: string): string {
-  return `${brand.trim().toLowerCase()}|${format.trim().toLowerCase()}`
+  const normalize = (value: string) =>
+    value.trim().replace(/\s+/g, " ").toLowerCase()
+  return `${normalize(brand)}|${normalize(format)}`
 }
 
 export type TarifPropositionDraft = {

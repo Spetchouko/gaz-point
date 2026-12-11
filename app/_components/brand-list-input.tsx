@@ -104,7 +104,7 @@ export function BrandListInput({
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <Label>{label}</Label>
           <p className="mt-1 text-xs text-muted-foreground">
             {hint ??
@@ -120,7 +120,7 @@ export function BrandListInput({
         </span>
       </div>
 
-      <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 p-3 sm:grid-cols-3">
+      <div className="grid max-h-64 grid-cols-1 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 p-3 min-[400px]:grid-cols-2 sm:grid-cols-3">
         {allOptions.map((brand) => {
           const selected = values.some(
             (item) => brandKey(item) === brandKey(brand)
@@ -149,6 +149,7 @@ export function BrandListInput({
           <Input
             id="custom-brand"
             type="text"
+            className="min-w-0 flex-1"
             value={customBrand}
             maxLength={50}
             disabled={disabled}

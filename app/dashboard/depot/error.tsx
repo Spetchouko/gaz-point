@@ -17,7 +17,7 @@ export default function DepotError({
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold text-foreground">
-        Votre dépôt n&apos;a pas pu s&apos;afficher
+        Votre dépôt n'a pas pu s'afficher
       </h1>
       <VendorLoadError
         message="Une erreur est survenue pendant le chargement de votre dépôt."

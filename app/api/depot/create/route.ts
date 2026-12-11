@@ -13,6 +13,11 @@ import {
 } from "@/lib/vendor-catalog"
 import { syncDepotTarifs, validateDepotTarifs } from "@/lib/depot-tarifs"
 import {
+  MAX_DELIVERY_DESCRIPTION_LENGTH,
+  MIN_DELIVERY_FEE_FCFA,
+  parseDeliveryFee,
+} from "@/lib/vendor-service-catalog"
+import {
   filterSupportedDepotFields,
   getDepotRowById,
 } from "@/lib/vendor-depot-compat"
@@ -103,6 +108,7 @@ export async function POST(req: NextRequest) {
       formats?: string[]
       deliveryEnabled?: unknown
       deliveryFee?: unknown
+      deliveryDescription?: unknown
       exchangeEnabled?: unknown
       exchangeFee?: unknown
       exchangeBrands?: unknown
@@ -115,8 +121,11 @@ export async function POST(req: NextRequest) {
       consigneFee?: unknown
       consigneBrands?: unknown
       consigneFormats?: unknown
+      isActive?: unknown
       /** Tarifs de consignation par marque + grammage. */
       consigneTarifs?: unknown
+      /** Alias « échange » des tarifs de consignation (même service). */
+      exchangeTarifs?: unknown
       /** Tarifs de vente de bouteilles complètes par marque + grammage. */
       gasSaleTarifs?: unknown
     } | null
@@ -172,11 +181,34 @@ export async function POST(req: NextRequest) {
     const deliveryEnabled = typeof body.deliveryEnabled === "boolean" ? body.deliveryEnabled : false
     const exchangeEnabled = typeof body.exchangeEnabled === "boolean" ? body.exchangeEnabled : false
     const gasSaleEnabled = typeof body.gasSaleEnabled === "boolean" ? body.gasSaleEnabled : false
+    // L'échange et la consignation sont le même service côté tarifs : quand
+    // un seul des deux interrupteurs est fourni, il pilote les deux colonnes.
+    const consigneEnabled =
+      typeof body.consigneEnabled === "boolean"
+        ? body.consigneEnabled
+        : exchangeEnabled
+    const isActive = typeof body.isActive === "boolean" ? body.isActive : true
+
+    const deliveryDescription =
+      typeof body.deliveryDescription === "string"
+        ? body.deliveryDescription.trim().slice(0, MAX_DELIVERY_DESCRIPTION_LENGTH) || null
+        : null
 
     const deliveryFee = parseRequiredFee(body.deliveryFee, 0)
     if (deliveryFee === null) {
       return NextResponse.json({ error: "Les frais de livraison sont invalides" }, { status: 400 })
     }
+    // Livraison activée : tarif minimum de 500 FCFA, contrôlé côté serveur.
+    // Désactivée : le tarif saisi est conservé tel quel (configuration non
+    // effacée), simplement non présenté aux clients.
+    if (deliveryEnabled && parseDeliveryFee(deliveryFee) === null) {
+      return NextResponse.json(
+        { error: `Les frais de livraison doivent être d'au moins ${MIN_DELIVERY_FEE_FCFA} FCFA` },
+        { status: 400 },
+      )
+    }
+    const finalDeliveryFee = deliveryFee ?? 0
+
     const exchangeFee = parseOptionalFee(body.exchangeFee)
     if (exchangeFee === "invalid") {
       return NextResponse.json({ error: "Le prix du service d'échange est invalide" }, { status: 400 })
@@ -184,6 +216,11 @@ export async function POST(req: NextRequest) {
     const gasSaleFee = parseOptionalFee(body.gasSaleFee)
     if (gasSaleFee === "invalid") {
       return NextResponse.json({ error: "Le prix du service de vente de gaz est invalide" }, { status: 400 })
+    }
+
+    const consigneFee = parseOptionalFee(body.consigneFee)
+    if (consigneFee === "invalid") {
+      return NextResponse.json({ error: "Le prix du service de consigne est invalide" }, { status: 400 })
     }
 
     const exchangeBrands = cleanCatalogValues(body.exchangeBrands, MAX_VENDOR_BRANDS).filter(
@@ -198,12 +235,6 @@ export async function POST(req: NextRequest) {
     const gasSaleFormats = cleanCatalogValues(body.gasSaleFormats, MAX_VENDOR_FORMATS).filter(
       (format) => format.length <= 30
     )
-
-    const consigneEnabled = typeof body.consigneEnabled === "boolean" ? body.consigneEnabled : false
-    const consigneFee = parseOptionalFee(body.consigneFee)
-    if (consigneFee === "invalid") {
-      return NextResponse.json({ error: "Le prix du service de consigne est invalide" }, { status: 400 })
-    }
     const consigneBrands = cleanCatalogValues(body.consigneBrands, MAX_VENDOR_BRANDS).filter(
       (brand) => brand.length <= 50
     )
@@ -212,7 +243,8 @@ export async function POST(req: NextRequest) {
     )
 
     // Validation stricte des tarifs avant toute écriture (400 si invalide).
-    const consigneValidation = validateDepotTarifs(body.consigneTarifs, "d'échange")
+    const consigneTarifsInput = body.consigneTarifs ?? body.exchangeTarifs
+    const consigneValidation = validateDepotTarifs(consigneTarifsInput, "d'échange")
     if (!consigneValidation.ok) {
       return NextResponse.json({ error: consigneValidation.error }, { status: 400 })
     }
@@ -237,21 +269,24 @@ export async function POST(req: NextRequest) {
       brands,
       formats,
       deliveryEnabled,
-      deliveryFee: deliveryEnabled ? deliveryFee : 0,
+      deliveryFee: finalDeliveryFee,
+      deliveryDescription,
       exchangeEnabled,
-      exchangeFee: exchangeEnabled ? exchangeFee : null,
-      exchangeBrands: exchangeEnabled ? exchangeBrands : [],
-      exchangeFormats: exchangeEnabled ? exchangeFormats : [],
+      // Configuration conservée même service désactivé (non présentée aux
+      // clients tant que l'interrupteur est éteint).
+      exchangeFee,
+      exchangeBrands,
+      exchangeFormats,
       gasSaleEnabled,
-      gasSaleFee: gasSaleEnabled ? gasSaleFee : null,
-      gasSaleBrands: gasSaleEnabled ? gasSaleBrands : [],
-      gasSaleFormats: gasSaleEnabled ? gasSaleFormats : [],
+      gasSaleFee,
+      gasSaleBrands,
+      gasSaleFormats,
       consigneEnabled,
-      consigneFee: consigneEnabled ? consigneFee : null,
-      consigneBrands: consigneEnabled ? consigneBrands : [],
-      consigneFormats: consigneEnabled ? consigneFormats : [],
+      consigneFee,
+      consigneBrands,
+      consigneFormats,
       vendorId: user.id,
-      isActive: true,
+      isActive,
       createdAt: now,
       updatedAt: now,
     })
@@ -288,6 +323,7 @@ export async function POST(req: NextRequest) {
       formats: "formats",
       deliveryEnabled: "delivery_enabled",
       deliveryFee: "delivery_fee",
+      deliveryDescription: "delivery_description",
       exchangeEnabled: "exchange_enabled",
       exchangeFee: "exchange_fee",
       exchangeBrands: "exchange_brands",
@@ -349,7 +385,7 @@ export async function POST(req: NextRequest) {
     `)
 
     // 2bis. Insérer les tarifs de services (consignation et vente complète)
-    if (body.consigneTarifs !== undefined) {
+    if (consigneTarifsInput !== undefined) {
       await syncDepotTarifs(pointId, consigneValidation.tarifs, "consigne", now)
     }
     if (body.gasSaleTarifs !== undefined) {

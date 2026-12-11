@@ -210,14 +210,7 @@ export default function DisponibiliteDetailPage() {
     return (
       <div className="p-8">
         <p className="text-destructive">{error}</p>
-        <Button
-          size="sm"
-          variant="outline"
-          className="mt-4"
-          onClick={() => (window.location.href = "/dashboard/vendeur/disponibilites")}
-        >
-          Retour aux disponibilités
-        </Button>
+        {/* Le retour à la liste est fourni par la navigation du shell. */}
       </div>
     )
   }

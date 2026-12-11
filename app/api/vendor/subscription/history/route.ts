@@ -1,85 +1,189 @@
 import { NextResponse } from "next/server"
 import { db } from "@/db"
-import { vendorSubscription, paymentTransaction } from "@/db/schema"
-import { eq, desc } from "drizzle-orm"
+import { paymentTransaction, vendorSubscription } from "@/db/schema"
+import { desc, eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { checkVendorAccess } from "@/lib/vendor-access"
+import { withTransientRetry } from "@/lib/transient-retry"
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" }
+
+type SubscriptionApiStatus =
+  | "active"
+  | "inactive"
+  | "past_due"
+  | "cancelled"
+  | "missing"
+
+/**
+ * Historique d'abonnement du vendeur.
+ *
+ * Les paiements et les champs détaillés de la ligne payante restent lus
+ * ici, mais le statut affiché (`display`, `promo`, `hasAccess`) vient de
+ * la vérification centrale `checkVendorAccess` : un vendeur en accès
+ * promotionnel n'y est jamais présenté comme un abonné payant expiré ou
+ * sans abonnement. Réponse en `no-store` pour toujours refléter Neon.
+ */
 export async function GET() {
   try {
     const auth = await getProUser()
     if (!auth) {
-      return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+      return NextResponse.json(
+        { error: "Non authentifié" },
+        { status: 401, headers: NO_STORE_HEADERS }
+      )
     }
     const { user, role } = auth
     if (role !== "vendor") {
-      return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
+      return NextResponse.json(
+        { error: "Accès réservé aux vendeurs" },
+        { status: 403, headers: NO_STORE_HEADERS }
+      )
     }
 
-    // Fetch current subscription
-    const [sub] = await db
-      .select()
-      .from(vendorSubscription)
-      .where(eq(vendorSubscription.vendorId, user.id))
-      .limit(1)
+    const [access, subRows, payments] = await Promise.all([
+      withTransientRetry(() => checkVendorAccess(user.id), {
+        attempts: 2,
+        delayMs: 150,
+        retryOnTimeout: true,
+      }),
+      db
+        .select({
+          id: vendorSubscription.id,
+          currentPeriodEnd: vendorSubscription.currentPeriodEnd,
+          cancelledAt: vendorSubscription.cancelledAt,
+          lastPaymentAt: vendorSubscription.lastPaymentAt,
+          lastPaymentReference: vendorSubscription.lastPaymentReference,
+          amount: vendorSubscription.amount,
+          currency: vendorSubscription.currency,
+          createdAt: vendorSubscription.createdAt,
+          updatedAt: vendorSubscription.updatedAt,
+        })
+        .from(vendorSubscription)
+        .where(eq(vendorSubscription.vendorId, user.id))
+        .limit(1),
+      db
+        .select({
+          id: paymentTransaction.id,
+          geniuspayReference: paymentTransaction.geniuspayReference,
+          geniuspayId: paymentTransaction.geniuspayId,
+          amount: paymentTransaction.amount,
+          currency: paymentTransaction.currency,
+          fees: paymentTransaction.fees,
+          netAmount: paymentTransaction.netAmount,
+          status: paymentTransaction.status,
+          paymentMethod: paymentTransaction.paymentMethod,
+          paymentProvider: paymentTransaction.paymentProvider,
+          customerName: paymentTransaction.customerName,
+          customerEmail: paymentTransaction.customerEmail,
+          customerPhone: paymentTransaction.customerPhone,
+          initiatedAt: paymentTransaction.initiatedAt,
+          completedAt: paymentTransaction.completedAt,
+          webhookReceivedAt: paymentTransaction.webhookReceivedAt,
+          webhookVerified: paymentTransaction.webhookVerified,
+          environment: paymentTransaction.environment,
+        })
+        .from(paymentTransaction)
+        .where(eq(paymentTransaction.vendorId, user.id))
+        .orderBy(desc(paymentTransaction.initiatedAt))
+        .limit(50),
+    ])
 
-    // Fetch payment history
-    const payments = await db
-      .select()
-      .from(paymentTransaction)
-      .where(eq(paymentTransaction.vendorId, user.id))
-      .orderBy(desc(paymentTransaction.initiatedAt))
-      .limit(50)
-
+    const sub = subRows[0]
+    const paid = access.subscription
     const now = new Date()
-    const periodEnd = sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null
-    const daysRemaining = periodEnd ? Math.ceil((periodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null
 
-    const subscriptionStatus = sub?.status ?? "missing"
-    let status: "active" | "inactive" | "past_due" | "cancelled" | "missing" = subscriptionStatus as "active" | "inactive" | "past_due" | "cancelled" | "missing"
-    if (sub && status === "active" && periodEnd && periodEnd <= now) {
+    let status: SubscriptionApiStatus
+    if (!paid) {
+      status = "missing"
+    } else if (access.display.kind === "paid_active") {
+      status = "active"
+    } else if (paid.status === "cancelled") {
+      status = "cancelled"
+    } else if (paid.status === "past_due") {
       status = "past_due"
+    } else if (paid.status === "active") {
+      status = "past_due"
+    } else {
+      status = "inactive"
     }
 
-    return NextResponse.json({
-      subscription: sub
-        ? {
-            id: sub.id,
-            status,
-            currentPeriodStart: sub.currentPeriodStart?.toISOString() ?? null,
-            currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
-            cancelledAt: sub.cancelledAt?.toISOString() ?? null,
-            lastPaymentAt: sub.lastPaymentAt?.toISOString() ?? null,
-            lastPaymentReference: sub.lastPaymentReference ?? null,
-            amount: sub.amount,
-            currency: sub.currency,
-            createdAt: sub.createdAt.toISOString(),
-            updatedAt: sub.updatedAt.toISOString(),
-            daysRemaining,
-          }
-        : null,
-      payments: payments.map((p) => ({
-        id: p.id,
-        geniuspayReference: p.geniuspayReference,
-        geniuspayId: p.geniuspayId,
-        amount: p.amount,
-        currency: p.currency,
-        fees: p.fees,
-        netAmount: p.netAmount,
-        status: p.status,
-        paymentMethod: p.paymentMethod,
-        paymentProvider: p.paymentProvider,
-        customerName: p.customerName,
-        customerEmail: p.customerEmail,
-        customerPhone: p.customerPhone,
-        initiatedAt: p.initiatedAt.toISOString(),
-        completedAt: p.completedAt?.toISOString() ?? null,
-        webhookReceivedAt: p.webhookReceivedAt?.toISOString() ?? null,
-        webhookVerified: p.webhookVerified,
-        environment: p.environment,
-      })),
-    })
+    const promo = access.promo
+    const promoStatus = !promo
+      ? null
+      : promo.isActive
+        ? "active"
+        : promo.periodEnd && promo.periodEnd <= now
+          ? "expired"
+          : promo.status
+
+    return NextResponse.json(
+      {
+        hasAccess: access.hasAccess,
+        accessSource: access.accessSource,
+        display: access.display,
+        promo: promo
+          ? {
+              status: promoStatus,
+              periodStart: promo.periodStart?.toISOString() ?? null,
+              periodEnd: promo.periodEnd?.toISOString() ?? null,
+              durationDays: promo.durationDays,
+              daysRemaining:
+                promo.periodEnd && promo.isActive
+                  ? Math.ceil(
+                      (promo.periodEnd.getTime() - now.getTime()) /
+                        (1000 * 60 * 60 * 24)
+                    )
+                  : null,
+            }
+          : null,
+        subscription: sub
+          ? {
+              id: sub.id,
+              status,
+              currentPeriodStart: paid?.currentPeriodStart?.toISOString() ?? null,
+              currentPeriodEnd: paid?.currentPeriodEnd?.toISOString() ?? null,
+              cancelledAt: sub.cancelledAt?.toISOString() ?? null,
+              lastPaymentAt: sub.lastPaymentAt?.toISOString() ?? null,
+              lastPaymentReference: sub.lastPaymentReference ?? null,
+              amount: sub.amount,
+              currency: sub.currency,
+              createdAt: sub.createdAt.toISOString(),
+              updatedAt: sub.updatedAt.toISOString(),
+              daysRemaining:
+                access.display.kind === "paid_active"
+                  ? access.display.daysRemaining
+                  : null,
+            }
+          : null,
+        payments: payments.map((p) => ({
+          id: p.id,
+          geniuspayReference: p.geniuspayReference,
+          geniuspayId: p.geniuspayId,
+          amount: p.amount,
+          currency: p.currency,
+          fees: p.fees,
+          netAmount: p.netAmount,
+          status: p.status,
+          paymentMethod: p.paymentMethod,
+          paymentProvider: p.paymentProvider,
+          customerName: p.customerName,
+          customerEmail: p.customerEmail,
+          customerPhone: p.customerPhone,
+          initiatedAt: p.initiatedAt.toISOString(),
+          completedAt: p.completedAt?.toISOString() ?? null,
+          webhookReceivedAt: p.webhookReceivedAt?.toISOString() ?? null,
+          webhookVerified: p.webhookVerified,
+          environment: p.environment,
+        })),
+      },
+      { headers: NO_STORE_HEADERS }
+    )
   } catch (err) {
     console.error("[vendor/subscription/history] error:", err)
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
+    return NextResponse.json(
+      { error: "Erreur serveur" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    )
   }
 }

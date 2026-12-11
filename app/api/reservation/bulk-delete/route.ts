@@ -3,13 +3,30 @@ import { auth } from "@/lib/auth"
 import { db } from "@/db"
 import { reservation, disponibilite } from "@/db/schema"
 import { eq, and, inArray, sql } from "drizzle-orm"
-import { invalidateOnReservationChange } from "@/lib/server-cache"
+import {
+  invalidateOnReservationChange,
+  invalidateOnAvailabilityChange,
+} from "@/lib/server-cache"
 
 type ReservationToDelete = {
   id: string
   disponibiliteId: string | null
   quantity: number
   status: string
+}
+
+type BulkDeleteBody = {
+  ids?: string[]
+  all?: boolean
+  /**
+   * "client" (défaut, historique) : seules les réservations de l'utilisateur,
+   * statuts terminés uniquement.
+   * "vendor" : seules les réservations dont l'utilisateur est le vendeur,
+   * tous statuts (mêmes règles que DELETE /api/reservation/[id] côté vendeur :
+   * tout supprimer, y compris collected). Le filtre vendorId garantit que
+   * l'appelant ne peut supprimer que ses propres réservations.
+   */
+  scope?: "client" | "vendor"
 }
 
 /** Libère le stock en une mise à jour par disponibilité, jamais une par réservation. */
@@ -43,60 +60,102 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json().catch(() => null)) as { ids?: string[]; all?: boolean } | null
+    const body = (await req.json().catch(() => null)) as BulkDeleteBody | null
 
     if (!body) {
       return NextResponse.json({ error: "Requête invalide" }, { status: 400 })
     }
 
-    const whereBase = eq(reservation.userId, session.user.id)
-    // Seules les réservations terminées peuvent être supprimées par le client
+    const userId = session.user.id
+    const isVendorScope = body.scope === "vendor"
+
+    // Périmètre de propriété : le client ne supprime que ses réservations,
+    // le vendeur uniquement celles de ses points de vente. Aucun mélange.
+    const whereBase = isVendorScope
+      ? eq(reservation.vendorId, userId)
+      : eq(reservation.userId, userId)
+
+    // Seules les réservations terminées peuvent être supprimées par le client.
+    // Le vendeur peut tout supprimer (y compris collected), comme en unitaire.
     const allowedStatuses = ["confirmed", "cancelled", "expired"]
-    const statusCondition = inArray(reservation.status, allowedStatuses)
+    const statusCondition = isVendorScope
+      ? undefined
+      : inArray(reservation.status, allowedStatuses)
+
+    const scopeConditions = statusCondition ? [whereBase, statusCondition] : [whereBase]
+
+    async function invalidateCaches() {
+      if (isVendorScope) {
+        await invalidateOnReservationChange(userId, userId)
+        await invalidateOnAvailabilityChange(userId)
+      } else {
+        await invalidateOnReservationChange(userId)
+      }
+    }
+
+    const selectColumns = {
+      id: reservation.id,
+      disponibiliteId: reservation.disponibiliteId,
+      quantity: reservation.quantity,
+      status: reservation.status,
+    }
 
     if (body.all === true) {
       // Récupérer les réservations à supprimer pour libérer le stock
       const toDelete = await db
-        .select({ 
-          id: reservation.id, 
-          disponibiliteId: reservation.disponibiliteId, 
-          quantity: reservation.quantity, 
-          status: reservation.status 
-        })
+        .select(selectColumns)
         .from(reservation)
-        .where(and(whereBase, statusCondition))
+        .where(and(...scopeConditions))
 
       if (toDelete.length === 0) {
-        return NextResponse.json({ ok: true, message: "Aucune réservation éligible à supprimer", count: 0 })
+        return NextResponse.json({
+          ok: true,
+          message: "Aucune réservation éligible à supprimer",
+          count: 0,
+          deletedIds: [],
+        })
       }
 
       // Libérer le stock en une seule passe groupée par disponibilité
       await releaseReservedStock(toDelete)
 
-      // Supprimer toutes les réservations éligibles
+      // Supprimer toutes les réservations éligibles du périmètre
       const deleted = await db
         .delete(reservation)
-        .where(and(whereBase, inArray(reservation.status, allowedStatuses)))
+        .where(and(...scopeConditions))
         .returning({ id: reservation.id })
 
-      await invalidateOnReservationChange(session.user.id)
-      return NextResponse.json({ ok: true, message: `${deleted.length} réservation(s) supprimée(s)`, count: deleted.length })
+      await invalidateCaches()
+      return NextResponse.json({
+        ok: true,
+        message: `${deleted.length} réservation(s) supprimée(s)`,
+        count: deleted.length,
+        deletedIds: deleted.map((row) => row.id),
+      })
     }
 
-    if (body.ids && body.ids.length > 0) {
-      // Supprimer des IDs spécifiques (seulement si éligibles)
+    const requestedIds = Array.isArray(body.ids)
+      ? [...new Set(body.ids.filter((id): id is string => typeof id === "string" && id.length > 0))]
+      : []
+
+    if (requestedIds.length > 0) {
+      // Supprimer des IDs spécifiques, uniquement dans le périmètre de l'appelant
+      const idConditions = statusCondition
+        ? [whereBase, inArray(reservation.id, requestedIds), statusCondition]
+        : [whereBase, inArray(reservation.id, requestedIds)]
+
       const toDelete = await db
-        .select({ 
-          id: reservation.id, 
-          disponibiliteId: reservation.disponibiliteId, 
-          quantity: reservation.quantity, 
-          status: reservation.status 
-        })
+        .select(selectColumns)
         .from(reservation)
-        .where(and(whereBase, inArray(reservation.id, body.ids), inArray(reservation.status, ["confirmed", "cancelled", "expired"])))
+        .where(and(...idConditions))
 
       if (toDelete.length === 0) {
-        return NextResponse.json({ ok: true, message: "Aucune réservation éligible à supprimer", count: 0 })
+        return NextResponse.json({
+          ok: true,
+          message: "Aucune réservation éligible à supprimer",
+          count: 0,
+          deletedIds: [],
+        })
       }
 
       // Libérer le stock en une seule passe groupée par disponibilité
@@ -104,12 +163,18 @@ export async function POST(req: NextRequest) {
 
       const idsToDelete = toDelete.map((d) => d.id)
 
-      await db
+      const deleted = await db
         .delete(reservation)
         .where(and(whereBase, inArray(reservation.id, idsToDelete)))
+        .returning({ id: reservation.id })
 
-      await invalidateOnReservationChange(session.user.id)
-      return NextResponse.json({ ok: true, message: `${idsToDelete.length} réservation(s) supprimée(s)`, count: idsToDelete.length })
+      await invalidateCaches()
+      return NextResponse.json({
+        ok: true,
+        message: `${deleted.length} réservation(s) supprimée(s)`,
+        count: deleted.length,
+        deletedIds: deleted.map((row) => row.id),
+      })
     }
 
     return NextResponse.json({ error: "Aucun ID fourni" }, { status: 400 })

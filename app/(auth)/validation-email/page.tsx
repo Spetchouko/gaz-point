@@ -371,7 +371,7 @@ function ValidationEmailContent() {
                     onClick={renvoyerCode}
                     className="text-sm text-primary hover:underline font-medium"
                   >
-                    Vous n&apos;avez pas reçu le code ? Renvoyer un code
+                    Vous n'avez pas reçu le code ? Renvoyer un code
                   </button>
                 )}
               </div>

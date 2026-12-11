@@ -348,8 +348,8 @@ export function ReservationModal({
               </div>
 
               <p className="text-xs leading-relaxed text-green-700 bg-green-50 rounded-lg p-3 border border-green-200">
-                <strong>Paiement au dépôt :</strong> Le paiement s&apos;effectue directement aupr&egrave;s du vendeur, au d&eacute;p&ocirc;t, 
-                apr&egrave;s pr&eacute;sentation de votre num&eacute;ro de r&eacute;servation. Aucun paiement n&apos;est effectu&eacute; sur la plateforme.
+                <strong>Paiement au dépôt :</strong> Le paiement s'effectue directement auprès du vendeur, au dépôt, 
+                après présentation de votre numéro de réservation. Aucun paiement n'est effectué sur la plateforme.
               </p>
             </div>
 

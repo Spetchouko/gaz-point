@@ -293,14 +293,14 @@ function PaiementSuccesContent() {
               Paiement non abouti
             </CardTitle>
             <CardDescription>
-              CamPay a confirmé un échec ou une annulation : votre abonnement n&apos;a pas été
+              CamPay a confirmé un échec ou une annulation : votre abonnement n'a pas été
               activé.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-center">
             <div className="rounded-lg bg-destructive/5 p-4 border border-destructive/20">
               <p className="text-sm text-destructive font-medium">
-                Aucun montant n&apos;a été débité ou le paiement a échoué.
+                Aucun montant n'a été débité ou le paiement a échoué.
               </p>
               <p className="text-xs text-muted-foreground mt-1">
                 Vous pouvez réessayer à tout moment.
@@ -401,7 +401,7 @@ function PaiementSuccesContent() {
               <dd className="font-semibold tabular-nums">{formatDate(paidAt)}</dd>
             </div>
             <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <dt className="text-muted-foreground">Durée de l&apos;abonnement</dt>
+              <dt className="text-muted-foreground">Durée de l'abonnement</dt>
               <dd className="font-semibold tabular-nums">{durationDays} jours</dd>
             </div>
           </dl>

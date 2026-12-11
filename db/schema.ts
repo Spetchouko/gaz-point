@@ -119,6 +119,8 @@ export const pointDeVente = pgTable(
     // Services configuration
     deliveryEnabled: boolean("delivery_enabled").default(false).notNull(),
     deliveryFee: integer("delivery_fee").default(0).notNull(), // FCFA
+    // Conditions de livraison saisies par le vendeur (migration 0026, facultatif).
+    deliveryDescription: text("delivery_description"),
     exchangeEnabled: boolean("exchange_enabled").default(false).notNull(),
     exchangeFee: integer("exchange_fee"), // FCFA, null si non renseigné
     exchangeBrands: text("exchange_brands").array().default([]), // Marques acceptées pour l'échange
@@ -204,6 +206,25 @@ export const brand = pgTable(
 );
 
 /**
+ * Catalogue durable des grammages proposables dans « Mes services ».
+ *
+ * Équivalent de `brand` pour les grammages : les valeurs initiales sont
+ * seedées par la migration 0026 et un vendeur peut en ajouter une nouvelle,
+ * réutilisable ensuite par tous les formulaires de services. `nameKey`
+ * garantit l'absence de doublon en ignorant casse et espaces.
+ */
+export const gasFormat = pgTable(
+  "gas_format",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(), // libellé affiché (première saisie conservée)
+    nameKey: text("name_key").notNull(), // clé normalisée pour l'unicité
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("gas_format_name_key_idx").on(table.nameKey)]
+);
+
+/**
  * Tarifs de services par marque et grammage pour un point de vente.
  *
  * Remplace le système de prix unique (consigneFee, gasSaleFee) par une liste
@@ -222,6 +243,10 @@ export const pointDeVenteTarif = pgTable(
     serviceType: text("service_type").notNull(), // 'consigne' | 'gas_sale'
     brand: text("brand").notNull(), // marque de la bouteille
     format: text("format").notNull(), // grammage ex: '6 kg', '12,5 kg'
+    // Clés normalisées (casse/espaces ignorés) pour l'unicité applicative et
+    // base, cohérente avec le formulaire vendeur (migration 0026).
+    brandKey: text("brand_key").notNull(),
+    formatKey: text("format_key").notNull(),
     price: integer("price").notNull(), // prix en FCFA
     /** Visibilité côté client : false = masqué (jamais supprimé). */
     isActive: boolean("is_active").default(true).notNull(),
@@ -237,6 +262,12 @@ export const pointDeVenteTarif = pgTable(
       table.serviceType,
       table.brand,
       table.format
+    ),
+    uniqueIndex("point_de_vente_tarif_key_unique_idx").on(
+      table.pointDeVenteId,
+      table.serviceType,
+      table.brandKey,
+      table.formatKey
     ),
     index("point_de_vente_tarif_point_idx").on(table.pointDeVenteId),
     index("point_de_vente_tarif_service_idx").on(table.serviceType),
@@ -753,7 +784,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating },
   (r) => ({
     user: {
       sessions: r.many.session(),

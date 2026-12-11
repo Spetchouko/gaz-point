@@ -515,7 +515,7 @@ export default function HistoriquePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Historique</h1>
           <p className="text-muted-foreground">
-            Consultez l&apos;historique de vos recherches et réservations
+            Consultez l'historique de vos recherches et réservations
           </p>
         </div>
       </div>
@@ -634,7 +634,7 @@ export default function HistoriquePage() {
         <Card className="border border-border shadow-sm rounded-lg" aria-live="polite">
           <CardContent className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
             <Spinner size="md" />
-            Chargement de l&apos;historique…
+            Chargement de l'historique…
           </CardContent>
         </Card>
       )}

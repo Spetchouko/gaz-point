@@ -2,9 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import Link from "next/link"
-import { ArrowLeft, Loader2, AlertCircle, CheckCircle } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { Loader2, AlertCircle, CheckCircle } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AdminPageHeader } from "@/app/_components/dashboard/admin"
 import { PubliciteForm, type PubliciteFormValues } from "@/app/_components/publicite/PubliciteForm"
@@ -145,9 +143,6 @@ export default function AdminPubliciteModifierPage() {
                 <p className="text-sm text-muted-foreground mt-1">L'annonce a peut-être été supprimée ou n'existe pas.</p>
               </div>
             </div>
-            <div className="mt-4">
-              <Link href="/dashboard/admin/publicite"><Button variant="outline"><ArrowLeft className="size-4 mr-2" /> Retour aux publicités</Button></Link>
-            </div>
           </CardContent>
         </Card>
       </div>
@@ -204,13 +199,6 @@ export default function AdminPubliciteModifierPage() {
         title="Modifier l'annonce publicitaire"
         subtitle="Parcours en 5 étapes — aperçu temps réel à droite. Le statut de publication est conservé."
         icon={<span className="size-5">✏️</span>}
-        actions={
-          <Link href="/dashboard/admin/publicite">
-            <Button variant="outline" size="sm">
-              <ArrowLeft className="size-4 mr-2" /> Retour aux publicités
-            </Button>
-          </Link>
-        }
       />
 
       <PubliciteForm

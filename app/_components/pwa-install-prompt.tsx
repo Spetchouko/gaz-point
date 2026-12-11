@@ -98,7 +98,7 @@ export function PwaInstallPrompt() {
 
   return (
     <div
-      className="fixed bottom-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md sm:p-6 animate-in fade-in slide-in-from-bottom-4 duration-300"
+      className="fixed inset-x-4 bottom-4 z-50 mx-auto w-auto max-w-md rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md sm:p-6 animate-in fade-in slide-in-from-bottom-4 duration-300"
       role="dialog"
       aria-label="Installer GazPoints"
     >

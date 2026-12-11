@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic"
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { Search, Package, AlertCircle, ArrowLeft, Store, User, Truck, Loader2, Trash2, Edit2, MapPin, Shield, ShieldCheck, ShieldAlert, Building2, ChevronLeft, ChevronRight, Package as PackageIcon } from "lucide-react"
+import { Search, Package, AlertCircle, ArrowLeft, Store, User, Truck, Loader2, Trash2, Edit2, MapPin, Shield, ShieldCheck, ShieldAlert, Building2, ChevronRight, Package as PackageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -257,15 +257,10 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
             <div>
               <h2 className="text-lg font-semibold text-destructive">Point de vente introuvable</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Ce point de vente n&apos;existe plus ou a été supprimé.
+                Ce point de vente n'existe plus ou a été supprimé.
               </p>
             </div>
           </div>
-          <Link href="/dashboard/admin/points-de-vente">
-            <Button variant="outline" className="mt-4">
-              <ArrowLeft className="size-4 mr-2" /> Retour à la liste
-            </Button>
-          </Link>
         </div>
       </div>
     )
@@ -275,10 +270,6 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
     <div className="admin-section">
       <div className="admin-page-header">
         <div>
-          <Link href="/dashboard/admin/points-de-vente" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-4">
-            <ChevronLeft className="size-4" />
-            Retour à la liste
-          </Link>
           <h1 className="admin-page-title">{point.name}</h1>
           <p className="admin-page-subtitle">{point.district} • {point.address}</p>
         </div>

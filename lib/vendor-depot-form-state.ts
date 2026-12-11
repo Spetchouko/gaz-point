@@ -2,6 +2,15 @@ import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 
 export type DepotFormMode = "create" | "edit"
 
+/** Proposition tarifaire saisie dans le formulaire (prix en chaîne pendant la saisie). */
+export type DepotTarifForm = {
+  /** Identifiant DB si la proposition est déjà enregistrée. */
+  id?: string
+  brand: string
+  format: string
+  price: string
+}
+
 export type DepotFormState = {
   name: string
   district: string
@@ -11,6 +20,7 @@ export type DepotFormState = {
   formats: string[]
   deliveryEnabled: boolean
   deliveryFee: string
+  deliveryDescription: string
   exchangeEnabled: boolean
   exchangeFee: string
   exchangeBrands: string[]
@@ -19,6 +29,13 @@ export type DepotFormState = {
   gasSaleFee: string
   gasSaleBrands: string[]
   gasSaleFormats: string[]
+  consigneEnabled: boolean
+  consigneFee: string
+  consigneBrands: string[]
+  consigneFormats: string[]
+  consigneTarifs: DepotTarifForm[]
+  exchangeTarifs: DepotTarifForm[]
+  gasSaleTarifs: DepotTarifForm[]
 }
 
 // Official GazPoints brand list (source: lib/gas-brands.ts OFFICIAL_GAS_BRANDS)
@@ -63,6 +80,7 @@ const EMPTY_DEPOT_FORM: DepotFormState = {
   formats: [],
   deliveryEnabled: false,
   deliveryFee: "",
+  deliveryDescription: "",
   exchangeEnabled: false,
   exchangeFee: "",
   exchangeBrands: [],
@@ -71,6 +89,24 @@ const EMPTY_DEPOT_FORM: DepotFormState = {
   gasSaleFee: "",
   gasSaleBrands: [],
   gasSaleFormats: [],
+  consigneEnabled: false,
+  consigneFee: "",
+  consigneBrands: [],
+  consigneFormats: [],
+  consigneTarifs: [],
+  exchangeTarifs: [],
+  gasSaleTarifs: [],
+}
+
+function toDepotTarifForms(
+  tarifs: { id?: string; brand: string; format: string; price: number }[] | undefined
+): DepotTarifForm[] {
+  return (tarifs ?? []).map((t) => ({
+    id: t.id,
+    brand: t.brand,
+    format: t.format,
+    price: String(t.price),
+  }))
 }
 
 /**
@@ -95,6 +131,7 @@ export function buildDepotFormState(
     formats: [...(depot.formats ?? [])],
     deliveryEnabled: Boolean(depot.deliveryEnabled),
     deliveryFee: depot.deliveryFee != null ? String(depot.deliveryFee) : "",
+    deliveryDescription: depot.deliveryDescription ?? "",
     exchangeEnabled: Boolean(depot.exchangeEnabled),
     exchangeFee: depot.exchangeFee != null ? String(depot.exchangeFee) : "",
     exchangeBrands: [...(depot.exchangeBrands ?? [])],
@@ -103,5 +140,12 @@ export function buildDepotFormState(
     gasSaleFee: depot.gasSaleFee != null ? String(depot.gasSaleFee) : "",
     gasSaleBrands: [...(depot.gasSaleBrands ?? [])],
     gasSaleFormats: [...(depot.gasSaleFormats ?? [])],
+    consigneEnabled: Boolean(depot.consigneEnabled),
+    consigneFee: depot.consigneFee != null ? String(depot.consigneFee) : "",
+    consigneBrands: [...(depot.consigneBrands ?? [])],
+    consigneFormats: [...(depot.consigneFormats ?? [])],
+    consigneTarifs: toDepotTarifForms(depot.consigneTarifs),
+    exchangeTarifs: toDepotTarifForms(depot.consigneTarifs),
+    gasSaleTarifs: toDepotTarifForms(depot.gasSaleTarifs),
   }
 }

@@ -40,6 +40,8 @@ export type VendorDepotDto = {
   formats: string[]
   deliveryEnabled: boolean
   deliveryFee: number
+  /** Conditions de livraison saisies par le vendeur (facultatif). */
+  deliveryDescription: string | null
   exchangeEnabled: boolean
   exchangeFee: number | null
   exchangeBrands: string[]
@@ -63,6 +65,8 @@ export type VendorDepotDto = {
   ratingAverage: number | null
   ratingCount: number
   badge: "none" | "evalue" | "recommande" | "excellent"
+  // Nombre de disponibilités rattachées à ce point de vente
+  availableCount: number
 }
 
 // Keep existing VendorOverviewData type (backward compatible)
@@ -581,6 +585,8 @@ export type VendorReservationDto = {
   clientPhone: string | null
   pointId: string
   pointName: string | null
+  pointDistrict: string | null
+  pointAddress: string | null
   brand: string
   format: string
   quantity: number
@@ -592,6 +598,13 @@ export type VendorReservationDto = {
   collectedAt: string | null
   cancelledAt: string | null
   depotAmount: number | null
+  reservationFee: number | null
+  deliveryFee: number | null
+  gasPrice: number | null
+  exchangeFee: number | null
+  gasSaleFee: number | null
+  deliveryMode: "pickup" | "delivery" | null
+  cancellationDeadline: string | null
 }
 
 export type VendorProfileDto = {
@@ -611,15 +624,13 @@ export async function getVendorReservations(
   limit = 50,
   offset = 0
 ): Promise<{
-  reservations: (VendorReservationDto & { depotAmount: number | null })[]
+  reservations: VendorReservationDto[]
   total: number
   hasMore: boolean
 }> {
   try {
     const now = new Date()
 
-    // Requête unique : le filtre vendorId suffit, pas besoin de requête séparée
-    // pour les pointIds. Le leftJoin sur point_de_vente ne sélectionne que le nom.
     const [totalResult, rows] = await Promise.all([
       db
         .select({ value: count() })
@@ -643,7 +654,16 @@ export async function getVendorReservations(
           collectedAt: reservation.collectedAt,
           cancelledAt: reservation.cancelledAt,
           depotAmount: reservation.depotAmount,
+          reservationFee: reservation.reservationFee,
+          deliveryFee: reservation.deliveryFee,
+          gasPrice: reservation.gasPrice,
+          exchangeFee: reservation.exchangeFee,
+          gasSaleFee: reservation.gasSaleFee,
+          deliveryMode: reservation.deliveryMode,
+          cancellationDeadline: reservation.cancellationDeadline,
           pointName: pointDeVente.name,
+          pointDistrict: pointDeVente.district,
+          pointAddress: pointDeVente.address,
         })
         .from(reservation)
         .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
@@ -664,6 +684,8 @@ export async function getVendorReservations(
         clientPhone: row.clientPhone ?? null,
         pointId: row.pointId,
         pointName: row.pointName ?? null,
+        pointDistrict: row.pointDistrict ?? null,
+        pointAddress: row.pointAddress ?? null,
         brand: row.brand,
         format: row.format,
         quantity: row.quantity,
@@ -675,6 +697,13 @@ export async function getVendorReservations(
         collectedAt: iso(row.collectedAt),
         cancelledAt: iso(row.cancelledAt),
         depotAmount: row.depotAmount ?? null,
+        reservationFee: row.reservationFee ?? null,
+        deliveryFee: row.deliveryFee ?? null,
+        gasPrice: row.gasPrice ?? null,
+        exchangeFee: row.exchangeFee ?? null,
+        gasSaleFee: row.gasSaleFee ?? null,
+        deliveryMode: (row.deliveryMode as "pickup" | "delivery" | null) ?? null,
+        cancellationDeadline: row.cancellationDeadline ? isoRequired(row.cancellationDeadline) : null,
       })),
       total,
       hasMore,

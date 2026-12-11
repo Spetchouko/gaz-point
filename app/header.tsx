@@ -120,7 +120,7 @@ export function Header() {
                     <DropdownMenuItem asChild>
                       <Link href="/inscription" className="flex items-center gap-2 text-foreground">
                         <UserPlus className="size-4" />
-                        S&apos;inscrire
+                        S'inscrire
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
@@ -203,7 +203,7 @@ export function Header() {
                         className="flex items-center gap-2 rounded-lg px-3 py-3 text-base font-medium transition-colors text-foreground hover:bg-primary hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
                       >
                         <UserPlus className="size-4" />
-                        S&apos;inscrire
+                        S'inscrire
                       </Link>
                       <Link
                         href="/connexion"

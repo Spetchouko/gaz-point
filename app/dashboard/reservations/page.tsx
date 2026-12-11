@@ -588,7 +588,7 @@ function ReservationsPageContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Toute la période</SelectItem>
-                <SelectItem value="today">Aujourd&apos;hui</SelectItem>
+                <SelectItem value="today">Aujourd'hui</SelectItem>
                 <SelectItem value="week">Cette semaine</SelectItem>
                 <SelectItem value="month">Ce mois</SelectItem>
                 <SelectItem value="year">Cette année</SelectItem>
@@ -1022,11 +1022,11 @@ function ReservationsPageContent() {
             <AlertDialogTitle>Supprimer la réservation ?</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDelete
-                ? `La réservation ${confirmDelete.reservationCode} (${confirmDelete.status === "cancelled" ? "annulée" : confirmDelete.status === "confirmed" ? "confirmée" : "expirée"}) sera supprim&eacute;e d&eacute;finitivement de votre historique. Cette action est irr&eacute;versible.`
+                ? `La réservation ${confirmDelete.reservationCode} (${confirmDelete.status === "cancelled" ? "annulée" : confirmDelete.status === "confirmed" ? "confirmée" : "expirée"}) sera supprimée définitivement de votre historique. Cette action est irréversible.`
                 : ""}
               <div className="mt-2 text-xs text-muted-foreground">
-                Note : Les réservations déjà récup&eacute;r&eacute;es (statut &laquo;&nbsp;R&eacute;cup&eacute;r&eacute;e&nbsp;&raquo;) ne peuvent pas &ecirc;tre supprim&eacute;es par le client.
-                Contactez le vendeur si n&eacute;cessaire.
+                Note : Les réservations déjà récupérées (statut «&nbsp;Récupérée&nbsp;») ne peuvent pas être supprimées par le client.
+                Contactez le vendeur si nécessaire.
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

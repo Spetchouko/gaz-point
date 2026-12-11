@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { Loader2, Package, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -33,12 +33,13 @@ type ActionError = {
 const REGISTERED_HREF = "/dashboard/depot/disponibilites-enregistrees"
 
 export function VendorAvailabilityCreate({
-  depot,
+  depots,
   isCompact = false,
-}: { depot: VendorDepotDto | null; isCompact?: boolean }) {
+}: { depots: VendorDepotDto[]; isCompact?: boolean }) {
   const formRef = useRef<HTMLFormElement | null>(null)
-  const [brand, setBrand] = useState(depot?.brands[0] ?? "")
-  const [format, setFormat] = useState(depot?.formats[0] ?? "")
+  const [selectedDepotId, setSelectedDepotId] = useState<string>(depots[0]?.id ?? "")
+  const [brand, setBrand] = useState(depots[0]?.brands[0] ?? "")
+  const [format, setFormat] = useState(depots[0]?.formats[0] ?? "")
   const [quantity, setQuantity] = useState("1")
   const [price, setPrice] = useState("")
   const [note, setNote] = useState("")
@@ -46,6 +47,19 @@ export function VendorAvailabilityCreate({
   const [savingAdd, setSavingAdd] = useState(false)
   const [error, setError] = useState<ActionError | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+
+  const depot = useMemo(
+    () => depots.find((d) => d.id === selectedDepotId) ?? depots[0] ?? null,
+    [depots, selectedDepotId]
+  )
+
+  // When depot changes, reset brand/format to its first values (render-adjust pattern).
+  const [prevDepotId, setPrevDepotId] = useState<string | null>(depot?.id ?? null)
+  if ((depot?.id ?? null) !== prevDepotId) {
+    setPrevDepotId(depot?.id ?? null)
+    setBrand(depot?.brands[0] ?? "")
+    setFormat(depot?.formats[0] ?? "")
+  }
 
   const handleAdd = (event: React.FormEvent) => {
     event.preventDefault()
@@ -92,7 +106,7 @@ export function VendorAvailabilityCreate({
         setPrice("")
         setNote("")
         setSuccess(
-          `${brand} ${format} enregistrée. Retrouvez-la dans « Disponibilités enregistrées ».`
+          `${brand} ${format} enregistrée pour ${depot.name}. Retrouvez-la dans « Disponibilités enregistrées ».`
         )
       } catch (addError) {
         setSuccess(null)
@@ -128,7 +142,7 @@ export function VendorAvailabilityCreate({
             <Button
               variant="ghost"
               size="sm"
-              render={<Link prefetch={false} href={depot ? `/dashboard/depot/points/${depot.id}` : "/dashboard/depot/points/nouveau"}>Gérer mon point de vente</Link>}
+              render={<Link prefetch={false} href={depot ? `/dashboard/depot/points/${depot.id}` : "/dashboard/depot/points/nouveau"}>Gérer mes points de vente</Link>}
             />
           </>
         }
@@ -142,7 +156,7 @@ export function VendorAvailabilityCreate({
         </div>
       )}
 
-      {!depot ? (
+      {!depot || depots.length === 0 ? (
         <VendorSectionCard title="Aucun dépôt configuré">
           <VendorEmptyState
             icon={Package}
@@ -160,16 +174,40 @@ export function VendorAvailabilityCreate({
         <div className="mx-auto max-w-2xl">
           <VendorSectionCard
             title="Nouvelle disponibilité"
-            description="Les marques et grammages proposés sont ceux de votre dépôt."
+            description="Sélectionnez votre dépôt, puis la marque et le grammage à publier."
             contentClassName={isCompact ? "space-y-2.5 p-4" : "space-y-3 p-6"}
           >
             <form ref={formRef} onSubmit={handleAdd} className={isCompact ? "space-y-2.5" : "space-y-3"}>
+              {depots.length > 1 && (
+                <div className="space-y-1">
+                  <Label htmlFor="dispo-depot" className={isCompact ? "text-sm" : undefined}>
+                    Point de vente
+                  </Label>
+                  <Select
+                    value={selectedDepotId}
+                    onValueChange={(value) => setSelectedDepotId(value ?? "")}
+                    disabled={savingAdd}
+                  >
+                    <SelectTrigger id="dispo-depot" className="w-full">
+                      <SelectValue placeholder="Choisir un dépôt" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {depots.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.name} — {d.district}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="dispo-brand" className={isCompact ? "text-sm" : undefined}>Marque</Label>
-                  <Select value={brand} onValueChange={(value) => setBrand(value ?? "")}>
+                  <Select value={brand} onValueChange={(value) => setBrand(value ?? "")} disabled={savingAdd || depot.brands.length === 0}>
                     <SelectTrigger id="dispo-brand" className="w-full">
-                      <SelectValue placeholder="Choisir une marque" />
+                      <SelectValue placeholder={depot.brands.length === 0 ? "Aucune marque déclarée" : "Choisir une marque"} />
                     </SelectTrigger>
                     <SelectContent>
                       {depot.brands.map((item) => (
@@ -179,12 +217,17 @@ export function VendorAvailabilityCreate({
                       ))}
                     </SelectContent>
                   </Select>
+                  {depot.brands.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Modifiez ce dépôt pour y ajouter des marques.
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="dispo-format" className={isCompact ? "text-sm" : undefined}>Grammage</Label>
-                  <Select value={format} onValueChange={(value) => setFormat(value ?? "")}>
+                  <Select value={format} onValueChange={(value) => setFormat(value ?? "")} disabled={savingAdd || depot.formats.length === 0}>
                     <SelectTrigger id="dispo-format" className="w-full">
-                      <SelectValue placeholder="Choisir un grammage" />
+                      <SelectValue placeholder={depot.formats.length === 0 ? "Aucun grammage déclaré" : "Choisir un grammage"} />
                     </SelectTrigger>
                     <SelectContent>
                       {depot.formats.map((item) => (
@@ -194,6 +237,11 @@ export function VendorAvailabilityCreate({
                       ))}
                     </SelectContent>
                   </Select>
+                  {depot.formats.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Modifiez ce dépôt pour y ajouter des grammages.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -229,7 +277,7 @@ export function VendorAvailabilityCreate({
                 <Label htmlFor="dispo-note" className={isCompact ? "text-sm" : undefined}>Note</Label>
                 <Textarea
                   id="dispo-note"
-                  rows={isCompact ? 2 : 2}
+                  rows={2}
                   maxLength={500}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
@@ -239,7 +287,7 @@ export function VendorAvailabilityCreate({
               </div>
 
               <div className={isCompact ? "flex items-center justify-between rounded-lg border border-border px-2.5 py-1.5" : "flex items-center justify-between rounded-lg border border-border px-3 py-2"}>
-                <Label htmlFor="dispo-status" className={isCompact ? "text-xs" : "text-xs"}>
+                <Label htmlFor="dispo-status" className="text-xs">
                   Publier immédiatement
                 </Label>
                 <Switch

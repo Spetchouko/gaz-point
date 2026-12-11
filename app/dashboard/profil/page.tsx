@@ -558,7 +558,7 @@ export default function ProfilPage() {
                   className="bg-muted cursor-not-allowed"
                 />
                 <p className="text-xs text-muted-foreground">
-                  L&apos;adresse e-mail ne peut pas être modifiée depuis ici.
+                  L'adresse e-mail ne peut pas être modifiée depuis ici.
                 </p>
               </div>
               <div className="space-y-1.5 sm:col-span-2">

@@ -16,6 +16,11 @@ import {
   getDepotRowById,
 } from "@/lib/vendor-depot-compat"
 import { syncDepotTarifs, validateDepotTarifs } from "@/lib/depot-tarifs"
+import {
+  MAX_DELIVERY_DESCRIPTION_LENGTH,
+  MIN_DELIVERY_FEE_FCFA,
+  parseDeliveryFee,
+} from "@/lib/vendor-service-catalog"
 import { isBuildPhase } from "@/lib/env"
 
 type ServicesPatchBody = {
@@ -23,13 +28,16 @@ type ServicesPatchBody = {
   exchangeEnabled?: unknown
   gasSaleEnabled?: unknown
   deliveryFee?: unknown
+  deliveryDescription?: unknown
   exchangeFee?: unknown
   gasSaleFee?: unknown
   exchangeBrands?: unknown
   exchangeFormats?: unknown
   gasSaleBrands?: unknown
   gasSaleFormats?: unknown
-  /** Tarifs de consignation par marque + grammage (nombre libre de propositions). */
+  /** Tarifs d'échange de bouteilles par marque + grammage (nombre libre de propositions). */
+  exchangeTarifs?: unknown
+  /** Alias « consignation » des tarifs d'échange (même service). */
   consigneTarifs?: unknown
   /** Tarifs de vente de bouteilles complètes par marque + grammage (nombre libre). */
   gasSaleTarifs?: unknown
@@ -142,18 +150,61 @@ export async function PATCH(
         )
       : point.gasSaleFormats ?? []
 
+    // Livraison activée : tarif minimum de 500 FCFA (contrôle serveur).
+    if (deliveryEnabled && parseDeliveryFee(deliveryFee) === null) {
+      return NextResponse.json(
+        { error: `Les frais de livraison doivent être d'au moins ${MIN_DELIVERY_FEE_FCFA} FCFA` },
+        { status: 400 },
+      )
+    }
+
+    const deliveryDescription =
+      body.deliveryDescription === undefined
+        ? (point.deliveryDescription ?? null)
+        : body.deliveryDescription === null || body.deliveryDescription === ""
+          ? null
+          : typeof body.deliveryDescription === "string"
+            ? body.deliveryDescription.trim().slice(0, MAX_DELIVERY_DESCRIPTION_LENGTH) || null
+            : undefined
+    if (deliveryDescription === undefined) {
+      return NextResponse.json(
+        { error: "La description de livraison est invalide" },
+        { status: 400 },
+      )
+    }
+
+    // Validation stricte des tarifs AVANT toute écriture du point : un
+    // payload invalide ne doit laisser ni interrupteur ni frais à jour.
+    const now = new Date()
+    // Les tarifs d'échange sont stockés sous le type DB "consigne"
+    // (serviceType historique lu par getDepotRowById → consigneTarifs).
+    const exchangeTarifsInput = body.exchangeTarifs ?? body.consigneTarifs
+    const exchangeValidation = validateDepotTarifs(exchangeTarifsInput, "d'échange")
+    if (!exchangeValidation.ok) {
+      return NextResponse.json({ error: exchangeValidation.error }, { status: 400 })
+    }
+    const gasSaleValidation = validateDepotTarifs(body.gasSaleTarifs, "de vente complète")
+    if (!gasSaleValidation.ok) {
+      return NextResponse.json({ error: gasSaleValidation.error }, { status: 400 })
+    }
+
+    // Service désactivé : configuration conservée en base (frais, description,
+    // listes héritées inchangés), uniquement non présentée aux clients.
+    // Échange et consignation partagent le même interrupteur métier.
     const safeUpdates = await filterSupportedDepotFields({
       deliveryEnabled,
       exchangeEnabled,
+      consigneEnabled: exchangeEnabled,
       gasSaleEnabled,
-      deliveryFee: deliveryEnabled ? deliveryFee : 0,
-      exchangeFee: exchangeEnabled ? exchangeFee : null,
-      gasSaleFee: gasSaleEnabled ? gasSaleFee : null,
-      exchangeBrands: exchangeEnabled ? exchangeBrands : [],
-      exchangeFormats: exchangeEnabled ? exchangeFormats : [],
-      gasSaleBrands: gasSaleEnabled ? gasSaleBrands : [],
-      gasSaleFormats: gasSaleEnabled ? gasSaleFormats : [],
-      updatedAt: new Date(),
+      deliveryFee,
+      deliveryDescription,
+      exchangeFee,
+      gasSaleFee,
+      exchangeBrands,
+      exchangeFormats,
+      gasSaleBrands,
+      gasSaleFormats,
+      updatedAt: now,
     })
     await db
       .update(pointDeVente)
@@ -163,17 +214,8 @@ export async function PATCH(
     // Mettre à jour les tarifs par marque + grammage (mise à jour ciblée,
     // transaction atomique côté lib/depot-tarifs). Une liste absente du corps
     // ne touche jamais aux tarifs déjà enregistrés.
-    const now = new Date()
-    const consigneValidation = validateDepotTarifs(body.consigneTarifs, "d'échange")
-    if (!consigneValidation.ok) {
-      return NextResponse.json({ error: consigneValidation.error }, { status: 400 })
-    }
-    const gasSaleValidation = validateDepotTarifs(body.gasSaleTarifs, "de vente complète")
-    if (!gasSaleValidation.ok) {
-      return NextResponse.json({ error: gasSaleValidation.error }, { status: 400 })
-    }
-    if (body.consigneTarifs !== undefined) {
-      await syncDepotTarifs(id, consigneValidation.tarifs, "consigne", now)
+    if (exchangeTarifsInput !== undefined) {
+      await syncDepotTarifs(id, exchangeValidation.tarifs, "consigne", now)
     }
     if (body.gasSaleTarifs !== undefined) {
       await syncDepotTarifs(id, gasSaleValidation.tarifs, "gas_sale", now)

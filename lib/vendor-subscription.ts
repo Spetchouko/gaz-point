@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
-import { paymentTransaction, vendorSubscription } from "@/db/schema"
+import { paymentTransaction, vendorSubscription, user } from "@/db/schema"
 import { and, desc, eq, like, ne } from "drizzle-orm"
 import {
   createCampayPaymentLink,
@@ -11,6 +11,7 @@ import {
   type CampayEnvironment,
   type CampayTransactionStatus,
 } from "@/lib/campay"
+import { createNotification, buildNotificationLink } from "@/lib/notifications"
 
 /**
  * Domaine « abonnement vendeur » GazPoints.
@@ -369,6 +370,8 @@ async function applyActivation(
     ? new Date(currentEnd.getTime() + VENDOR_SUBSCRIPTION_DURATION_DAYS * DAY_MS)
     : new Date(confirmedAt.getTime() + VENDOR_SUBSCRIPTION_DURATION_DAYS * DAY_MS)
 
+  const isRenewal = existing.status === "active" && currentEnd !== null && currentEnd.getTime() > confirmedAt.getTime()
+
   await db
     .update(vendorSubscription)
     .set({
@@ -380,6 +383,21 @@ async function applyActivation(
       updatedAt: new Date(),
     })
     .where(eq(vendorSubscription.vendorId, existing.vendorId))
+
+  // Notifier le vendeur
+  try {
+    await createNotification({
+      userId: existing.vendorId,
+      type: "system",
+      title: isRenewal ? "Abonnement renouvelé" : "Abonnement activé",
+      message: isRenewal
+        ? `Votre abonnement a été renouvelé pour 30 jours. Nouvelle échéance : ${periodEnd.toLocaleDateString("fr-FR")}.`
+        : `Votre abonnement a été activé avec succès. Valide jusqu'au ${periodEnd.toLocaleDateString("fr-FR")}.`,
+      link: buildNotificationLink("admin", existing.vendorId, "profil"),
+    })
+  } catch {
+    // Ignorer les erreurs de notification
+  }
 
   return periodEnd.toISOString()
 }

@@ -21,9 +21,9 @@ import Image from "next/image"
 type Space = "client" | "seller" | "admin"
 
 function validateEmail(email: string): string | null {
-  if (!email.trim()) return "L&apos;email est requis."
+  if (!email.trim()) return "L'email est requis."
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-  if (!emailRegex.test(email)) return "Format d&apos;email invalide."
+  if (!emailRegex.test(email)) return "Format d'email invalide."
   return null
 }
 
@@ -211,7 +211,7 @@ function LoginFormContent() {
 
           {/* Space Selector - Two buttons side by side */}
           <div className="p-4 border-b border-border/50">
-            <div className="flex gap-2" role="tablist" aria-label="Sélection de l&apos;espace de connexion">
+            <div className="flex gap-2" role="tablist" aria-label="Sélection de l'espace de connexion">
               {/* Client / Vendeur Button */}
               <Button
                 role="tab"
@@ -414,7 +414,7 @@ function LoginFormContent() {
                   className="flex items-center justify-center gap-2 text-xs text-primary hover:underline font-medium"
                 >
                   <ArrowLeft className="size-3.5" />
-                  Retour à l&apos;accueil
+                  Retour à l'accueil
                 </Link>
               </div>
             )}

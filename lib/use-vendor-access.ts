@@ -1,13 +1,19 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { db } from "@/db";
-import { vendorSubscription, vendorPromoAccess } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { useCallback, useEffect, useState } from "react";
 import { useSafeSession } from "./auth-session";
+import {
+  UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY,
+  type VendorSubscriptionDisplay,
+} from "@/lib/vendor-subscription-display";
 
 type VendorPromoStatus = "active" | "revoked" | "expired" | "none";
-type VendorSubscriptionStatus = "active" | "inactive" | "past_due" | "cancelled" | "missing";
+type VendorSubscriptionStatus =
+  | "active"
+  | "inactive"
+  | "past_due"
+  | "cancelled"
+  | "missing";
 
 interface VendorAccessInfo {
   hasAccess: boolean;
@@ -16,155 +22,131 @@ interface VendorAccessInfo {
   promoStatus: VendorPromoStatus;
   subscriptionEndDate?: string;
   promoEndDate?: string;
+  /** Situation réelle unique résolue côté serveur. En erreur de lecture,
+   * elle vaut `unknown` : aucun message d'abonnement ne doit être déduit
+   * des anciens champs dans ce cas. */
+  display: VendorSubscriptionDisplay;
+  loading: boolean;
+  loadError: boolean;
 }
 
+interface VendorSubscriptionStatusResponse {
+  hasAccess: boolean;
+  accessSource: "subscription" | "promo" | "none";
+  subscription: {
+    status: VendorSubscriptionStatus;
+    currentPeriodEnd: string | null;
+  };
+  promo: {
+    status: string | null;
+    periodEnd: string | null;
+  } | null;
+  display: VendorSubscriptionDisplay;
+}
+
+const UNKNOWN_INFO: VendorAccessInfo = {
+  hasAccess: false,
+  accessSource: "none",
+  subscriptionStatus: "missing",
+  promoStatus: "none",
+  display: UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY,
+  loading: true,
+  loadError: false,
+};
+
 /**
- * Hook centralisé pour déterminer l'accès vendeur.
- * Vérifie si le vendeur a un abonnement actif OU un accès promotionnel actif.
+ * Accès vendeur réel, lu depuis `/api/vendor/subscription/status`.
+ *
+ * Le navigateur n'interroge jamais Neon directement : la route serveur
+ * applique la vérification centrale (abonnement payant OU accès
+ * promotionnel, dates réelles) et répond en `no-store`. En cas d'erreur,
+ * `display.kind === "unknown"` et `loadError` est vrai : le consommateur
+ * ne doit alors afficher aucun statut inventé.
  */
 export function useVendorAccess() {
   const { data: session } = useSafeSession();
-  const user = session?.user ?? null;
-  const [subscriptionStatus, setSubscriptionStatus] = useState<VendorSubscriptionStatus>("missing");
-  const [promoStatus, setPromoStatus] = useState<VendorPromoStatus>("none");
-  const [accessSource, setAccessSource] = useState<"subscription" | "promo" | "none">("none");
-  const [subscriptionEndDate, setSubscriptionEndDate] = useState<string | undefined>(undefined);
-  const [promoEndDate, setPromoEndDate] = useState<string | undefined>(undefined);
-  const refetchRef = useRef<number>(0);
+  const userId = session?.user?.id ?? null;
+  const [info, setInfo] = useState<VendorAccessInfo>(UNKNOWN_INFO);
 
-  // Initial fetch + periodic refresh every 30s
-  const refreshIntervalRef = useRef<number>(undefined);
-
-  const fetchVendorAccess = async () => {
-    if (!user?.id) {
-      setSubscriptionStatus("missing");
-      setPromoStatus("none");
-      setAccessSource("none");
-      setSubscriptionEndDate(undefined);
-      setPromoEndDate(undefined);
-      if (refreshIntervalRef.current) {
-        clearInterval(refreshIntervalRef.current);
-        refreshIntervalRef.current = 0;
+  const fetchVendorAccess = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!userId) {
+        if (!signal?.aborted) {
+          setInfo({ ...UNKNOWN_INFO, loading: false });
+        }
+        return;
       }
-      return;
-    }
 
-    try {
-      // 1. Vérifier l'abonnement
-      const [sub] = await db
-        .select({
-          status: vendorSubscription.status,
-          currentPeriodEnd: vendorSubscription.currentPeriodEnd,
-        })
-        .from(vendorSubscription)
-        .where(eq(vendorSubscription.vendorId, user.id))
-        .limit(1);
-
-      if (sub) {
-        const periodEnd = sub.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
-        const now = new Date();
-        let status: VendorSubscriptionStatus = "inactive";
-
-        if (periodEnd && periodEnd > now) {
-          status = "active";
-        } else if (periodEnd && periodEnd <= now) {
-          status = "past_due";
-        } else {
-          status = sub.status === "cancelled" ? "cancelled" : "inactive";
+      try {
+        const res = await fetch("/api/vendor/subscription/status", {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+          signal,
+        });
+        if (!res.ok) {
+          throw new Error("Statut indisponible");
+        }
+        const data = (await res.json()) as VendorSubscriptionStatusResponse;
+        if (!data?.subscription || !data?.display?.kind || signal?.aborted) {
+          return;
         }
 
-        setSubscriptionStatus(status);
-        setSubscriptionEndDate(periodEnd?.toISOString());
+        const promoStatus: VendorPromoStatus = !data.promo
+          ? "none"
+          : data.promo.status === "active" ||
+              data.promo.status === "revoked" ||
+              data.promo.status === "expired"
+            ? data.promo.status
+            : data.promo.periodEnd
+              ? "expired"
+              : "none";
 
-        // Days remaining calculation
-        const daysRemaining = periodEnd ? Math.ceil((periodEnd.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null;
-        // If active and <= 7 days, show warning later
-      } else {
-        setSubscriptionStatus("missing");
-        setSubscriptionEndDate(undefined);
+        setInfo({
+          hasAccess: data.hasAccess,
+          accessSource: data.accessSource,
+          subscriptionStatus: data.subscription.status,
+          promoStatus,
+          subscriptionEndDate:
+            data.display.subscriptionEndDate ??
+            data.subscription.currentPeriodEnd ??
+            undefined,
+          promoEndDate: data.promo?.periodEnd ?? data.display.promoEndDate ?? undefined,
+          display: data.display,
+          loading: false,
+          loadError: false,
+        });
+      } catch (err) {
+        if (signal?.aborted) return;
+        console.error("[useVendorAccess] Erreur:", err);
+        setInfo({
+          ...UNKNOWN_INFO,
+          loading: false,
+          loadError: true,
+        });
       }
+    },
+    [userId]
+  );
 
-      // 2. Vérifier l'accès promotionnel actif
-      // Récupère le statut promo depuis la base de données
-      const now = new Date();
-      const [promo] = await db
-        .select({
-          periodEnd: vendorPromoAccess.periodEnd,
-          status: vendorPromoAccess.status,
-        })
-        .from(vendorPromoAccess)
-        .where(
-          and(
-            eq(vendorPromoAccess.vendorId, user.id),
-            eq(vendorPromoAccess.status, "active")
-          )
-        )
-        .orderBy(vendorPromoAccess.periodEnd)
-        .limit(1);
-
-      if (promo) {
-        const periodEnd = promo.periodEnd ? new Date(promo.periodEnd) : null;
-        const promoActive = periodEnd && periodEnd > now;
-        setPromoStatus(promoActive ? "active" : "expired");
-        setPromoEndDate(periodEnd?.toISOString());
-      } else {
-        setPromoStatus("none");
-        setPromoEndDate(undefined);
-      }
-
-      // Déduire le source d'accès
-      if (subscriptionStatus === "active") {
-        setAccessSource("subscription");
-      } else if (promoStatus === "active") {
-        setAccessSource("promo");
-      } else {
-        setAccessSource("none");
-      }
-    } catch (err) {
-      console.error("[useVendorAccess] Erreur:", err);
-      setSubscriptionStatus("missing");
-      setPromoStatus("none");
-      setAccessSource("none");
-      setSubscriptionEndDate(undefined);
-      setPromoEndDate(undefined);
-    }
-  };
-
-  // Initial fetch
   useEffect(() => {
-    fetchVendorAccess();
-    
-    // Refresh all les 30 secondes
-    refreshIntervalRef.current = window.setInterval(fetchVendorAccess, 30000);
-    
+    if (!userId) {
+      return;
+    }
+    const controller = new AbortController();
+    void Promise.resolve().then(() => fetchVendorAccess(controller.signal));
+    const interval = window.setInterval(() => {
+      void fetchVendorAccess();
+    }, 30_000);
     return () => {
-      if (refreshIntervalRef.current) {
-        clearInterval(refreshIntervalRef.current);
-        refreshIntervalRef.current = 0;
-      }
+      controller.abort();
+      window.clearInterval(interval);
     };
-  }, [user?.id]);
+  }, [fetchVendorAccess, userId]);
 
-  // Déduire le source d'accès
-  useEffect(() => {
-    if (subscriptionStatus === "active") {
-      setAccessSource("subscription");
-    } else if (promoStatus === "active") {
-      setAccessSource("promo");
-    } else {
-      setAccessSource("none");
-    }
-  }, [subscriptionStatus, promoStatus]);
-
-  const hasAccess = subscriptionStatus === "active" || promoStatus === "active";
+  const effectiveInfo = !userId ? { ...info, loading: false } : info;
 
   return {
-    hasAccess,
-    accessSource,
-    subscriptionStatus,
-    promoStatus,
-    subscriptionEndDate,
-    promoEndDate,
+    ...effectiveInfo,
     refetch: fetchVendorAccess,
   };
 }

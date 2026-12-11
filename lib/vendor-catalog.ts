@@ -43,7 +43,8 @@ export const GAS_BOTTLE_FORMATS = [
   "6 kg",
   "12,5 kg",
   "15 kg",
-  "28 kg",
+  "25 kg",
+  "32 kg",
   "35 kg",
   "50 kg",
 ] as const

@@ -194,7 +194,7 @@ export function VendorOverview({
             <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
             <div className="min-w-0 flex-1">
               <h2 className="text-sm font-semibold text-destructive">
-                Certaines données n&apos;ont pas pu être chargées
+                Certaines données n'ont pas pu être chargées
               </h2>
               <ul className="mt-1 space-y-0.5 text-sm text-destructive/80">
                 {errorMessages.map((message, index) => (

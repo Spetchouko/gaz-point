@@ -224,8 +224,7 @@ function DepotCard({ depot }: { depot: VendorDepotDto }) {
           )}
           {depot.exchangeEnabled && <span>Échange</span>}
           {depot.gasSaleEnabled && <span>Vente de gaz</span>}
-          {depot.consigneEnabled && <span>Consigne</span>}
-          {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && !depot.consigneEnabled && (
+          {!depot.deliveryEnabled && !depot.exchangeEnabled && !depot.gasSaleEnabled && (
             <span>Aucun service activé</span>
           )}
         </div>

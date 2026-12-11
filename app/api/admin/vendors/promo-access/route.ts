@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { vendorPromoAccess, user } from "@/db/schema"
 import { eq, and, desc, asc, ilike, or, count } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { createNotification, buildNotificationLink } from "@/lib/notifications"
 
 export async function GET(req: Request) {
   try {
@@ -211,6 +212,19 @@ export async function POST(req: Request) {
       })
       .returning()
 
+    // Notifier le vendeur
+    try {
+      await createNotification({
+        userId: vendorId,
+        type: "system",
+        title: "Accès promotionnel accordé",
+        message: `L'administration vous a accordé un accès promotionnel de ${durationDays} jour${durationDays > 1 ? "s" : ""} à l'espace vendeur.`,
+        link: buildNotificationLink("admin", vendorId, "profil"),
+      })
+    } catch {
+      // Ignorer les erreurs de notification
+    }
+
     return NextResponse.json({ promoAccess: newPromo }, { status: 201 })
   } catch (err) {
     console.error("[admin/vendors/promo-access POST] error:", err)
@@ -304,6 +318,39 @@ export async function PATCH(req: Request) {
       .set(updateData)
       .where(eq(vendorPromoAccess.id, id))
       .returning()
+
+    // Notifier le vendeur selon l'action
+    try {
+      let title = ""
+      let message = ""
+      if (action === "suspend" || (status === "suspended")) {
+        title = "Accès promotionnel suspendu"
+        message = "Votre accès promotionnel a été suspendu par l'administration."
+      } else if (action === "reactivate" || (status === "active" && promoAccess.status !== "active")) {
+        title = "Accès promotionnel réactivé"
+        message = "Votre accès promotionnel a été réactivé par l'administration."
+      } else if (action === "revoke" || status === "revoked") {
+        title = "Accès promotionnel révoqué"
+        message = "Votre accès promotionnel a été révoqué par l'administration."
+      } else if (action === "extend") {
+        title = "Accès promotionnel prolongé"
+        message = `Votre accès promotionnel a été prolongé de ${durationDays} jour${durationDays > 1 ? "s" : ""}.`
+      } else if (status) {
+        title = "Accès promotionnel mis à jour"
+        message = `Le statut de votre accès promotionnel a été modifié : ${status}.`
+      }
+      if (title) {
+        await createNotification({
+          userId: promoAccess.vendorId,
+          type: "system",
+          title,
+          message,
+          link: buildNotificationLink("admin", promoAccess.vendorId, "profil"),
+        })
+      }
+    } catch {
+      // Ignorer les erreurs de notification
+    }
 
     return NextResponse.json({ promoAccess: updated }, { status: 200 })
   } catch (err) {

@@ -17,7 +17,7 @@ export default function VendorError({
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold text-foreground">
-        Votre espace vendeur n&apos;a pas pu s&apos;afficher
+        Votre espace vendeur n'a pas pu s'afficher
       </h1>
       <VendorLoadError
         message="Une erreur est survenue pendant le chargement de cette page."

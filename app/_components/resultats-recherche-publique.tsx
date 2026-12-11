@@ -498,7 +498,7 @@ export function ResultatsRecherchePublique() {
           <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-4 py-12 text-center shadow-sm">
             <AlertCircle className="size-10 text-destructive" aria-hidden />
             <p className="mt-4 text-base font-semibold text-foreground">
-              La recherche n&apos;a pas pu aboutir
+              La recherche n'a pas pu aboutir
             </p>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
               {errorMessage ?? "Vérifiez votre connexion, puis réessayez ou modifiez vos critères."}
@@ -520,7 +520,7 @@ export function ResultatsRecherchePublique() {
               Aucune disponibilité trouvée pour le moment.
             </p>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Nous n&apos;avons pas encore trouvé de point de vente correspondant à votre recherche. Nous vous invitons à réessayer ultérieurement.
+              Nous n'avons pas encore trouvé de point de vente correspondant à votre recherche. Nous vous invitons à réessayer ultérieurement.
             </p>
             <Button
               variant="outline"

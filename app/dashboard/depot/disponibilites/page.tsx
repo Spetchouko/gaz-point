@@ -84,7 +84,7 @@ export default async function DisponibilitesLandingPage() {
               </div>
             </div>
             <p className="text-sm text-muted-foreground mb-4 flex-1">
-              Visualisez toutes vos références, modifiez les quantités et prix, publiez ou masquez une disponibilité, ou supprimez celles qui ne sont plus d&apos;actualité.
+              Visualisez toutes vos références, modifiez les quantités et prix, publiez ou masquez une disponibilité, ou supprimez celles qui ne sont plus d'actualité.
             </p>
             <Button
               variant="outline"

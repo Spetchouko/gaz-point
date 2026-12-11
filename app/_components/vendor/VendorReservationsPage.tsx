@@ -880,11 +880,11 @@ export function VendorReservationsPage({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Toutes les dates</SelectItem>
-                      <SelectItem value="today">Aujourd&apos;hui</SelectItem>
+                      <SelectItem value="today">Aujourd'hui</SelectItem>
                       <SelectItem value="yesterday">Hier</SelectItem>
                       <SelectItem value="week">7 derniers jours</SelectItem>
                       <SelectItem value="month">30 derniers jours</SelectItem>
-                      <SelectItem value="custom">P&eacute;riode personnalis&eacute;e</SelectItem>
+                      <SelectItem value="custom">Période personnalisée</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1061,8 +1061,8 @@ export function VendorReservationsPage({
                       </div>
                     )}
                     {detailReservation.cancelledAt && (
-                      <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-                        <span className="text-muted-foreground">Date d&apos;annulation</span>
+                      <div className="flex items_center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
+                        <span className="text-muted-foreground">Date d'annulation</span>
                         <span className="font-medium text-foreground text-right">{formatDateTime(detailReservation.cancelledAt)}</span>
                       </div>
                     )}

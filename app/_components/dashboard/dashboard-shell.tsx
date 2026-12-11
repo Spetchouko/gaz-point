@@ -6,29 +6,24 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   Clock,
   LogOut,
   Menu,
-  Package,
-  Search,
   User,
-  BarChart3,
-  LayoutDashboard,
   Lock,
 } from "lucide-react";
 import type { DashboardUser } from "@/lib/auth-session";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { DashboardFooter } from "@/app/_components/dashboard/dashboard-footer";
+import { DashboardPageBackNav } from "@/app/_components/dashboard/dashboard-page-back-nav";
 import { ScrollToTop } from "@/app/_components/dashboard/scroll-to-top";
 import { DashboardQuickActions } from "@/app/_components/dashboard/dashboard-quick-actions";
 import {
   getDashboardHomeHref,
   getDashboardNavItems,
-  getDashboardNavGroups,
   getDashboardProfileHref,
   getDashboardNotificationsHref,
   getPrimaryAction,
@@ -38,6 +33,7 @@ import {
 } from "@/app/_components/dashboard/dashboard-nav";
 import { cn } from "@/lib/utils";
 import { useNotificationUnreadCount } from "@/lib/use-notification-unread-count";
+import type { VendorSubscriptionDisplay } from "@/lib/vendor-subscription-display";
 
 type DashboardShellProps = {
   children: React.ReactNode;
@@ -57,6 +53,10 @@ type DashboardShellProps = {
   promoEndDate?: string | null;
   // Source of current access: "subscription" | "promo" | "none"
   accessSource?: "subscription" | "promo" | "none";
+  // Situation réelle résolue côté serveur. Le shell ne l'affiche que sur la
+  // page Vue d'ensemble (/dashboard/vendeur) ; la page Abonnement affiche
+  // son propre message. Aucune autre page vendeur ne montre ces messages.
+  subscriptionDisplay?: VendorSubscriptionDisplay | null;
 };
 
 export function DashboardShell({
@@ -68,10 +68,9 @@ export function DashboardShell({
   permissions = new Set<string>(),
   headerActions,
   subscriptionStatus,
-  subscriptionEndDate,
   promoStatus,
-  promoEndDate,
   accessSource,
+  subscriptionDisplay,
 }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -89,13 +88,40 @@ export function DashboardShell({
   const { unreadCount } = useNotificationUnreadCount(isAuthenticated);
   const buttonDisabled = status === "loading";
 
-  // Vendor access: true if either subscription OR promo is active
-  const hasAccess = role === "vendor" 
-    ? (subscriptionStatus === "active" || promoStatus === "active") 
-    : true;
-  const computedAccessSource = role === "vendor"
-    ? (subscriptionStatus === "active" ? "subscription" : promoStatus === "active" ? "promo" : "none")
-    : "none";
+  // Vendor access : la situation réelle résolue côté serveur fait foi
+  // lorsqu'elle est fournie ; les anciens props ne servent que de repli
+  // pour les layouts qui ne la transmettent pas encore.
+  const hasAccess =
+    role === "vendor"
+      ? subscriptionDisplay
+        ? subscriptionDisplay.hasAccess
+        : subscriptionStatus === "active" ||
+          promoStatus === "active" ||
+          accessSource === "subscription" ||
+          accessSource === "promo"
+      : true;
+  const showSubscriptionCountdown =
+    pathname === "/dashboard/vendeur" ||
+    pathname === "/dashboard/vendeur/abonnement";
+  const paidCountdownEndDate =
+    subscriptionDisplay?.kind === "paid_active"
+      ? subscriptionDisplay.subscriptionEndDate
+      : null;
+  const paidCountdownDays =
+    subscriptionDisplay?.kind === "paid_active"
+      ? subscriptionDisplay.daysRemaining
+      : null;
+  // Message d'abonnement : affiché uniquement sur la Vue d'ensemble
+  // (/dashboard/vendeur), à partir de la situation réelle résolue côté
+  // serveur. La page Abonnement affiche son propre message ; toutes les
+  // autres pages vendeur (points de vente, disponibilités, réservations…)
+  // n'affichent jamais ces messages. Statut inconnu (erreur de lecture) :
+  // aucun message inventé.
+  const showSubscriptionMessage =
+    role === "vendor" &&
+    pathname === "/dashboard/vendeur" &&
+    subscriptionDisplay != null &&
+    subscriptionDisplay.kind !== "unknown";
 
   // Le shell vendeur desserve des routes dynamiques dont le rendu RSC peut être
   // annulé par le navigateur (survol/refresh/navigation). Désactiver le prefetch
@@ -242,8 +268,6 @@ export function DashboardShell({
               const active = isActive(item.href);
               const Icon = item.icon;
               const isSubscriptionPage = item.href === "/dashboard/vendeur/abonnement";
-              // Vendor has access if subscription is active OR promo is active
-              const hasAccess = subscriptionStatus === "active" || promoStatus === "active";
               const isLocked = item.subscriptionRequired && !hasAccess;
 
               if (isLocked && !isSubscriptionPage) {
@@ -299,7 +323,7 @@ export function DashboardShell({
                 >
                   <Icon className={cn("size-4 shrink-0", sidebarCollapsed && "mx-auto")} aria-hidden />
                   {!sidebarCollapsed && <span>{item.label}</span>}
-                  {isSubscriptionPage && !hasAccess && !sidebarCollapsed && (
+                  {isSubscriptionPage && !hasAccess && showSubscriptionCountdown && !sidebarCollapsed && (
                     <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
                       <Lock className="size-2.5" aria-hidden />
                       Action requise
@@ -465,12 +489,12 @@ export function DashboardShell({
                     {secondaryAction.label}
                   </Button>
                 )}
-                {/* Subscription countdown indicator for vendor */}
-                {role === "vendor" && hasAccess && subscriptionEndDate && (
+                {/* Subscription countdown indicator for vendor : uniquement
+                    sur la Vue d'ensemble et la page Abonnement. */}
+                {role === "vendor" && hasAccess && paidCountdownEndDate && paidCountdownDays !== null &&
+                  showSubscriptionCountdown && (
                   (() => {
-                    const days = Math.ceil(
-                      (new Date(subscriptionEndDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
-                    )
+                    const days = paidCountdownDays
                     if (days > 7 || days < 0) return null
                     return (
                       <div
@@ -550,88 +574,107 @@ export function DashboardShell({
 
         <main ref={mainRef} className="flex-1 overflow-auto">
           <div className="container mx-auto px-4 py-6 sm:px-6 lg:px-8">
-            {role === "vendor" && (
-              <>
-                {/* Warning when NO access at all (neither subscription nor promo) */}
-                {!hasAccess && (
-                  <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4" role="alert">
-                    <div className="flex items-start gap-3">
-                      <svg className="mt-0.5 size-5 shrink-0 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                        <circle cx={12} cy={12} r={10} />
-                        <line x1={12} y1={8} x2={12} y2={12} />
-                        <line x1={12} y1={16} x2={12.01} y2={16} />
+            {status !== "loading" && (
+              <DashboardPageBackNav
+                role={role}
+                position="top"
+                linkPrefetch={linkPrefetch}
+              />
+            )}
+            {showSubscriptionMessage && subscriptionDisplay && (() => {
+              const display = subscriptionDisplay
+              const isAlert =
+                display.kind === "paid_expired" ||
+                display.kind === "promo_expired" ||
+                display.kind === "none"
+              const styles = {
+                paid_active: {
+                  container: "border-emerald-200 bg-emerald-50",
+                  title: "text-emerald-800",
+                  text: "text-emerald-700",
+                  link: "text-emerald-800",
+                },
+                promo_active: {
+                  container: "border-blue-200 bg-blue-50",
+                  title: "text-blue-800",
+                  text: "text-blue-700",
+                  link: "text-blue-800",
+                },
+                paid_expired: {
+                  container: "border-red-200 bg-red-50",
+                  title: "text-red-800",
+                  text: "text-red-700",
+                  link: "text-red-800",
+                },
+                promo_expired: {
+                  container: "border-red-200 bg-red-50",
+                  title: "text-red-800",
+                  text: "text-red-700",
+                  link: "text-red-800",
+                },
+                none: {
+                  container: "border-amber-200 bg-amber-50",
+                  title: "text-amber-800",
+                  text: "text-amber-700",
+                  link: "text-amber-800",
+                },
+                unknown: {
+                  container: "border-border bg-muted/30",
+                  title: "text-foreground",
+                  text: "text-muted-foreground",
+                  link: "text-foreground",
+                },
+              }[display.kind]
+
+              return (
+                <div
+                  className={cn("mb-6 rounded-lg border p-4", styles.container)}
+                  role={isAlert ? "alert" : "status"}
+                >
+                  <div className="flex items-start gap-3">
+                    {isAlert ? (
+                      <svg className={cn("mt-0.5 size-5 shrink-0", styles.title)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                        <path d="M12 9v4" />
+                        <line x1={12} y1={17} x2={12.01} y2={17} />
                       </svg>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-amber-800">
-                          {subscriptionStatus === "missing"
-                            ? "Aucun abonnement actif"
-                            : subscriptionStatus === "past_due"
-                            ? "Abonnement expiré"
-                            : subscriptionStatus === "cancelled"
-                            ? "Abonnement annulé"
-                            : "Abonnement inactif"}
-                        </p>
-                        <p className="text-sm text-amber-700 mt-1">
-                          Vous devez avoir un abonnement valide ou un accès promotionnel pour accéder aux fonctionnalités du dashboard vendeur.
-                          {subscriptionEndDate && (
-                            <span className="ml-1">Abonnement expire le {new Date(subscriptionEndDate).toLocaleDateString("fr-FR")}</span>
-                          )}
-                          {promoEndDate && (
-                            <span className="ml-1">Accès promo expire le {new Date(promoEndDate).toLocaleDateString("fr-FR")}</span>
-                          )}
-                        </p>
+                    ) : (
+                      <svg className={cn("mt-0.5 size-5 shrink-0", styles.title)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                        <circle cx={12} cy={12} r={10} />
+                        <line x1={12} y1={16} x2={12} y2={12} />
+                        <line x1={12} y1={8} x2={12.01} y2={8} />
+                      </svg>
+                    )}
+                    <div className="flex-1">
+                      <p className={cn("text-sm font-medium", styles.title)}>{display.title}</p>
+                      <p className={cn("mt-1 text-sm", styles.text)}>{display.message}</p>
+                      {display.kind !== "paid_active" && (
                         <div className="mt-3">
                           <a
                             href="/dashboard/vendeur/abonnement"
-                            className="inline-flex items-center gap-1 text-sm font-medium text-amber-800 hover:underline"
+                            className={cn("inline-flex items-center gap-1 text-sm font-medium hover:underline", styles.link)}
                           >
-                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
                               <rect x={1} y={4} width={22} height={16} rx={2} ry={2} />
                               <line x1={1} y1={10} x2={23} y2={10} />
                             </svg>
                             Gérer mon abonnement
                           </a>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </div>
-                )}
-                {/* Info banner when promo access is active but subscription is not */}
-                {hasAccess && computedAccessSource === "promo" && subscriptionStatus !== "active" && (
-                  <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4" role="status">
-                    <div className="flex items-start gap-3">
-                      <svg className="mt-0.5 size-5 shrink-0 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                        <circle cx={12} cy={12} r={10} />
-                        <line x1={12} y1={16} x2={12} y2={12} />
-                        <line x1={8} y1={12} x2={16} y2={12} />
-                      </svg>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-blue-800">Accès promotionnel actif</p>
-                        <p className="text-sm text-blue-700 mt-1">
-                          Vous bénéficiez d'un accès gratuit accordé par l'administrateur.
-                          {promoEndDate && (
-                            <span className="ml-1">Expire le {new Date(promoEndDate).toLocaleDateString("fr-FR")}</span>
-                          )}
-                        </p>
-                        <div className="mt-3">
-                          <a
-                            href="/dashboard/vendeur/abonnement"
-                            className="inline-flex items-center gap-1 text-sm font-medium text-blue-800 hover:underline"
-                          >
-                            <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                              <rect x={1} y={4} width={22} height={16} rx={2} ry={2} />
-                              <line x1={1} y1={10} x2={23} y2={10} />
-                            </svg>
-                            Voir mon abonnement
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
+                </div>
+              )
+            })()}
             {children}
+            {status !== "loading" && (
+              <DashboardPageBackNav
+                role={role}
+                position="bottom"
+                linkPrefetch={linkPrefetch}
+              />
+            )}
           </div>
         </main>
 

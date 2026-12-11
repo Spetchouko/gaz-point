@@ -79,8 +79,8 @@ export function parseDepotTarif(value: unknown): DepotTarifInput | null {
   const id = typeof obj.id === "string" && obj.id.length > 0 && obj.id.length <= 64
     ? obj.id
     : undefined
-  const brand = String(obj.brand ?? "").trim().slice(0, 50)
-  const format = String(obj.format ?? "").trim().slice(0, 30)
+  const brand = String(obj.brand ?? "").trim().replace(/\s+/g, " ").slice(0, 50)
+  const format = String(obj.format ?? "").trim().replace(/\s+/g, " ").slice(0, 30)
   const numeric =
     typeof obj.price === "number" ? obj.price : Number(obj.price)
   const price = Number.isInteger(numeric) && numeric >= 0 && numeric <= 10_000_000
@@ -127,15 +127,32 @@ export function validateDepotTarifs(
   if (!Array.isArray(value)) {
     return { ok: false, error: `La liste des tarifs ${label} est invalide.` }
   }
+  const parsed: DepotTarifInput[] = []
   for (const item of value) {
-    if (parseDepotTarif(item) === null) {
+    const tarif = parseDepotTarif(item)
+    if (tarif === null) {
       return {
         ok: false,
         error: `Une proposition ${label} est incomplète ou invalide (marque, grammage et prix requis).`,
       }
     }
+    parsed.push(tarif)
   }
-  return { ok: true, tarifs: parseDepotTarifs(value) }
+  // Un doublon (même marque + grammage, casse/espaces ignorés) est refusé
+  // explicitement plutôt que supprimé silencieusement : le vendeur doit
+  // voir quel tarif corriger avant l'enregistrement.
+  const seen = new Set<string>()
+  for (const tarif of parsed) {
+    const key = depotTarifKey(tarif.brand, tarif.format)
+    if (seen.has(key)) {
+      return {
+        ok: false,
+        error: `Une proposition ${label} est en double (même marque et même grammage).`,
+      }
+    }
+    seen.add(key)
+  }
+  return { ok: true, tarifs: parsed }
 }
 
 /**
@@ -261,10 +278,13 @@ export async function syncDepotTarifs(
   const nowIso = now.toISOString()
 
   for (const update of plan.updates) {
+    const [brandKey, formatKey] = depotTarifKey(update.brand, update.format).split("|")
     statements.push(sql`
       update point_de_vente_tarif
       set brand = ${update.brand},
           format = ${update.format},
+          brand_key = ${brandKey},
+          format_key = ${formatKey},
           price = ${update.price}::integer,
           is_active = ${update.isActive}::boolean,
           updated_at = ${nowIso}::timestamp
@@ -274,11 +294,13 @@ export async function syncDepotTarifs(
   }
 
   for (const insert of plan.inserts) {
+    const [brandKey, formatKey] = depotTarifKey(insert.brand, insert.format).split("|")
     statements.push(sql`
       insert into point_de_vente_tarif
-        (id, point_de_vente_id, service_type, brand, format, price, is_active, created_at, updated_at)
+        (id, point_de_vente_id, service_type, brand, format, brand_key, format_key, price, is_active, created_at, updated_at)
       values
         (${insert.id}, ${pointId}, ${serviceType}, ${insert.brand}, ${insert.format},
+         ${brandKey}, ${formatKey},
          ${insert.price}::integer, ${insert.isActive}::boolean,
          ${nowIso}::timestamp, ${nowIso}::timestamp)`)
   }

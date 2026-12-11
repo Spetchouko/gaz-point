@@ -1,16 +1,13 @@
-import { VendorReservationsManager } from "@/app/_components/vendor/vendor-reservations-manager"
+import { VendorReservationsDashboard } from "@/app/_components/vendor/vendor-reservations-dashboard"
 import { VendorLoadError } from "@/app/_components/vendor/vendor-load-error"
 import { requireVendor } from "@/lib/session"
-import { getVendorDepot, getVendorReservations } from "@/lib/vendor-dashboard"
+import { getVendorDepot } from "@/lib/vendor-dashboard"
 
 export const dynamic = "force-dynamic"
 
 async function loadReservationData(userId: string) {
-  const [depot, reservationsData] = await Promise.all([
-    getVendorDepot(userId),
-    getVendorReservations(userId, 50, 0),
-  ])
-  return { depot, reservations: reservationsData.reservations }
+  const depot = await getVendorDepot(userId)
+  return { depot }
 }
 
 export default async function ReservationsPage() {
@@ -30,8 +27,7 @@ export default async function ReservationsPage() {
   }
 
   return (
-    <VendorReservationsManager
-      reservations={data.reservations}
+    <VendorReservationsDashboard
       depotName={data.depot?.name ?? null}
     />
   )

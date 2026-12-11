@@ -25,7 +25,7 @@ export default function AdminError({
         <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
         <div className="min-w-0">
           <h2 className="font-semibold text-foreground">
-            Impossible d&apos;afficher cette section administrative
+            Impossible d'afficher cette section administrative
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Une erreur est survenue pendant le chargement. Réessayez ; si le problème persiste,

@@ -1,7 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -30,9 +29,12 @@ import {
   FileText,
   ChevronRight,
   ChevronDown,
-  Bell,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import type {
+  VendorSubscriptionDisplay,
+  VendorSubscriptionDisplayKind,
+} from "@/lib/vendor-subscription-display"
 
 interface SubscriptionStatus {
   status: "active" | "inactive" | "past_due" | "cancelled" | "missing"
@@ -40,38 +42,70 @@ interface SubscriptionStatus {
   currentPeriodEnd: string | null
   daysRemaining: number | null
   amount: number
+  currency?: string
+  durationDays?: number
+}
+
+interface PromoStatus {
+  status: string | null
+  periodStart?: string | null
+  periodEnd: string | null
+  durationDays: number | null
+  daysRemaining: number | null
+}
+
+interface SubscriptionStatusResponse {
+  hasAccess: boolean
+  accessSource: "subscription" | "promo" | "none"
+  subscription: SubscriptionStatus
+  promo: PromoStatus | null
+  display: VendorSubscriptionDisplay
 }
 
 export default function VendorSubscriptionPage() {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const reason = searchParams.get("reason")
-
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null)
+  const [promo, setPromo] = useState<PromoStatus | null>(null)
+  const [display, setDisplay] = useState<VendorSubscriptionDisplay | null>(null)
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [paying, setPaying] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [securityExpanded, setSecurityExpanded] = useState(false)
 
-  useEffect(() => {
-    async function loadSubscription() {
-      try {
-        const res = await fetch("/api/vendor/subscription/status", {
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-        })
-        if (res.ok) {
-          const data = await res.json()
-          setSubscription(data.subscription)
-        }
-      } catch {
-        setSubscription({ status: "missing", currentPeriodEnd: null, daysRemaining: null, amount: 5000 })
-      } finally {
-        setLoading(false)
+  const loadSubscription = useCallback(async () => {
+    try {
+      const res = await fetch("/api/vendor/subscription/status", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (!res.ok) {
+        throw new Error("Statut indisponible")
       }
+      const data = (await res.json()) as SubscriptionStatusResponse
+      if (!data?.subscription || !data?.display?.kind) {
+        throw new Error("Statut indisponible")
+      }
+      setSubscription(data.subscription)
+      setPromo(data.promo ?? null)
+      setDisplay(data.display)
+      setLoadError(false)
+    } catch {
+      // Aucune situation présumée : on n'invente ni « aucun abonnement »,
+      // ni « expiré », ni « actif » quand le statut réel est inaccessible.
+      setSubscription(null)
+      setPromo(null)
+      setDisplay(null)
+      setLoadError(true)
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
     }
-    loadSubscription()
   }, [])
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadSubscription())
+  }, [loadSubscription])
 
   /**
    * Initie le paiement côté serveur (aucun identifiant CamPay saisi côté
@@ -98,20 +132,20 @@ export default function VendorSubscriptionPage() {
     }
   }
 
-  const getStatusConfig = (status: SubscriptionStatus["status"]) => {
-    switch (status) {
-      case "active":
-        return { label: "Actif", variant: "default" as const, icon: CheckCircle2, color: "text-success" }
-      case "inactive":
-        return { label: "Inactif", variant: "secondary" as const, icon: Clock, color: "text-muted-foreground" }
-      case "past_due":
-        return { label: "En retard", variant: "destructive" as const, icon: AlertCircle, color: "text-destructive" }
-      case "cancelled":
-        return { label: "Annulé", variant: "outline" as const, icon: Shield, color: "text-destructive" }
-      case "missing":
-        return { label: "Aucun abonnement", variant: "outline" as const, icon: AlertCircle, color: "text-destructive" }
+  const getStatusConfig = (kind: VendorSubscriptionDisplayKind) => {
+    switch (kind) {
+      case "paid_active":
+        return { variant: "default" as const, icon: CheckCircle2, color: "text-success" }
+      case "promo_active":
+        return { variant: "outline" as const, icon: Shield, color: "text-blue-700" }
+      case "paid_expired":
+      case "promo_expired":
+        return { variant: "destructive" as const, icon: AlertCircle, color: "text-destructive" }
+      case "none":
+        return { variant: "outline" as const, icon: AlertCircle, color: "text-amber-700" }
+      case "unknown":
       default:
-        return { label: status, variant: "outline" as const, icon: AlertCircle, color: "text-muted-foreground" }
+        return { variant: "secondary" as const, icon: AlertCircle, color: "text-muted-foreground" }
     }
   }
 
@@ -121,6 +155,7 @@ export default function VendorSubscriptionPage() {
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
+      timeZone: "Africa/Douala",
     })
   }
 
@@ -132,19 +167,32 @@ export default function VendorSubscriptionPage() {
     )
   }
 
-  const statusConfig = subscription ? getStatusConfig(subscription.status) : getStatusConfig("missing")
+  const displayKind: VendorSubscriptionDisplayKind = display?.kind ?? "unknown"
+  const hasKnownStatus =
+    !loadError && display !== null && display.kind !== "unknown"
+  const statusConfig = getStatusConfig(displayKind)
   const StatusIcon = statusConfig.icon
-  const isActive = subscription?.status === "active"
-
-  // Date de début réelle du période (renseignée à l'activation du paiement) ;
-  // repli calculé (fin - 30 jours) pour les abonnements antérieurs.
-  const periodStart =
-    subscription?.currentPeriodStart ??
-    (subscription?.currentPeriodEnd
-      ? new Date(
-          new Date(subscription.currentPeriodEnd).getTime() - 30 * 24 * 60 * 60 * 1000
-        ).toISOString()
-      : null)
+  const isPaidActive = displayKind === "paid_active"
+  const isPromoKind = displayKind === "promo_active" || displayKind === "promo_expired"
+  const relevantStartDate = isPromoKind
+    ? promo?.periodStart ?? null
+    : subscription?.currentPeriodStart ?? null
+  const relevantEndDate = isPromoKind
+    ? promo?.periodEnd ?? display?.promoEndDate ?? null
+    : subscription?.currentPeriodEnd ?? display?.subscriptionEndDate ?? null
+  const relevantDurationDays = isPromoKind
+    ? promo?.durationDays ?? null
+    : subscription?.durationDays ?? 30
+  const endDateLabel =
+    displayKind === "paid_active"
+      ? "Expire le"
+      : displayKind === "paid_expired"
+        ? "Expiré le"
+        : displayKind === "promo_active"
+          ? "Fin de l’accès gratuit"
+          : displayKind === "promo_expired"
+            ? "Accès promotionnel expiré le"
+            : "Date de fin"
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto px-4 py-8">
@@ -166,10 +214,10 @@ export default function VendorSubscriptionPage() {
             <div className="flex items-center gap-2">
               <CardTitle className="flex items-center gap-2 text-xl">
                 <StatusIcon className={cn("size-5", statusConfig.color)} />
-                Statut de l'abonnement
+                Statut de l’abonnement
               </CardTitle>
-              <Badge variant={statusConfig.variant} className={cn("text-capitalize", statusConfig.color, "text-sm px-3 py-1")}>
-                {statusConfig.label}
+              <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1")}>
+                {hasKnownStatus ? display.title : "Statut indisponible"}
               </Badge>
             </div>
             <Link
@@ -184,6 +232,40 @@ export default function VendorSubscriptionPage() {
         </CardHeader>
 
         <CardContent className="space-y-6">
+          {!hasKnownStatus ? (
+            <div
+              className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-start"
+              role="alert"
+            >
+              <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-600" />
+              <div className="flex-1 text-sm">
+                <p className="font-medium text-amber-800">Statut indisponible</p>
+                <p className="mt-1 text-amber-700">
+                  Nous n’avons pas pu récupérer votre statut réel pour le moment.
+                  Aucune situation n’est présumée : réessayez dans un instant pour
+                  afficher votre abonnement ou votre accès promotionnel.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2 shrink-0"
+                disabled={refreshing}
+                onClick={() => {
+                  setRefreshing(true)
+                  void loadSubscription()
+                }}
+              >
+                {refreshing ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="size-4" />
+                )}
+                Réessayer
+              </Button>
+            </div>
+          ) : (
+            <>
           {/* Main Info Grid */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* Price */}
@@ -203,38 +285,40 @@ export default function VendorSubscriptionPage() {
                 <Clock className="size-4 shrink-0" />
                 Durée
               </div>
-              <p className="text-2xl font-bold tabular-nums text-foreground">30 jours</p>
+              <p className="text-2xl font-bold tabular-nums text-foreground">
+                {relevantDurationDays ? `${relevantDurationDays} jours` : "—"}
+              </p>
             </div>
 
             {/* Start Date */}
-            {subscription?.currentPeriodEnd && (
+            {relevantStartDate && (
               <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                   <Calendar className="size-4 shrink-0" />
                   Date de début
                 </div>
                 <p className="text-xl font-bold tabular-nums text-foreground">
-                  {formatDate(periodStart)}
+                  {formatDate(relevantStartDate)}
                 </p>
               </div>
             )}
 
             {/* Expiry Date */}
-            {subscription?.currentPeriodEnd && (
+            {relevantEndDate && (
               <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
                   <Calendar className="size-4 shrink-0" />
-                  Expire le
+                  {endDateLabel}
                 </div>
                 <p className="text-xl font-bold tabular-nums text-foreground">
-                  {formatDate(subscription.currentPeriodEnd)}
+                  {formatDate(relevantEndDate)}
                 </p>
               </div>
             )}
 
             {/* Days Remaining - full width on mobile */}
             {(() => {
-              const days = subscription?.daysRemaining ?? null
+              const days = display?.daysRemaining ?? null
               if (days === null || days < 0) return null
               return (
                 <div className="sm:col-span-2 lg:col-span-1 rounded-xl bg-primary/5 p-4 border border-primary/10">
@@ -250,11 +334,11 @@ export default function VendorSubscriptionPage() {
               )
             })()}
 
-            {/* Payment Button — visible tant que l'abonnement n'est pas actif */}
+            {/* Payment Button — visible tant que l’abonnement n'est pas actif */}
             <div className="sm:col-span-2 lg:col-span-4 flex flex-col items-center gap-3">
               <Button
                 onClick={() => void handlePaySubscription()}
-                disabled={paying || isActive}
+                disabled={paying || isPaidActive}
                 className="w-full sm:w-auto min-w-[280px] h-12 gap-2"
                 size="lg"
               >
@@ -263,10 +347,10 @@ export default function VendorSubscriptionPage() {
                     <Loader2 className="size-4 animate-spin" />
                     Initialisation du paiement…
                   </>
-                ) : isActive ? (
+                ) : isPaidActive ? (
                   <>
                     <CheckCircle2 className="size-4" />
-                    Abonnement actif
+                    {display?.title}
                   </>
                 ) : (
                   <>
@@ -294,19 +378,41 @@ export default function VendorSubscriptionPage() {
                 <Zap className="size-4 text-primary" />
               </div>
               <div>
-                <p className="font-medium text-foreground">Renouvellement automatique</p>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  Votre abonnement se renouvelle automatiquement tous les 30 jours.
-                  Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s&apos;effectue via Mobile Money (MTN MoMo ou Orange Money).
-                  Vous pouvez résilier à tout moment depuis cette page.
-                </p>
+                {isPromoKind ? (
+                  <>
+                    <p className="font-medium text-foreground">
+                      {displayKind === "promo_active" ? "Accès promotionnel" : "Souscrire un abonnement"}
+                    </p>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      {displayKind === "promo_active"
+                        ? "Vous bénéficiez d’un accès gratuit accordé par l’administrateur. Aucun prélèvement n’est effectué pendant cette période. Vous pourrez souscrire un abonnement payant à tout moment depuis cette page."
+                        : `L’accès promotionnel est terminé. Souscrivez un abonnement payant de ${(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour continuer à utiliser votre dashboard vendeur.`}
+                    </p>
+                  </>
+                ) : displayKind === "none" ? (
+                  <>
+                    <p className="font-medium text-foreground">Souscrire un abonnement</p>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      Souscrivez un abonnement payant de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour accéder à votre dashboard vendeur.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-medium text-foreground">Renouvellement automatique</p>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                      Votre abonnement se renouvelle automatiquement tous les 30 jours.
+                      Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s'effectue via Mobile Money (MTN MoMo ou Orange Money).
+                      Vous pouvez résilier à tout moment depuis cette page.
+                    </p>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
           {/* Features included */}
           <div className="pt-2 border-t">
-            <h3 className="text-lg font-semibold mb-4">Ce que l'abonnement inclut</h3>
+            <h3 className="text-lg font-semibold mb-4">Ce que l’abonnement inclut</h3>
             <ul className="grid gap-3 sm:grid-cols-2">
               <li className="flex items-center gap-2 text-sm text-muted-foreground">
                 <CheckCircle2 className="size-4 text-success shrink-0" />
@@ -334,6 +440,8 @@ export default function VendorSubscriptionPage() {
               </li>
             </ul>
           </div>
+            </>
+          )}
         </CardContent>
       </Card>
 
@@ -444,44 +552,77 @@ export default function VendorSubscriptionPage() {
 
       {/* Warning Messages — Dynamic based on subscription status */}
       {(() => {
-        const days = subscription?.daysRemaining ?? null
-        const status = subscription?.status ?? "missing"
-        const expiryDate = subscription?.currentPeriodEnd
-        const formattedExpiry = expiryDate ? formatDate(expiryDate) : null
+        // Message unique déduit des données réelles (payant ou promotionnel).
+        // Aucun message n'est montré si le statut n'a pas pu être récupéré.
+        let warning: { title: string; message: string; variant: "destructive" | "warning" | "success" | "info"; icon: typeof AlertCircle } | null = null
 
-        // Determine warning state
-        let warning: { title: string; message: string; variant: "destructive" | "warning" | "default"; icon: typeof AlertCircle | typeof Bell } | null = null
-
-        if (status === "past_due" || status === "cancelled" || status === "missing") {
-          warning = {
-            title: "Abonnement inactif",
-            message: "Votre abonnement est inactif. Souscrivez ou bénéficiez d'un accès promotionnel pour utiliser votre dashboard vendeur.",
-            variant: "destructive",
-            icon: AlertCircle,
-          }
-        } else if (status === "inactive") {
-          warning = {
-            title: "Abonnement expiré",
-            message: formattedExpiry ? `Votre abonnement a expiré le ${formattedExpiry}. Renouvelez-le pour retrouver l'accès à votre dashboard.` : "Votre abonnement a expiré. Renouvelez-le pour retrouver l'accès à votre dashboard.",
-            variant: "destructive",
-            icon: AlertCircle,
-          }
-        } else if (days !== null && days >= 0 && days <= 7) {
-          warning = {
-            title: "Abonnement bientôt expiré",
-            message: formattedExpiry ? `Attention ! Votre abonnement expire le ${formattedExpiry}. Pensez à le renouveler.` : `Attention ! Votre abonnement expire dans ${days} jour${days > 1 ? "s" : ""}. Pensez à le renouveler.`,
-            variant: "warning",
-            icon: Bell,
+        if (hasKnownStatus && display) {
+          if (display.kind === "paid_active") {
+            warning = {
+              title: display.title,
+              message: display.message,
+              variant: "success",
+              icon: CheckCircle2,
+            }
+          } else if (display.kind === "promo_active") {
+            warning = {
+              title: display.title,
+              message: display.message,
+              variant: "info",
+              icon: Shield,
+            }
+          } else if (display.kind === "none") {
+            warning = {
+              title: display.title,
+              message: display.message,
+              variant: "warning",
+              icon: AlertCircle,
+            }
+          } else {
+            warning = {
+              title: display.title,
+              message: display.message,
+              variant: "destructive",
+              icon: AlertCircle,
+            }
           }
         }
 
         if (!warning) return null
 
         const Icon = warning.icon
-        const borderColor = warning.variant === "destructive" ? "border-destructive/20" : "border-amber-200"
-        const bgColor = warning.variant === "destructive" ? "bg-destructive/5" : "bg-amber-50"
-        const iconColor = warning.variant === "destructive" ? "text-destructive" : "text-amber-600"
-        const titleColor = warning.variant === "destructive" ? "text-destructive" : "text-amber-800"
+        const borderColor =
+          warning.variant === "destructive"
+            ? "border-destructive/20"
+            : warning.variant === "success"
+              ? "border-emerald-200"
+              : warning.variant === "info"
+                ? "border-blue-200"
+                : "border-amber-200"
+        const bgColor =
+          warning.variant === "destructive"
+            ? "bg-destructive/5"
+            : warning.variant === "success"
+              ? "bg-emerald-50"
+              : warning.variant === "info"
+                ? "bg-blue-50"
+                : "bg-amber-50"
+        const iconColor =
+          warning.variant === "destructive"
+            ? "text-destructive"
+            : warning.variant === "success"
+              ? "text-emerald-700"
+              : warning.variant === "info"
+                ? "text-blue-700"
+                : "text-amber-600"
+        const messageColor =
+          warning.variant === "destructive"
+            ? "text-destructive/80"
+            : warning.variant === "success"
+              ? "text-emerald-700"
+              : warning.variant === "info"
+                ? "text-blue-700"
+                : "text-amber-800"
 
         return (
           <div className={cn("rounded-lg border", borderColor, bgColor, "p-4")} role="alert">
@@ -489,7 +630,7 @@ export default function VendorSubscriptionPage() {
               <Icon className={cn("mt-0.5 size-5 shrink-0", iconColor)} />
               <div className="text-sm">
                 <p className="font-medium text-foreground mb-1">{warning.title}</p>
-                <p className={cn("text-muted-foreground", titleColor === "text-destructive" && "text-destructive/80", titleColor === "text-amber-800" && "text-amber-800")}>
+                <p className={cn("text-muted-foreground", messageColor)}>
                   {warning.message}
                 </p>
               </div>

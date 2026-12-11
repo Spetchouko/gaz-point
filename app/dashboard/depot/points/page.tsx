@@ -1,4 +1,4 @@
-import { DepotPointsPage } from "@/app/_components/vendor/depot-points-page"
+import { DepotList } from "@/app/_components/vendor/depot-list"
 import { VendorLoadError } from "@/app/_components/vendor/vendor-load-error"
 import { requireVendor } from "@/lib/session"
 import { getVendorDepots } from "@/lib/vendor-dashboard"
@@ -26,5 +26,5 @@ export default async function DepotPointsPageWrapper({
     )
   }
 
-  return <DepotPointsPage initialDepots={depots} created={params.created === "1"} />
+  return <DepotList initialDepots={depots} />
 }

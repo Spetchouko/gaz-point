@@ -548,7 +548,7 @@ export default function DisponibiliteModal({
 
               {view.isReservable ? null : (
                 <p className="text-xs text-muted-foreground">
-                  Cette disponibilité n&apos;est plus réservable.
+                  Cette disponibilité n'est plus réservable.
                 </p>
               )}
             </div>
@@ -668,7 +668,7 @@ export default function DisponibiliteModal({
                             <div className="min-w-0">
                               <p className="font-semibold text-foreground">Échanger ma bouteille (consigne)</p>
                               <p className="text-sm text-muted-foreground mt-0.5">
-                                Vous poss&eacute;dez d&eacute;j&agrave; une bouteille de gaz d&apos;une marque et souhaitez l&apos;&eacute;changer contre une bouteille recharg&eacute;e d&apos;une autre marque.
+                                Vous possédez déjà une bouteille de gaz d'une marque et souhaitez l'échanger contre une bouteille rechargée d'une autre marque.
                               </p>
                             </div>
                           </div>
@@ -701,7 +701,7 @@ export default function DisponibiliteModal({
                       </div>
 
                       <p className="text-xs font-medium text-green-800 pt-2">
-                        Les prix sont fixés par le vendeur. Le paiement s&apos;effectue directement au dépôt.
+                        Les prix sont fixés par le vendeur. Le paiement s'effectue directement au dépôt.
                       </p>
                     </div>
                   )}
@@ -756,8 +756,8 @@ export default function DisponibiliteModal({
                                 <div>
                                   <p className="font-semibold text-red-800">Échange de bouteille indisponible</p>
                                   <p className="text-sm text-red-700 mt-1">
-                                    Ce point de vente ne propose actuellement pas le service d&apos;&eacute;change de bouteilles.
-                                    {availableGasSale && ' Vous pouvez s&eacute;lectionner l&apos;achat d&apos;une bouteille compl&egrave;te avec gaz si ce service est disponible.'}
+                                    Ce point de vente ne propose actuellement pas le service d'échange de bouteilles.
+                                    {availableGasSale && ' Vous pouvez sélectionner l\'achat d\'une bouteille complète avec gaz si ce service est disponible.'}
                                   </p>
                                 </div>
                               </div>
@@ -811,8 +811,8 @@ export default function DisponibiliteModal({
                                 <div>
                                   <p className="font-semibold text-red-800">Vente de bouteille complète indisponible</p>
                                   <p className="text-sm text-red-700 mt-1">
-                                    Ce point de vente ne propose actuellement pas la vente de bouteilles compl&egrave;tes avec gaz.
-                                    {availableExchange && ' Vous pouvez s&eacute;lectionner l&apos;&eacute;change de bouteille si ce service est disponible.'}
+                                    Ce point de vente ne propose actuellement pas la vente de bouteilles complètes avec gaz.
+                                    {availableExchange && ' Vous pouvez sélectionner l\'échange de bouteille si ce service est disponible.'}
                                   </p>
                                 </div>
                               </div>
@@ -832,7 +832,7 @@ export default function DisponibiliteModal({
                         : "Sélectionnez votre situation pour voir les services disponibles"}
                     </p>
                     <p className="text-xs text-green-700">
-                      Les prix sont fixés par le vendeur. Le paiement s&apos;effectue directement au dépôt.
+                      Les prix sont fixés par le vendeur. Le paiement s'effectue directement au dépôt.
                     </p>
                   </div>
                 </section>
@@ -896,7 +896,7 @@ export default function DisponibiliteModal({
                 </div>
 
                 <p className="text-[10px] leading-relaxed text-muted-foreground text-center">
-                  Le paiement au dépôt s&apos;effectue directement auprès du vendeur après 
+                  Le paiement au dépôt s'effectue directement auprès du vendeur après 
                   présentation de votre numéro de réservation GazPoints. 
                   Les frais de réservation (500 FCFA forfaitaire) sont inclus dans le total ci-dessus.
                 </p>
@@ -948,7 +948,7 @@ export default function DisponibiliteModal({
                 ) : null}
                 <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                   <Clock3 className="size-3.5" aria-hidden />
-                  Valable jusqu&apos;au{" "}
+                  Valable jusqu'au{" "}
                   {reservation.expiresAt
                     ? new Date(reservation.expiresAt).toLocaleString("fr-FR")
                     : "—"}
@@ -994,11 +994,11 @@ export default function DisponibiliteModal({
                   <Package className="size-4" aria-hidden />
                   Réserver cette bouteille
                 </Button>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  Cette disponibilité n&apos;est plus réservable.
-                </p>
-              )}
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Cette disponibilité n'est plus réservable.
+              </p>
+            )}
             </>
           ) : null}
 

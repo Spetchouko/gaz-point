@@ -3,6 +3,7 @@ import type { DashboardUser } from "@/lib/auth-session"
 import { requireVendor } from "@/lib/session"
 import { withTransientRetry } from "@/lib/transient-retry"
 import { checkVendorAccess } from "@/lib/vendor-access"
+import { UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY } from "@/lib/vendor-subscription-display"
 
 export const dynamic = "force-dynamic"
 
@@ -32,32 +33,33 @@ export default async function VendorLayout({
       status: "none",
       subscription: null,
       promo: null,
+    display: UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY,
     }
   }
 
-  const now = new Date()
+  // Props hérités dérivés de la situation réelle résolue
+  // (`access.display.kind`), jamais du statut brut en base.
+  const subscriptionStatus: "active" | "inactive" | "past_due" | "cancelled" | "missing" =
+    access.display.kind === "paid_active"
+      ? "active"
+      : access.display.kind === "paid_expired"
+        ? access.subscription?.status === "cancelled"
+          ? "cancelled"
+          : access.subscription?.status === "past_due"
+            ? "past_due"
+            : "inactive"
+        : "missing"
+  const subscriptionEndDate = access.display.subscriptionEndDate
 
-  const subscriptionStatus: "active" | "inactive" | "past_due" | "cancelled" | "missing" = access.subscription
-    ? (access.subscription.isActive
-        ? "active"
-        : (access.subscription.status as "inactive" | "past_due" | "cancelled"))
-    : "missing"
-  const subscriptionEndDate = access.subscription?.currentPeriodEnd
-    ? access.subscription.currentPeriodEnd.toISOString()
-    : null
-
-  const promoActive = access.promo?.isActive ?? false
-  const promoStatus: "active" | "revoked" | "expired" | "none" = promoActive
-    ? "active"
-    : access.promo?.status === "revoked"
-      ? "revoked"
-      : access.promo && access.promo.periodEnd &&
-        access.promo.periodEnd <= now
-        ? "expired"
-      : "none"
-  const promoEndDate = access.promo?.periodEnd
-    ? access.promo.periodEnd.toISOString()
-    : null
+  const promoStatus: "active" | "revoked" | "expired" | "none" =
+    access.display.kind === "promo_active"
+      ? "active"
+      : access.display.kind === "promo_expired"
+        ? access.promo?.status === "revoked"
+          ? "revoked"
+          : "expired"
+        : "none"
+  const promoEndDate = access.display.promoEndDate
 
   const sessionUser: DashboardUser = {
     id: user.id,
@@ -82,7 +84,8 @@ export default async function VendorLayout({
       subscriptionEndDate={subscriptionEndDate}
       promoStatus={promoStatus}
       promoEndDate={promoEndDate}
-      accessSource={access.accessSource}
+      accessSource={access.display.accessSource}
+      subscriptionDisplay={access.display}
     >
       {children}
     </DashboardShell>

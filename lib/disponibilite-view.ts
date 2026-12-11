@@ -36,6 +36,8 @@ export type DisponibiliteApiData = {
     phone: string | null
     deliveryEnabled: boolean
     deliveryFee: number | null
+    /** Conditions de livraison saisies par le vendeur (null si non renseignées). */
+    deliveryDescription?: string | null
     exchangeEnabled: boolean
     exchangeFee: number | null
     gasSaleEnabled: boolean
@@ -132,16 +134,22 @@ export function buildDisponibiliteView(
   const gasSaleEnabled = point?.gasSaleEnabled ?? dispo?.gasSale ?? item.hasGasSale
   const exchangeFee = point?.exchangeFee ?? null
   const gasSaleFee = point?.gasSaleFee ?? null
-  const exchangeTarifs: DisponibiliteTarif[] = (point?.consigneTarifs ?? []).map((t) => ({
-    brand: t.brand,
-    format: t.format,
-    price: t.price,
-  }))
-  const gasSaleTarifs: DisponibiliteTarif[] = (point?.gasSaleTarifs ?? []).map((t) => ({
-    brand: t.brand,
-    format: t.format,
-    price: t.price,
-  }))
+  // Un service désactivé conserve sa configuration en base mais ne présente
+  // aucun tarif aux clients.
+  const exchangeTarifs: DisponibiliteTarif[] = exchangeEnabled
+    ? (point?.consigneTarifs ?? []).map((t) => ({
+        brand: t.brand,
+        format: t.format,
+        price: t.price,
+      }))
+    : []
+  const gasSaleTarifs: DisponibiliteTarif[] = gasSaleEnabled
+    ? (point?.gasSaleTarifs ?? []).map((t) => ({
+        brand: t.brand,
+        format: t.format,
+        price: t.price,
+      }))
+    : []
 
   const localisation = [point?.district ?? item.district, point?.address ?? item.address]
     .filter((part) => Boolean(part && part.trim()))
@@ -156,6 +164,10 @@ export function buildDisponibiliteView(
   if (price != null) conditions.push(`Prix affiché : ${formatPrice(price)}`)
   if (deliveryEnabled) {
     conditions.push(`Livraison à domicile : ${formatPrice(DELIVERY_FEE_PER_ORDER)} (forfait par commande)`)
+    const deliveryDescription = point?.deliveryDescription?.trim()
+    if (deliveryDescription) {
+      conditions.push(`Conditions de livraison : ${deliveryDescription}`)
+    }
   }
   if (exchangeEnabled && exchangeTarifs.length > 0) {
     const tarifsLabel = exchangeTarifs

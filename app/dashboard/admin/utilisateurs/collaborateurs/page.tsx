@@ -9,7 +9,6 @@ import {
   Search,
   User,
   AlertCircle,
-  ArrowLeft,
   Trash2,
   ShieldAlert,
   Loader2,
@@ -421,11 +420,6 @@ export default function AdminUsersPage() {
           <h1 className="admin-page-title">{currentConfig.title}</h1>
           <p className="admin-page-subtitle">{currentConfig.description}</p>
         </div>
-        <Link href="/dashboard/admin/utilisateurs">
-          <Button variant="outline">
-            <ArrowLeft className="size-4 mr-2" /> Retour à la gestion
-          </Button>
-        </Link>
       </div>
 
       {error && (
@@ -610,7 +604,7 @@ export default function AdminUsersPage() {
               </Badge>
             </DialogTitle>
             <DialogDescription>
-              Informations complètes de l&apos;utilisateur
+              Informations complètes de l'utilisateur
             </DialogDescription>
           </DialogHeader>
           {viewUser && (
@@ -775,7 +769,7 @@ export default function AdminUsersPage() {
       <Dialog open={editDialog} onOpenChange={setEditDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Modifier l&apos;utilisateur</DialogTitle>
+            <DialogTitle>Modifier l'utilisateur</DialogTitle>
             <DialogDescription>
               Modifiez les informations du compte. Les changements sont enregistrés en base.
             </DialogDescription>

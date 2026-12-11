@@ -811,7 +811,7 @@ export function NotificationCenter() {
                   className="inline-flex text-sm font-medium text-green-700 hover:underline"
                   onClick={() => setDetailNotification(null)}
                 >
-                  Accéder à l&apos;élément lié →
+                  Accéder à l'élément lié →
                 </Link>
               ) : null}
             </div>

@@ -26,6 +26,7 @@ import { ReservationModal } from "@/app/_components/reservation-modal"
 import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 import type { AvailabilityStatus } from "@/db/schema"
 import { createClientReservation } from "@/lib/client-reservation"
+import { getActiveDepotInfoServices } from "@/lib/depot-info-services"
 
 type DisponibiliteDetail = {
   id: string
@@ -63,11 +64,13 @@ type PointDeVenteDetail = {
   formats: string[] | null
   deliveryEnabled: boolean
   deliveryFee: number | null
+  deliveryDescription?: string | null
   exchangeEnabled: boolean
   exchangeFee: number | null
   gasSaleEnabled: boolean
   gasSaleFee: number | null
   // Tarifs par marque + grammage (remplacent les prix uniques legacy)
+  consigneTarifs?: { brand: string; format: string; price: number }[] | null
   gasSaleTarifs: { brand: string; format: string; price: number }[] | null
   isActive: boolean
   latitude: string | null
@@ -158,6 +161,10 @@ export default function DisponibiliteDetailPage({
   const phoneHref = point.phone
     ? `tel:${point.phone.replace(/[^\d+]/g, "")}`
     : null
+  // Seuls les trois services officiels réellement activés pour ce dépôt
+  // sont présentés (voir lib/depot-info-services) : l'ancien service
+  // générique de consigne et les services désactivés n'apparaissent jamais.
+  const infoServices = getActiveDepotInfoServices(point)
 
   return (
     <div className="space-y-6">
@@ -257,7 +264,7 @@ export default function DisponibiliteDetailPage({
             {dispo.expiresAt && (
               <div className="space-y-1">
                 <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Valable jusqu&apos;à
+                  Valable jusqu'à
                 </p>
                 <p className="font-medium text-foreground">
                   {new Date(dispo.expiresAt).toLocaleString("fr-FR", {
@@ -280,92 +287,76 @@ export default function DisponibiliteDetailPage({
             )}
           </div>
 
-          {/* Services du dépôt */}
-          {(
-            point.deliveryEnabled ||
-            point.exchangeEnabled ||
-            point.gasSaleEnabled ||
-            (point.gasSaleTarifs?.length ?? 0) > 0
-          ) && (
+          {/* Services du dépôt : seuls les services officiels réellement
+              activés, chacun dans sa carte avec ses tarifs marque/grammage. */}
+          {infoServices.length > 0 && (
             <div className="mt-4">
               <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
                 Services disponibles au dépôt
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                {point.gasSaleEnabled && (
-                  <Badge variant="secondary" className="text-xs flex items-center gap-1.5">
-                    <Package className="size-3" /> Vente de gaz
-                  </Badge>
-                )}
-                {point.deliveryEnabled && (
-                  <Badge variant="secondary" className="text-xs flex items-center gap-1.5">
-                    <Truck className="size-3" />
-                    {point.deliveryFee != null && point.deliveryFee > 0 ? (
-                      <>
-                        Livraison à partir de
-                        <span className="text-xs text-muted-foreground ml-1">
-                          · {point.deliveryFee.toLocaleString()} FCFA
-                        </span>
-                      </>
-                    ) : (
-                      "Livraison"
-                    )}
-                  </Badge>
-                )}
-                {point.exchangeEnabled && (
-                  <Badge variant="secondary" className="text-xs flex items-center gap-1.5">
-                    <RotateCcw className="size-3" />
-                    Échange
-                    {point.exchangeFee != null && point.exchangeFee > 0 && (
-                      <span className="text-xs text-muted-foreground ml-1">
-                        ({point.exchangeFee.toLocaleString()} FCFA)
-                      </span>
-                    )}
-                  </Badge>
-                )}
-              </div>
-              {point.gasSaleEnabled && point.gasSaleTarifs && point.gasSaleTarifs.length > 0 && (
-                <div className="mt-3 space-y-1">
-                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
-                    Vente de bouteilles complètes
-                  </p>
-                  {point.gasSaleTarifs.map((t) => (
-                    <span
-                      key={`${t.brand}-${t.format}`}
-                      className="text-xs block"
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {infoServices.map((service) => {
+                  const Icon =
+                    service.key === "delivery"
+                      ? Truck
+                      : service.key === "exchangeConsigne"
+                        ? RotateCcw
+                        : Package
+                  return (
+                    <div
+                      key={service.key}
+                      className="rounded-lg border border-border bg-background p-3 sm:p-4"
                     >
-                      {t.brand} — {t.format} :{" "}
-                      {t.price.toLocaleString("fr-FR")} FCFA
-                    </span>
-                  ))}
-                </div>
-              )}
-              {point.deliveryEnabled && (
-                <div className="mt-3 space-y-1">
-                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
-                    Livraison
-                  </p>
-                  {point.deliveryFee != null && point.deliveryFee > 0 ? (
-                    <span className="text-xs text-muted-foreground">
-                      · {point.deliveryFee.toLocaleString()} FCFA
-                    </span>
-                  ) : (
-                    "Livraison"
-                  )}
-                </div>
-              )}
-              {point.exchangeEnabled && (
-                <div className="mt-3 space-y-1">
-                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
-                    Échange
-                  </p>
-                  {point.exchangeFee != null && point.exchangeFee > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      ({point.exchangeFee.toLocaleString()} FCFA)
-                    </span>
-                  )}
-                </div>
-              )}
+                      <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                        {service.title}
+                      </p>
+                      <div className="mt-2 space-y-2 text-sm text-muted-foreground">
+                        {service.fee != null && service.fee > 0 && (
+                          <p>
+                            {service.key === "delivery" ? "Tarif : " : "Frais : "}
+                            <span className="font-medium text-foreground">
+                              {service.fee.toLocaleString("fr-FR")} FCFA
+                            </span>
+                          </p>
+                        )}
+                        {service.description && (
+                          <p className="break-words text-xs">{service.description}</p>
+                        )}
+                        {service.tarifs && service.tarifs.length > 0 && (
+                          <ul className="space-y-1">
+                            {service.tarifs.map((t) => (
+                              <li
+                                key={`${t.brand}-${t.format}`}
+                                className="flex items-baseline justify-between gap-3 text-xs"
+                              >
+                                <span className="min-w-0 break-words">
+                                  {t.brand} — {t.format}
+                                </span>
+                                <span className="shrink-0 font-medium text-foreground">
+                                  {t.price.toLocaleString("fr-FR")} FCFA
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {service.details && service.details.length > 0 && (
+                          <p className="flex flex-wrap gap-1">
+                            {service.details.map((detail) => (
+                              <span
+                                key={detail}
+                                className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs"
+                              >
+                                {detail}
+                              </span>
+                            ))}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
 
@@ -420,7 +411,7 @@ export default function DisponibiliteDetailPage({
       {!isDisponible && (
         <div className="flex justify-center">
           <p className="text-sm text-muted-foreground text-center">
-            Cette disponibilité n&apos;est plus actuellement réservable.
+            Cette disponibilité n'est plus actuellement réservable.
           </p>
         </div>
       )}

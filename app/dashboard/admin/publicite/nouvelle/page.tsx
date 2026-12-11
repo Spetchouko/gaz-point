@@ -1,9 +1,5 @@
 "use client"
 
-import { useRef } from "react"
-import Link from "next/link"
-import { ArrowLeft } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { AdminPageHeader } from "@/app/_components/dashboard/admin"
 import { PubliciteForm, type PubliciteFormValues } from "@/app/_components/publicite/PubliciteForm"
 import { toast } from "sonner"
@@ -45,13 +41,6 @@ export default function AdminPubliciteNouvellePage() {
         title="Nouvelle annonce publicitaire"
         subtitle="Parcours en 5 étapes — aperçu temps réel à droite"
         icon={<span className="size-5">📢</span>}
-        actions={
-          <Link href="/dashboard/admin/publicite">
-            <Button variant="outline" size="sm">
-              <ArrowLeft className="size-4 mr-2" /> Retour aux publicités
-            </Button>
-          </Link>
-        }
       />
 
       <PubliciteForm

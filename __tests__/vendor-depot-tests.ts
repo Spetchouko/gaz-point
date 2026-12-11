@@ -39,6 +39,7 @@ const existingDepot: VendorDepotDto = {
   formats: ["6kg", "13kg"],
   deliveryEnabled: true,
   deliveryFee: 500,
+  deliveryDescription: "Livraison Douala sous 48 h",
   exchangeEnabled: true,
   exchangeFee: 200,
   exchangeBrands: ["Butagaz"],
@@ -47,15 +48,19 @@ const existingDepot: VendorDepotDto = {
   gasSaleFee: null,
   gasSaleBrands: [],
   gasSaleFormats: [],
-  gasSaleTarifs: [{ brand: "Bocom", format: "12,5 kg", price: 28000 }],
-  consigneEnabled: false,
-  consigneFee: null,
-  consigneBrands: [],
-  consigneFormats: [],
+  consigneEnabled: true,
+  consigneFee: 1000,
+  consigneBrands: ["Bocom"],
+  consigneFormats: ["12,5 kg"],
   consigneTarifs: [{ brand: "Bocom", format: "12,5 kg", price: 2000 }],
+  gasSaleTarifs: [{ brand: "Bocom", format: "12,5 kg", price: 28000 }],
   isActive: true,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-02T00:00:00.000Z",
+  ratingAverage: null,
+  ratingCount: 0,
+  badge: "none",
+  availableCount: 3,
 }
 
 console.log("\n1. État du formulaire — mode explicite")
@@ -69,6 +74,7 @@ expectEq("création : aucune marque", createState.brands.length, 0)
 expectEq("création : aucun format", createState.formats.length, 0)
 expectEq("création : livraison désactivée", createState.deliveryEnabled, false)
 expectEq("création : frais livraison vides", createState.deliveryFee, "")
+expectEq("création : description livraison vide", createState.deliveryDescription, "")
 expectEq("création : échange désactivé", createState.exchangeEnabled, false)
 expectEq("création : frais échange vides", createState.exchangeFee, "")
 expectEq("création : aucune marque d'échange", createState.exchangeBrands.length, 0)
@@ -90,6 +96,7 @@ expectEq("édition : marques du dépôt sélectionné", editState.brands.join(",
 expectEq("édition : formats du dépôt sélectionné", editState.formats.join(","), "6kg,13kg")
 expectEq("édition : livraison active", editState.deliveryEnabled, true)
 expectEq("édition : frais livraison", editState.deliveryFee, "500")
+expectEq("édition : description livraison", editState.deliveryDescription, "Livraison Douala sous 48 h")
 expectEq("édition : échange actif", editState.exchangeEnabled, true)
 expectEq("édition : frais échange", editState.exchangeFee, "200")
 expectEq("édition : marques échange", editState.exchangeBrands.join(","), "Butagaz")
@@ -125,20 +132,20 @@ console.log("\n3. Routes et garde-fous de parcours")
 
 const createPage = readProjectFile("app/dashboard/depot/points/nouveau/page.tsx")
 expectIncludes("route création : mode create", createPage, 'mode="create"')
-expectIncludes("route création : aucun dépôt", createPage, "depot={null}")
+expectIncludes("route création : formulaire CRM", createPage, "DepotForm")
 
 const editPage = readProjectFile("app/dashboard/depot/points/[id]/modifier/page.tsx")
 expectIncludes("route édition : mode edit", editPage, 'mode="edit"')
-expectIncludes("route édition : ownership", editPage, "vendorOwnsDepot")
+expectIncludes("route édition : chargement via API", editPage, "/api/depot/${id}")
 
 const detailPage = readProjectFile("app/dashboard/depot/points/[id]/page.tsx")
 expectIncludes("route détail : ownership", detailPage, "vendorOwnsDepot")
 expectIncludes("route détail : bouton modifier", readProjectFile("app/_components/vendor/depot-detail.tsx"), "Modifier le point de vente")
 
-const listPage = readProjectFile("app/_components/vendor/depot-points-page.tsx")
+const listPage = readProjectFile("app/_components/vendor/depot-list.tsx")
 expectIncludes("liste : lien création", listPage, "/dashboard/depot/points/nouveau")
-expectIncludes("liste : lien détail", listPage, "LIST_HREF}/${depot.id}")
-expectIncludes("liste : lien édition", listPage, "${detailHref}/modifier")
+expectIncludes("liste : titre module", listPage, "Mes points de vente")
+expectIncludes("liste : confirmation suppression", listPage, "AlertDialog")
 expectNotIncludes("liste : plus de query new", listPage, "/dashboard/depot?new=1")
 expectNotIncludes("liste : plus de query id", listPage, "/dashboard/depot?id=")
 
