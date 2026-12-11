@@ -1,5 +1,6 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import {
   CalendarDays,
@@ -8,6 +9,7 @@ import {
   RotateCcw,
   Store,
   Truck,
+  Trash2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +24,7 @@ import {
   getActiveDepotInfoServices,
   type DepotInfoServiceKey,
 } from "@/lib/depot-info-services"
+import { DepotDeleteDialog } from "./depot-delete-dialog"
 
 const LIST_HREF = "/dashboard/depot/points"
 const AVAILABILITIES_HREF = "/dashboard/depot/disponibilites-enregistrees"
@@ -164,148 +167,175 @@ export function DepotDetail({
   updated?: boolean
 }) {
   const editHref = `${LIST_HREF}/${depot.id}/modifier`
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
   // Seuls les services officiellement activés pour ce point de vente sont
   // présentés : l'ancien service générique de consigne et les services
   // désactivés n'apparaissent jamais ici.
   const infoServices = getActiveDepotInfoServices(depot)
 
+  const handleDeleteSuccess = () => {
+    // Redirection vers la liste des points de vente
+    window.location.href = LIST_HREF
+  }
+
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <VendorPageHeader
-          title={depot.name}
-          description={`${depot.district} \u00B7 ${depot.address}`}
-        />
-        <VendorRatingDisplay average={depot.ratingAverage} count={depot.ratingCount} />
-      </div>
-      {/* Les boutons retour haut/bas sont fournis par le shell du dashboard
-          (DashboardPageBackNav), généralisés depuis cette fiche. */}
-
-      {updated && (
-        <div role="status" aria-live="polite">
-          <VendorNotice tone="success">
-            Les modifications de ce point de vente sont enregistrées.
-          </VendorNotice>
+    <>
+      <div className="space-y-5">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <VendorPageHeader
+            title={depot.name}
+            description={`${depot.district} \u00B7 ${depot.address}`}
+          />
+          <VendorRatingDisplay average={depot.ratingAverage} count={depot.ratingCount} />
         </div>
-      )}
+        {/* Les boutons retour haut/bas sont fournis par le shell du dashboard
+            (DashboardPageBackNav), généralisés depuis cette fiche. */}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <VendorSectionCard
-          title="Informations du point de vente"
-          description="Données enregistrées pour cet établissement."
-          className="lg:col-span-2"
-          contentClassName="p-4"
-          actions={
-            <Button
-              size="sm"
-              render={<Link prefetch={false} href={editHref} />}
-            >
-              Modifier le point de vente
-            </Button>
-          }
-        >
-          <dl>
-            <InfoRow label="Nom">{depot.name}</InfoRow>
-            <InfoRow label="Quartier / ville">{depot.district}</InfoRow>
-            <InfoRow label="Adresse">{depot.address}</InfoRow>
-            <InfoRow label="Téléphone">
-              {depot.phone ? (
-                <a href={`tel:${depot.phone.replace(/\D/g, "")}`} className="inline-flex items-center gap-2 hover:underline">
-                  <Phone className="size-4 text-muted-foreground" aria-hidden />
-                  {depot.phone}
-                </a>
-              ) : (
-                <span className="text-muted-foreground">Non renseigné</span>
-              )}
-            </InfoRow>
-            <InfoRow label="Statut">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-full border px-2 py-0.5 text-xs font-medium",
-                  depot.isActive
-                    ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600"
-                    : "border-border bg-muted text-muted-foreground"
+        {updated && (
+          <div role="status" aria-live="polite">
+            <VendorNotice tone="success">
+              Les modifications de ce point de vente sont enregistrées.
+            </VendorNotice>
+          </div>
+        )}
+
+        <div className="grid gap-4 lg:grid-cols-3">
+          <VendorSectionCard
+            title="Informations du point de vente"
+            description="Données enregistrées pour cet établissement."
+            className="lg:col-span-2"
+            contentClassName="p-4"
+            actions={
+              <>
+                <Button
+                  size="sm"
+                  render={<Link prefetch={false} href={editHref} />}
+                >
+                  Modifier le point de vente
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="size-4 mr-1.5" aria-hidden />
+                  Supprimer
+                </Button>
+              </>
+            }
+          >
+            <dl>
+              <InfoRow label="Nom">{depot.name}</InfoRow>
+              <InfoRow label="Quartier / ville">{depot.district}</InfoRow>
+              <InfoRow label="Adresse">{depot.address}</InfoRow>
+              <InfoRow label="Téléphone">
+                {depot.phone ? (
+                  <a href={`tel:${depot.phone.replace(/\D/g, "")}`} className="inline-flex items-center gap-2 hover:underline">
+                    <Phone className="size-4 text-muted-foreground" aria-hidden />
+                    {depot.phone}
+                  </a>
+                ) : (
+                  <span className="text-muted-foreground">Non renseigné</span>
                 )}
-              >
-                <Store className="size-3.5" aria-hidden />
-                {depot.isActive ? "Actif" : "Inactif"}
-              </span>
-            </InfoRow>
-            <InfoRow label="Référence">
-              <span className="font-mono text-xs text-muted-foreground">{depot.id}</span>
-            </InfoRow>
-            <InfoRow label="Créé le">{formatDate(depot.createdAt)}</InfoRow>
-            <InfoRow label="Mis à jour le">{formatDate(depot.updatedAt)}</InfoRow>
-          </dl>
-        </VendorSectionCard>
+              </InfoRow>
+              <InfoRow label="Statut">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-full border px-2 py-0.5 text-xs font-medium",
+                    depot.isActive
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600"
+                      : "border-border bg-muted text-muted-foreground"
+                  )}
+                >
+                  <Store className="size-3.5" aria-hidden />
+                  {depot.isActive ? "Actif" : "Inactif"}
+                </span>
+              </InfoRow>
+              <InfoRow label="Référence">
+                <span className="font-mono text-xs text-muted-foreground">{depot.id}</span>
+              </InfoRow>
+              <InfoRow label="Créé le">{formatDate(depot.createdAt)}</InfoRow>
+              <InfoRow label="Mis à jour le">{formatDate(depot.updatedAt)}</InfoRow>
+            </dl>
+          </VendorSectionCard>
 
-        <VendorSectionCard
-          title="Disponibilités"
-          description="Références rattachées à ce point précis."
-          contentClassName="p-4"
-        >
-          <div className="flex flex-col items-start gap-4">
-            <div>
-              <p className="text-3xl font-semibold tabular-nums text-foreground">
-                {availabilityCount}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                disponibilité{availabilityCount > 1 ? "s" : ""} enregistrée{availabilityCount > 1 ? "s" : ""}
+          <VendorSectionCard
+            title="Disponibilités"
+            description="Références rattachées à ce point précis."
+            contentClassName="p-4"
+          >
+            <div className="flex flex-col items-start gap-4">
+              <div>
+                <p className="text-3xl font-semibold tabular-nums text-foreground">
+                  {availabilityCount}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  disponibilité{availabilityCount > 1 ? "s" : ""} enregistrée{availabilityCount > 1 ? "s" : ""}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                render={<Link prefetch={false} href={AVAILABILITIES_HREF} />}
+              >
+                <Package className="size-4 mr-2" aria-hidden />
+                Voir les disponibilités
+              </Button>
+              <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                <CalendarDays className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                Les disponibilités restent associées à ce point de vente.
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              render={<Link prefetch={false} href={AVAILABILITIES_HREF} />}
-            >
-              <Package className="size-4 mr-2" aria-hidden />
-              Voir les disponibilités
-            </Button>
-            <p className="flex items-start gap-2 text-xs text-muted-foreground">
-              <CalendarDays className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              Les disponibilités restent associées à ce point de vente.
-            </p>
+          </VendorSectionCard>
+        </div>
+
+        <VendorSectionCard
+          title="Catalogue bouteilles"
+          description="Marques et grammages proposés par cet établissement."
+          contentClassName="p-4"
+        >
+          <div className="grid gap-6 sm:grid-cols-2">
+            <BadgeList label="Marques" values={depot.brands} />
+            <BadgeList label="Formats" values={depot.formats} />
           </div>
         </VendorSectionCard>
+
+        <VendorSectionCard
+          title="Services proposés"
+          description="Configuration commerciale de ce point de vente."
+          contentClassName="p-4"
+        >
+          {infoServices.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {infoServices.map((service) => (
+                <ServiceCard
+                  key={service.key}
+                  title={service.title}
+                  icon={SERVICE_ICON_BY_KEY[service.key]}
+                  fee={service.fee}
+                  description={service.description}
+                  details={service.details}
+                  tarifs={service.tarifs}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Aucun service n&apos;est activé pour ce point de vente.
+            </p>
+          )}
+        </VendorSectionCard>
+
       </div>
 
-      <VendorSectionCard
-        title="Catalogue bouteilles"
-        description="Marques et grammages proposés par cet établissement."
-        contentClassName="p-4"
-      >
-        <div className="grid gap-6 sm:grid-cols-2">
-          <BadgeList label="Marques" values={depot.brands} />
-          <BadgeList label="Formats" values={depot.formats} />
-        </div>
-      </VendorSectionCard>
-
-      <VendorSectionCard
-        title="Services proposés"
-        description="Configuration commerciale de ce point de vente."
-        contentClassName="p-4"
-      >
-        {infoServices.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {infoServices.map((service) => (
-              <ServiceCard
-                key={service.key}
-                title={service.title}
-                icon={SERVICE_ICON_BY_KEY[service.key]}
-                fee={service.fee}
-                description={service.description}
-                details={service.details}
-                tarifs={service.tarifs}
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Aucun service n&apos;est activé pour ce point de vente.
-          </p>
-        )}
-      </VendorSectionCard>
-
-    </div>
+      {/* Confirmation de suppression - composant réutilisable */}
+      <DepotDeleteDialog
+        depot={depot}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        onSuccess={handleDeleteSuccess}
+      />
+    </>
   )
 }

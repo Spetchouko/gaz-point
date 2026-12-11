@@ -272,11 +272,15 @@ export async function PATCH(req: Request) {
     if (action === "suspend") {
       updateData.status = "suspended"
     } else if (action === "reactivate") {
-      // Réactiver : prolonger la période depuis maintenant pour éviter une réactivation immédiate expirée
-      const newEndDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
+      // Réactiver : créer une nouvelle période depuis maintenant (ou date fournie) avec la durée spécifiée
+      const startDate = periodStart ? new Date(periodStart) : now
+      const days = durationDays && durationDays > 0 ? durationDays : 30
+      const newEndDate = new Date(startDate.getTime() + days * 24 * 60 * 60 * 1000)
       updateData.status = "active"
+      updateData.periodStart = startDate
       updateData.periodEnd = newEndDate
-      updateData.durationDays = 30
+      updateData.durationDays = days
+      // Conserver l'historique : ne pas effacer revokedAt/revokedBy, ils restent pour la traçabilité
     } else if (action === "revoke") {
       updateData.status = "revoked"
       updateData.revokedAt = now

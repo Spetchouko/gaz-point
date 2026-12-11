@@ -17,7 +17,6 @@ FILES=(
   __tests__/vendor-availability-delete-tests.ts
   __tests__/vendor-depot-tests.ts
   __tests__/vendor-tarif-tests.ts
-  __tests__/campay-payment-tests.ts
 )
 
 failed=0

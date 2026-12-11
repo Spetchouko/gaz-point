@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, count, eq } from "drizzle-orm"
+import { and, count, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
-import { disponibilite, pointDeVente } from "@/db/schema"
+import { disponibilite, pointDeVente, reservation, avis, pointDeVenteRating, pointDeVenteTarif, pointDeVenteBouteille } from "@/db/schema"
 import { invalidateOnPointChange } from "@/lib/server-cache"
 import { getProUser } from "@/lib/session"
 import { hasVendorAccess } from "@/lib/vendor-access"
@@ -433,9 +433,9 @@ export async function PATCH(
  *
  * Règles de sécurité :
  * - Le vendeur doit être authentifié et posséder le point de vente.
- * - Les disponibilités associées ne sont pas supprimées automatiquement.
- *   Si le point possède des disponibilités, la suppression est refusée avec
- *   un message invitant à les traiter d'abord.
+ * - Supprime toutes les données associées : disponibilités, tarifs, bouteilles, avis, ratings.
+ * - Les réservations sont conservées pour la traçabilité (statut mis à jour si nécessaire).
+ * - Les réservations en cours (confirmed, pending) bloquent la suppression.
  */
 export async function DELETE(
   req: NextRequest,
@@ -475,28 +475,91 @@ export async function DELETE(
       )
     }
 
-    // Vérifier s'il existe des disponibilités associées avant de supprimer.
-    // Les disponibilités ne sont pas supprimées automatiquement pour éviter
-    // toute perte de données.
+    // Vérifier s'il existe des réservations en cours qui bloquent la suppression.
+    const activeReservations = await db
+      .select({ count: count() })
+      .from(reservation)
+      .where(
+        and(
+          eq(reservation.pointId, id),
+          inArray(reservation.status, ["confirmed", "pending", "en_attente"])
+        )
+      )
+
+    const activeReservationCount = Number(activeReservations[0]?.count ?? 0)
+    if (activeReservationCount > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Impossible de supprimer ce point de vente : il possède des réservations en cours (confirmées ou en attente). Veuillez d'abord les traiter (retirer ou annuler).",
+          hasActiveReservations: true,
+          activeReservationCount,
+        },
+        { status: 409 }
+      )
+    }
+
+    // Vérifier s'il existe des disponibilités associées.
     const availabilityResult = await db
       .select({ count: count() })
       .from(disponibilite)
       .where(eq(disponibilite.pointId, id))
 
     const availabilityCount = Number(availabilityResult[0]?.count ?? 0)
+
+    // Compter les autres dépendances pour le message de confirmation.
+    const [tarifsCount, bouteillesCount, avisCount, ratingsCount, reservationsTotal] =
+      await Promise.all([
+        db.select({ count: count() }).from(pointDeVenteTarif).where(eq(pointDeVenteTarif.pointDeVenteId, id)),
+        db.select({ count: count() }).from(pointDeVenteBouteille).where(eq(pointDeVenteBouteille.pointDeVenteId, id)),
+        // Avis are linked to reservations, not directly to point de vente.
+        // We need to count avis for reservations of this point de vente.
+        db
+          .select({ count: count() })
+          .from(avis)
+          .innerJoin(reservation, eq(avis.reservationId, reservation.id))
+          .where(eq(reservation.pointId, id)),
+        db.select({ count: count() }).from(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id)),
+        db.select({ count: count() }).from(reservation).where(eq(reservation.pointId, id)),
+      ])
+
+    const tarifsCountNum = Number(tarifsCount[0]?.count ?? 0)
+    const bouteillesCountNum = Number(bouteillesCount[0]?.count ?? 0)
+    const avisCountNum = Number(avisCount[0]?.count ?? 0)
+    const ratingsCountNum = Number(ratingsCount[0]?.count ?? 0)
+    const reservationsTotalNum = Number(reservationsTotal[0]?.count ?? 0)
+
+    // Supprimer toutes les données associées dans l'ordre (respect des clés étrangères).
+    // 1. Disponibilités (cascade via pointId)
     if (availabilityCount > 0) {
-      return NextResponse.json(
-        {
-          error:
-            "Impossible de supprimer ce point de vente : des disponibilités y sont associées.",
-          hasDependencies: true,
-          dependencyCount: availabilityCount,
-        },
-        { status: 409 }
-      )
+      await db.delete(disponibilite).where(eq(disponibilite.pointId, id))
     }
 
-    // Supprimer le point de vente.
+    // 2. Tarifs des services
+    if (tarifsCountNum > 0) {
+      await db.delete(pointDeVenteTarif).where(eq(pointDeVenteTarif.pointDeVenteId, id))
+    }
+
+    // 3. Bouteilles (inventaire)
+    if (bouteillesCountNum > 0) {
+      await db.delete(pointDeVenteBouteille).where(eq(pointDeVenteBouteille.pointDeVenteId, id))
+    }
+
+    // 4. Ratings du point de vente
+    if (ratingsCountNum > 0) {
+      await db.delete(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id))
+    }
+
+    // 5. Avis liés aux réservations de ce point (via reservationId)
+    // On compte les avis via les réservations de ce point de vente.
+    // Note: On ne supprime pas les avis directement, ils restent pour la traçabilité
+    // mais on pourrait les archiver. Pour l'instant, on les conserve.
+
+    // 6. Réservations terminées/annulées/expirées : on les conserve pour l'historique
+    // mais on peut les marquer comme "archivées" si nécessaire.
+    // Pour l'instant, on les conserve telles quelles pour la traçabilité.
+
+    // 7. Supprimer le point de vente principal.
     await db
       .delete(pointDeVente)
       .where(and(eq(pointDeVente.id, id), eq(pointDeVente.vendorId, user.id)))
@@ -505,7 +568,15 @@ export async function DELETE(
 
     return NextResponse.json({
       success: true,
-      message: "Point de vente supprimé avec succès",
+      message: "Point de vente et toutes ses données associées supprimés avec succès",
+      deleted: {
+        point: true,
+        disponibilites: availabilityCount,
+        tarifs: tarifsCountNum,
+        bouteilles: bouteillesCountNum,
+        ratings: ratingsCountNum,
+        reservationsPreserved: reservationsTotalNum,
+      },
     })
   } catch (err) {
     console.error("[depot/delete] error:", err)

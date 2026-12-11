@@ -18,6 +18,7 @@ import {
   MapPin,
   Archive,
   Gift,
+  CreditCard as CreditCardIcon,
   type LucideIcon,
 } from "lucide-react"
 
@@ -194,6 +195,13 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         href: "/dashboard/admin/vendeurs/acces-promo",
         label: "Accès promotionnels",
         icon: Gift,
+        requiredPermission: "vendeurs",
+      },
+      {
+        key: "abonnements-manuels",
+        href: "/dashboard/admin/abonnements/manuels",
+        label: "Ab. manuels",
+        icon: CreditCardIcon,
         requiredPermission: "vendeurs",
       },
       {

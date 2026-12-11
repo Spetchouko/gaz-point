@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
 import { Search, Store, Clock, ShieldCheck, ShieldAlert, Loader2, Plus, XCircle, Calendar, UserCheck, UserX, AlertTriangle, Pencil, Minus, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -124,6 +124,15 @@ export default function AdminPromoAccessPage() {
   const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false)
   const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null)
 
+  // Reactivation modal state
+  const [reactivateModalOpen, setReactivateModalOpen] = useState(false)
+  const [reactivateAccessId, setReactivateAccessId] = useState<string>("")
+  const [reactivateVendorName, setReactivateVendorName] = useState<string>("")
+  const [reactivateDuration, setReactivateDuration] = useState(30)
+  const [reactivatePeriodStart, setReactivatePeriodStart] = useState<string>("")
+  const [reactivateReason, setReactivateReason] = useState<string>("")
+  const [reactivateLoading, setReactivateLoading] = useState(false)
+
   // Load promo access
   const [reloadTick, setReloadTick] = useState(0)
   const reloadPromoAccess = () => setReloadTick((t) => t + 1)
@@ -218,6 +227,52 @@ export default function AdminPromoAccessPage() {
       setRevokeConfirmOpen(false)
       setRevokeTargetId(null)
       setSaving((prev) => { const next = new Set(prev); next.delete(id); return next })
+    }
+  }
+
+  const handleOpenReactivate = useCallback((accessId: string, vendorName: string) => {
+    setReactivateAccessId(accessId)
+    setReactivateVendorName(vendorName)
+    setReactivateDuration(30)
+    setReactivatePeriodStart("")
+    setReactivateReason("Réactivation de l'accès promotionnel")
+    setReactivateModalOpen(true)
+  }, [])
+
+  const handleReactivate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!reactivateAccessId) {
+      toast.error("Accès non sélectionné")
+      return
+    }
+    setReactivateLoading(true)
+    try {
+      const res = await fetch(`/api/admin/vendors/promo-access/${reactivateAccessId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reactivate",
+          durationDays: reactivateDuration,
+          periodStart: reactivatePeriodStart || undefined,
+          reason: reactivateReason || undefined,
+        }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Échec de la réactivation")
+      }
+      toast.success("Accès promotionnel réactivé")
+      setReactivateModalOpen(false)
+      setReactivateAccessId("")
+      setReactivateVendorName("")
+      setReactivateDuration(30)
+      setReactivatePeriodStart("")
+      setReactivateReason("")
+      reloadPromoAccess()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la réactivation")
+    } finally {
+      setReactivateLoading(false)
     }
   }
 
@@ -695,25 +750,11 @@ export default function AdminPromoAccessPage() {
                   <Button
                     variant="default"
                     size="sm"
-                    onClick={() => {
-                      setEditDuration(30)
-                      setEditPeriodStart("")
-                      setEditReason("Réactivation")
-                      const res = fetch(`/api/admin/vendors/promo-access/${selectedAccess.id}`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ action: "reactivate" }),
-                      }).then(async (r) => {
-                        if (!r.ok) throw new Error("Échec de la réactivation")
-                        toast.success("Accès réactivé")
-                        setEditModalOpen(false)
-                        setSelectedAccess(null)
-                        reloadPromoAccess()
-                      }).catch((err) => toast.error(err instanceof Error ? err.message : "Échec de la réactivation"))
-                    }}
-                    disabled={saving.has(selectedAccess.id)}
+                    onClick={() => handleOpenReactivate(selectedAccess.id, selectedAccess.vendorName)}
+                    disabled={saving.has(selectedAccess.id) || reactivateLoading}
                     className="text-xs w-full">
-                    <RefreshCw className="size-3 mr-1" /> Réactiver l'accès
+                    {reactivateLoading && reactivateAccessId === selectedAccess.id ? <Loader2 className="size-3 mr-1 animate-spin" /> : <RefreshCw className="size-3 mr-1" />}
+                    Réactiver l'accès
                   </Button>
                 )}
               </div>
@@ -748,6 +789,64 @@ export default function AdminPromoAccessPage() {
               Confirmer la révocation
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de réactivation d'accès promotionnel */}
+      <Dialog open={reactivateModalOpen} onOpenChange={setReactivateModalOpen}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>
+              {reactivateVendorName ? `Réactiver l'accès promo - ${reactivateVendorName}` : "Réactiver l'accès promotionnel"}
+            </DialogTitle>
+            <DialogDescription>
+              Définir la durée du nouvel accès promotionnel.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleReactivate}>
+            <div className="grid gap-4 py-4">
+              <div>
+                <Label htmlFor="reactivateDuration">Durée (jours) *</Label>
+                <Input
+                  id="reactivateDuration"
+                  type="number"
+                  min="1"
+                  max="365"
+                  value={reactivateDuration}
+                  onChange={(e) => setReactivateDuration(Number(e.target.value) || 30)}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="reactivateStartDate">Date de début (optionnel)</Label>
+                <Input
+                  id="reactivateStartDate"
+                  type="datetime-local"
+                  value={reactivatePeriodStart}
+                  onChange={(e) => setReactivatePeriodStart(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="reactivateReason">Motif (optionnel)</Label>
+                <Textarea
+                  id="reactivateReason"
+                  value={reactivateReason}
+                  onChange={(e) => setReactivateReason(e.target.value)}
+                  placeholder="Note interne pour l'administrateur..."
+                  rows={3}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReactivateModalOpen(false)}>
+                Annuler
+              </Button>
+              <Button type="submit" disabled={reactivateLoading}>
+                {reactivateLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
+                Réactiver l'accès
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

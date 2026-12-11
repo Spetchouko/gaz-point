@@ -203,10 +203,6 @@ export function NotificationCenter() {
   // La page et la sélection sont réinitialisées directement dans les
   // gestionnaires de recherche et d'onglet : aucun setState dans un effet.
 
-  const syncAfterMutation = useCallback(async () => {
-    await loadNotifications(false);
-  }, [loadNotifications]);
-
   const beginMutation = useCallback((id: string): number | false => {
     if (pendingIdsRef.current.has(id)) return false;
 
@@ -329,7 +325,7 @@ export function NotificationCenter() {
     if (version === false) return;
     setActionError(null);
     try {
-      await requestJson<{ ok: boolean; id: string }>(
+      const response = await requestJson<{ ok: boolean; id: string; unreadCount?: number }>(
         "/api/notifications",
         {
           method: "PATCH",
@@ -339,7 +335,13 @@ export function NotificationCenter() {
       );
       if (!isCurrentMutation(id, version)) return;
       setSelectedIds((prev) => prev.filter((sid) => sid !== id));
-      await syncAfterMutation();
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, archived: true } : n))
+      );
+      if (typeof response.unreadCount === "number") {
+        setUnreadCount(response.unreadCount);
+      }
+      dispatchNotificationsUpdated();
     } catch (requestError) {
       setActionError(
         requestError instanceof Error
@@ -349,7 +351,7 @@ export function NotificationCenter() {
     } finally {
       endMutation(id);
     }
-  }, [beginMutation, endMutation, isCurrentMutation, syncAfterMutation]);
+  }, [beginMutation, endMutation, isCurrentMutation]);
 
   const handleRestore = useCallback(async (id: string) => {
     if (pendingIdsRef.current.has(id)) return;
@@ -357,7 +359,7 @@ export function NotificationCenter() {
     if (version === false) return;
     setActionError(null);
     try {
-      await requestJson<{ ok: boolean; id: string }>(
+      const response = await requestJson<{ ok: boolean; id: string; unreadCount?: number }>(
         "/api/notifications",
         {
           method: "PATCH",
@@ -367,7 +369,13 @@ export function NotificationCenter() {
       );
       if (!isCurrentMutation(id, version)) return;
       setSelectedIds((prev) => prev.filter((sid) => sid !== id));
-      await syncAfterMutation();
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, archived: false } : n))
+      );
+      if (typeof response.unreadCount === "number") {
+        setUnreadCount(response.unreadCount);
+      }
+      dispatchNotificationsUpdated();
     } catch (requestError) {
       setActionError(
         requestError instanceof Error
@@ -377,7 +385,7 @@ export function NotificationCenter() {
     } finally {
       endMutation(id);
     }
-  }, [beginMutation, endMutation, isCurrentMutation, syncAfterMutation]);
+  }, [beginMutation, endMutation, isCurrentMutation]);
 
   const handleDelete = useCallback(async (id: string) => {
     if (pendingIdsRef.current.has(id)) return;
@@ -387,13 +395,17 @@ export function NotificationCenter() {
     if (version === false) return;
     setActionError(null);
     try {
-      await requestJson<{ ok: boolean; id: string }>(
+      const response = await requestJson<{ ok: boolean; id: string; unreadCount?: number }>(
         `/api/notifications/${id}`,
         { method: "DELETE" }
       );
       if (!isCurrentMutation(id, version)) return;
       setSelectedIds((prev) => prev.filter((sid) => sid !== id));
-      await syncAfterMutation();
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      if (typeof response.unreadCount === "number") {
+        setUnreadCount(response.unreadCount);
+      }
+      dispatchNotificationsUpdated();
     } catch (requestError) {
       setActionError(
         requestError instanceof Error
@@ -403,7 +415,7 @@ export function NotificationCenter() {
     } finally {
       endMutation(id);
     }
-  }, [beginMutation, endMutation, isCurrentMutation, syncAfterMutation]);
+  }, [beginMutation, endMutation, isCurrentMutation]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) =>
@@ -424,7 +436,7 @@ export function NotificationCenter() {
 
     setActionError(null);
     try {
-      await requestJson<{ ok: boolean; action: string; count: number }>(
+      const response = await requestJson<{ ok: boolean; action: string; count: number; unreadCount?: number }>(
         "/api/notifications/bulk",
         {
           method: "POST",
@@ -434,7 +446,11 @@ export function NotificationCenter() {
       );
       setSelectedIds([]);
       setBulkMode(false);
-      await syncAfterMutation();
+      if (typeof response.unreadCount === "number") {
+        setUnreadCount(response.unreadCount);
+      }
+      setNotifications((prev) => prev.filter((n) => !selectedIds.includes(n.id)));
+      dispatchNotificationsUpdated();
     } catch (requestError) {
       setActionError(
         requestError instanceof Error
@@ -450,7 +466,7 @@ export function NotificationCenter() {
 
     setActionError(null);
     try {
-      await requestJson<{ ok: boolean; action: string; count: number }>(
+      const response = await requestJson<{ ok: boolean; action: string; count: number; unreadCount?: number }>(
         "/api/notifications/bulk",
         {
           method: "POST",
@@ -460,7 +476,11 @@ export function NotificationCenter() {
       );
       setSelectedIds([]);
       setBulkMode(false);
-      await syncAfterMutation();
+      if (typeof response.unreadCount === "number") {
+        setUnreadCount(response.unreadCount);
+      }
+      setNotifications((prev) => prev.filter((n) => !selectedIds.includes(n.id)));
+      dispatchNotificationsUpdated();
     } catch (requestError) {
       setActionError(
         requestError instanceof Error
@@ -475,7 +495,7 @@ export function NotificationCenter() {
 
     setActionError(null);
     try {
-      await requestJson<{ ok: boolean; action: string; count: number }>(
+      const response = await requestJson<{ ok: boolean; action: string; count: number; unreadCount?: number }>(
         "/api/notifications/bulk",
         {
           method: "POST",
@@ -483,7 +503,12 @@ export function NotificationCenter() {
           body: JSON.stringify({ action: "mark-all-read" }),
         }
       );
-      await syncAfterMutation();
+      if (typeof response.unreadCount === "number") {
+        setUnreadCount(response.unreadCount);
+      }
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setCounts((prev) => ({ ...prev, unread: 0 }));
+      dispatchNotificationsUpdated();
     } catch (requestError) {
       setActionError(
         requestError instanceof Error

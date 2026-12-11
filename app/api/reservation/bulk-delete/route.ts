@@ -7,6 +7,7 @@ import {
   invalidateOnReservationChange,
   invalidateOnAvailabilityChange,
 } from "@/lib/server-cache"
+import { hasVendorAccess } from "@/lib/vendor-access"
 
 type ReservationToDelete = {
   id: string
@@ -68,6 +69,16 @@ export async function POST(req: NextRequest) {
 
     const userId = session.user.id
     const isVendorScope = body.scope === "vendor"
+
+    // Le périmètre vendeur est une fonctionnalité du dashboard : il exige
+    // un accès actif (abonnement payant OU accès promotionnel), comme les
+    // autres routes vendeur. Le périmètre client reste inchangé.
+    if (isVendorScope && !(await hasVendorAccess(userId))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
+    }
 
     // Périmètre de propriété : le client ne supprime que ses réservations,
     // le vendeur uniquement celles de ses points de vente. Aucun mélange.

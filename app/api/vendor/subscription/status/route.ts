@@ -44,11 +44,45 @@ export async function GET() {
       )
     }
 
-    const access = await withTransientRetry(() => checkVendorAccess(user.id), {
-      attempts: 2,
-      delayMs: 150,
-      retryOnTimeout: true,
-    })
+    let access: Awaited<ReturnType<typeof checkVendorAccess>>
+    try {
+      access = await withTransientRetry(() => checkVendorAccess(user.id), {
+        attempts: 2,
+        delayMs: 150,
+        retryOnTimeout: true,
+      })
+    } catch (err) {
+      console.error("[vendor/subscription/status] checkVendorAccess failed:", err)
+      // Retourner un statut "unknown" plutôt que 500 pour ne pas bloquer l'UI
+      return NextResponse.json(
+        {
+          hasAccess: false,
+          accessSource: "none",
+          subscription: {
+            status: "missing",
+            currentPeriodStart: null,
+            currentPeriodEnd: null,
+            paidAt: null,
+            daysRemaining: null,
+            amount: getVendorSubscriptionAmount(),
+            currency: VENDOR_SUBSCRIPTION_CURRENCY,
+            durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
+          },
+          promo: null,
+          display: {
+            kind: "unknown",
+            title: "",
+            message: "",
+            hasAccess: false,
+            accessSource: "none",
+            subscriptionEndDate: null,
+            promoEndDate: null,
+            daysRemaining: null,
+          },
+        },
+        { headers: NO_STORE_HEADERS }
+      )
+    }
 
     const now = new Date()
     const sub = access.subscription
@@ -98,9 +132,11 @@ export async function GET() {
           currentPeriodStart: sub?.currentPeriodStart?.toISOString() ?? null,
           currentPeriodEnd: periodEnd?.toISOString() ?? null,
           paidAt: sub?.lastPaymentAt?.toISOString() ?? null,
+          lastPaymentReference: sub?.lastPaymentReference ?? null,
           daysRemaining,
           amount: sub?.amount ?? getVendorSubscriptionAmount(),
           currency: sub?.currency ?? VENDOR_SUBSCRIPTION_CURRENCY,
+          activationSource: sub?.activationSource ?? null,
           durationDays: VENDOR_SUBSCRIPTION_DURATION_DAYS,
         },
         promo: promo

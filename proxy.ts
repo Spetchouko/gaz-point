@@ -3,7 +3,8 @@ import type { NextRequest } from "next/server"
 import { getAuthenticatedAccountAccess } from "@/lib/auth-access"
 import { db } from "@/db"
 import { vendorSubscription, vendorPromoAccess } from "@/db/schema"
-import { eq, and } from "drizzle-orm"
+import { eq, desc } from "drizzle-orm"
+import { resolveVendorSubscriptionDisplay } from "@/lib/vendor-subscription-display"
 import {
   ACCOUNT_ACCESS_ERROR_CODES,
   CLIENT_RESULTS_PATH,
@@ -23,24 +24,12 @@ type VendorAccessResult = {
   reason?: "expired" | "missing" | "revoked"
 }
 
-/** Cache simple en mémoire pour éviter les requêtes répétées à Neon.
- * TTL court (30s) pour équilibrer performance et fraîcheur des données.
- * Ne met en cache que les résultats valides (pas d'erreurs transitoires). */
-const vendorAccessCache = new Map<string, { result: VendorAccessResult; expiresAt: number }>()
-const CACHE_TTL_MS = 30_000 // 30 secondes
-
-function getCachedVendorAccess(vendorId: string): VendorAccessResult | null {
-  const cached = vendorAccessCache.get(vendorId)
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.result
-  }
-  if (cached) vendorAccessCache.delete(vendorId)
-  return null
-}
-
-function setCachedVendorAccess(vendorId: string, result: VendorAccessResult): void {
-  vendorAccessCache.set(vendorId, { result, expiresAt: Date.now() + CACHE_TTL_MS })
-}
+// Aucun cache mémoire de l'accès vendeur ici : un résultat mis en cache
+// maintenait les anciens droits jusqu'à 30 s après une attribution, une
+// révocation ou une expiration promotionnelle. Les deux lectures sont
+// indexées par vendorId et déjà couvertes par un timeout court avec
+// retry transitoire ; la fraîcheur prime pour que l'attribution d'un
+// accès promotionnel débloque immédiatement, sans reconnexion.
 
 function redirectTo(req: NextRequest, pathname: string): NextResponse {
   return NextResponse.redirect(new URL(pathname, req.url))
@@ -144,23 +133,39 @@ async function withTimeoutPerAttempt<T>(
   ])
 }
 
-/** Vérifie l'accès vendeur (abonnement payant OU accès promo) avec retry transitoire et cache court. */
+/**
+ * Vérifie l'accès vendeur (abonnement payant OU accès promotionnel) avec
+ * retry transitoire, sans cache.
+ *
+ * La décision elle-même vient de `resolveVendorSubscriptionDisplay`, la
+ * même fonction pure que `checkVendorAccess` (lib/vendor-access.ts)
+ * utilise côté serveur : payant actif et promo actif produisent
+ * exactement les mêmes droits, les dates de début et de fin réelles des
+ * deux périodes sont respectées, et un accès expiré n'est jamais
+ * prolongé. L'ancienne vérification manuelle du proxy divergeait sur
+ * trois points : elle ignorait la date de début de période, ne lisait que
+ * la promo « active » la plus proche de l'expiration (une promo encore
+ * valide mais plus longue pouvait être masquée par une promo échue), et
+ * mettait les accès valides en cache 30 s.
+ */
 async function checkVendorAccess(
   vendorId: string
 ): Promise<VendorAccessResult> {
-  // Vérifier le cache d'abord
-  const cached = getCachedVendorAccess(vendorId)
-  if (cached) return cached
-
   const now = new Date()
 
-  // Récupérer l'abonnement payant et l'accès promo en parallèle
-  const [sub, promo] = await Promise.all([
+  // Récupérer l'abonnement payant et l'historique promo en parallèle,
+  // mêmes lectures que la vérification centrale serveur.
+  const [subRows, promoRows] = await Promise.all([
     withTransientRetry(async () =>
       withTimeoutPerAttempt(
         () =>
           db
-            .select()
+            .select({
+              status: vendorSubscription.status,
+              currentPeriodStart: vendorSubscription.currentPeriodStart,
+              currentPeriodEnd: vendorSubscription.currentPeriodEnd,
+              lastPaymentAt: vendorSubscription.lastPaymentAt,
+            })
             .from(vendorSubscription)
             .where(eq(vendorSubscription.vendorId, vendorId))
             .limit(1),
@@ -172,81 +177,58 @@ async function checkVendorAccess(
       withTimeoutPerAttempt(
         () =>
           db
-            .select()
+            .select({
+              status: vendorPromoAccess.status,
+              periodStart: vendorPromoAccess.periodStart,
+              periodEnd: vendorPromoAccess.periodEnd,
+            })
             .from(vendorPromoAccess)
-            .where(
-              and(
-                eq(vendorPromoAccess.vendorId, vendorId),
-                eq(vendorPromoAccess.status, "active")
-              )
-            )
-            .orderBy(vendorPromoAccess.periodEnd) // earliest expiry first
-            .limit(1),
+            .where(eq(vendorPromoAccess.vendorId, vendorId))
+            .orderBy(desc(vendorPromoAccess.periodEnd))
+            .limit(50),
         3000
       ),
       { attempts: 3, delayMs: 250 }
     ),
   ])
 
-  // Vérifier abonnement payant
-  const subscription = sub[0]
-  const subPeriodEnd = subscription?.currentPeriodEnd ? new Date(subscription.currentPeriodEnd) : null
-  const subActive = subscription?.status === "active" && subPeriodEnd && subPeriodEnd > now
-  const subStatus = subscription?.status ?? "missing"
-  const subEndDate = subscription?.currentPeriodEnd?.toISOString() ?? null
-  const subReason = subscription ? (subActive ? undefined : "expired") : "missing"
+  const subscription = subRows[0] ?? null
+  const display = resolveVendorSubscriptionDisplay({
+    subscription,
+    promos: promoRows,
+    now,
+  })
 
-  // Vérifier accès promo
-  const promoAccess = promo[0]
-  const promoPeriodEnd = promoAccess?.periodEnd ? new Date(promoAccess.periodEnd) : null
-  const promoActive = promoAccess && promoPeriodEnd && promoPeriodEnd > now
-  const promoEndDate = promoAccess?.periodEnd?.toISOString() ?? null
+  const subscriptionStatus = (subscription?.status ??
+    "missing") as VendorAccessResult["subscriptionStatus"]
 
-  // Déterminer l'accès final
-  let result: VendorAccessResult
-
-  if (subActive) {
-    // Abonnement payant actif = accès garanti
-    result = {
+  if (display.hasAccess) {
+    return {
       hasAccess: true,
-      source: "subscription",
-      subscriptionStatus: subStatus as VendorAccessResult["subscriptionStatus"],
-      subscriptionEndDate: subEndDate,
-      promoEndDate: promoActive ? promoEndDate : null,
-    }
-  } else if (promoActive) {
-    // Accès promo actif = accès garanti
-    result = {
-      hasAccess: true,
-      source: "promo",
-      subscriptionStatus: subStatus as VendorAccessResult["subscriptionStatus"],
-      subscriptionEndDate: subEndDate,
-      promoEndDate: promoEndDate,
-    }
-  } else {
-    // Aucun accès valide
-    let reason: VendorAccessResult["reason"] = "missing"
-    if (subscription) reason = "expired"
-    else if (promoAccess) reason = "revoked" // promo exists but expired or revoked
-    
-    result = {
-      hasAccess: false,
-      source: "none",
-      subscriptionStatus: subStatus as VendorAccessResult["subscriptionStatus"],
-      subscriptionEndDate: subEndDate,
-      promoEndDate: promoEndDate,
-      reason,
+      source: display.accessSource === "promo" ? "promo" : "subscription",
+      subscriptionStatus,
+      subscriptionEndDate: display.subscriptionEndDate,
+      promoEndDate: display.promoEndDate,
     }
   }
 
-  // Mettre en cache seulement les accès VALIDES. Un refus doit rester frais :
-  // dès qu'un paiement est confirmé côté serveur, la requête suivante vers le
-  // dashboard doit être autorisée immédiatement — sans attendre l'expiration du
-  // cache ni une reconnexion du vendeur.
-  if (result.hasAccess) {
-    setCachedVendorAccess(vendorId, result)
+  let reason: NonNullable<VendorAccessResult["reason"]> = "missing"
+  if (display.kind === "promo_expired") {
+    reason = promoRows.some((promo) => promo.status === "revoked")
+      ? "revoked"
+      : "expired"
+  } else if (subscription || promoRows.length > 0) {
+    reason = "expired"
   }
-  return result
+
+  return {
+    hasAccess: false,
+    source: "none",
+    subscriptionStatus,
+    subscriptionEndDate: display.subscriptionEndDate,
+    promoEndDate: display.promoEndDate,
+    reason,
+  }
 }
 
 export async function proxy(req: NextRequest) {

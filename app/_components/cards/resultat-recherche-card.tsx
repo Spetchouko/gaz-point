@@ -197,7 +197,7 @@ export function ResultatRechercheCard({
         </div>
 
         {/* Note du point de vente */}
-        {(ratingAverage !== null && ratingAverage !== undefined && ratingCount > 0) && (
+        {(ratingAverage !== null && ratingAverage !== undefined && (ratingCount ?? 0) > 0) && (
           <div className="flex items-center gap-2 text-sm">
             <Star className="size-3.5 text-green-500" aria-hidden />
             <span className="font-medium text-foreground">
@@ -205,9 +205,9 @@ export function ResultatRechercheCard({
             </span>
             <span className="text-muted-foreground/80">·</span>
             <span>
-              {getRatingLabel(ratingAverage / 100)}{ratingCount > 1 ? ` (${
-                ratingCount
-              } avis)` : `${ratingCount} avis`}
+              {getRatingLabel(ratingAverage / 100)}{(ratingCount ?? 0) > 1 ? ` (${
+                ratingCount ?? 0
+              } avis)` : `${ratingCount ?? 0} avis`}
             </span>
           </div>
         )}

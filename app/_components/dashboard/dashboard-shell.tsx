@@ -33,7 +33,8 @@ import {
 } from "@/app/_components/dashboard/dashboard-nav";
 import { cn } from "@/lib/utils";
 import { useNotificationUnreadCount } from "@/lib/use-notification-unread-count";
-import type { VendorSubscriptionDisplay } from "@/lib/vendor-subscription-display";
+import { useVendorAccess } from "@/lib/use-vendor-access";
+import type { VendorSubscriptionDisplay, VendorSubscriptionDisplayKind } from "@/lib/vendor-subscription-display";
 
 type DashboardShellProps = {
   children: React.ReactNode;
@@ -88,13 +89,31 @@ export function DashboardShell({
   const { unreadCount } = useNotificationUnreadCount(isAuthenticated);
   const buttonDisabled = status === "loading";
 
-  // Vendor access : la situation réelle résolue côté serveur fait foi
-  // lorsqu'elle est fournie ; les anciens props ne servent que de repli
-  // pour les layouts qui ne la transmettent pas encore.
+  // Vendor access : situation réelle résolue côté serveur par le layout
+  // dédié, puis rafraîchie dynamiquement par useVendorAccess (interrogation
+  // no-store du statut toutes les 30 s). Ainsi, l'accès promotionnel accordé
+  // par un administrateur — comme un paiement confirmé — débloque les
+  // cadenas sans reconnexion ni rechargement, et son expiration les
+  // rétablit. Un accès promotionnel actif et un abonnement payant actif
+  // donnent exactement les mêmes droits (`hasAccess`).
+  //
+  // En chargement ou en erreur transitoire du hook, on retombe sur la
+  // situation serveur fournie par le layout : un blip réseau ne verrouille
+  // jamais un vendeur dont l'accès vient d'être confirmé côté serveur.
+  // Les anciens props (subscriptionStatus/promoStatus/accessSource) ne
+  // servent que de dernier repli quand aucun affichage résolu n'existe.
+  const vendorAccess = useVendorAccess({ enabled: role === "vendor" });
+  const effectiveDisplay: VendorSubscriptionDisplay | null =
+    role === "vendor" &&
+    !vendorAccess.loading &&
+    !vendorAccess.loadError &&
+    vendorAccess.display.kind !== "unknown"
+      ? vendorAccess.display
+      : subscriptionDisplay ?? null;
   const hasAccess =
     role === "vendor"
-      ? subscriptionDisplay
-        ? subscriptionDisplay.hasAccess
+      ? effectiveDisplay
+        ? effectiveDisplay.hasAccess
         : subscriptionStatus === "active" ||
           promoStatus === "active" ||
           accessSource === "subscription" ||
@@ -104,12 +123,12 @@ export function DashboardShell({
     pathname === "/dashboard/vendeur" ||
     pathname === "/dashboard/vendeur/abonnement";
   const paidCountdownEndDate =
-    subscriptionDisplay?.kind === "paid_active"
-      ? subscriptionDisplay.subscriptionEndDate
+    effectiveDisplay?.kind === "paid_active"
+      ? effectiveDisplay.subscriptionEndDate
       : null;
   const paidCountdownDays =
-    subscriptionDisplay?.kind === "paid_active"
-      ? subscriptionDisplay.daysRemaining
+    effectiveDisplay?.kind === "paid_active"
+      ? effectiveDisplay.daysRemaining
       : null;
   // Message d'abonnement : affiché uniquement sur la Vue d'ensemble
   // (/dashboard/vendeur), à partir de la situation réelle résolue côté
@@ -120,8 +139,8 @@ export function DashboardShell({
   const showSubscriptionMessage =
     role === "vendor" &&
     pathname === "/dashboard/vendeur" &&
-    subscriptionDisplay != null &&
-    subscriptionDisplay.kind !== "unknown";
+    effectiveDisplay != null &&
+    effectiveDisplay.kind !== "unknown";
 
   // Le shell vendeur desserve des routes dynamiques dont le rendu RSC peut être
   // annulé par le navigateur (survol/refresh/navigation). Désactiver le prefetch
@@ -557,7 +576,7 @@ export function DashboardShell({
               <Bell className="size-5" />
               {unreadCount > 0 && (
                 <span className="absolute right-1 top-1 size-2.5 rounded-full bg-destructive text-white text-[10px] leading-none">
-                  {unreadCount > 9 ? "9+" : unreadCount}
+                  {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               )}
             </button>
@@ -581,12 +600,18 @@ export function DashboardShell({
                 linkPrefetch={linkPrefetch}
               />
             )}
-            {showSubscriptionMessage && subscriptionDisplay && (() => {
-              const display = subscriptionDisplay
+            {showSubscriptionMessage && effectiveDisplay && (() => {
+              const display = effectiveDisplay
               const isAlert =
                 display.kind === "paid_expired" ||
                 display.kind === "promo_expired" ||
                 display.kind === "none"
+              type VendorDisplayStyles = {
+                container: string
+                title: string
+                text: string
+                link: string
+              }
               const styles = {
                 paid_active: {
                   container: "border-emerald-200 bg-emerald-50",
@@ -613,6 +638,18 @@ export function DashboardShell({
                   link: "text-red-800",
                 },
                 none: {
+                  container: "border-amber-200 bg-amber-50",
+                  title: "text-amber-800",
+                  text: "text-amber-700",
+                  link: "text-amber-800",
+                },
+                manual_pending: {
+                  container: "border-amber-200 bg-amber-50",
+                  title: "text-amber-800",
+                  text: "text-amber-700",
+                  link: "text-amber-800",
+                },
+                manual_rejected: {
                   container: "border-amber-200 bg-amber-50",
                   title: "text-amber-800",
                   text: "text-amber-700",

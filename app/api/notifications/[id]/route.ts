@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { notification } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, count } from "drizzle-orm";
 
 export async function DELETE(
   req: NextRequest,
@@ -30,7 +30,22 @@ export async function DELETE(
       return NextResponse.json({ error: "Notification introuvable" }, { status: 404 });
     }
 
-    return NextResponse.json({ ok: true, id: deleted.id });
+    const [unreadResult] = await db
+      .select({ c: count() })
+      .from(notification)
+      .where(
+        and(
+          eq(notification.userId, session.user.id),
+          eq(notification.archived, false),
+          eq(notification.read, false)
+        )
+      );
+
+    return NextResponse.json({
+      ok: true,
+      id: deleted.id,
+      unreadCount: Number(unreadResult?.c || 0),
+    });
   } catch (error) {
     console.error("[DELETE /api/notifications/[id]] Error:", error);
     return NextResponse.json(

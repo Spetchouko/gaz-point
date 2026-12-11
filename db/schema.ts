@@ -1,4 +1,4 @@
-import { defineRelations } from "drizzle-orm";
+﻿import { defineRelations } from "drizzle-orm";
 import {
   pgTable,
   text,
@@ -28,14 +28,14 @@ export const user = pgTable("user", {
   role: text("role").default("client").notNull(), // 'client' | 'vendor' | 'admin' | 'collaborateur'
   image: text("image"),
   isActive: boolean("is_active").default(true).notNull(),
-  // Mot de passe temporaire : true si le collaborateur doit le changer à sa prochaine connexion.
-  // Valeur par défaut false : aucun compte existant n'est impacté.
+  // Mot de passe temporaire : true si le collaborateur doit le changer Ã  sa prochaine connexion.
+  // Valeur par dÃ©faut false : aucun compte existant n'est impactÃ©.
   mustChangePassword: boolean("must_change_password").default(false).notNull(),
   // Approbation vendeur (cf. drizzle/0011_vendor_approval.sql)
   approvalStatus: text("approval_status").default("none").notNull(), // 'none' | 'pending' | 'approved' | 'rejected'
   approvalRequestedAt: timestamp("approval_requested_at"),
   approvalProcessedAt: timestamp("approval_processed_at"),
-  approvalProcessedBy: text("approval_processed_by"), // FK "user"(id) — cf. 0011 (référence non déclarée côté Drizzle pour éviter la récursion de type)
+  approvalProcessedBy: text("approval_processed_by"), // FK "user"(id) â€” cf. 0011 (rÃ©fÃ©rence non dÃ©clarÃ©e cÃ´tÃ© Drizzle pour Ã©viter la rÃ©cursion de type)
   rejectionReason: text("rejection_reason"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
@@ -122,20 +122,20 @@ export const pointDeVente = pgTable(
     // Conditions de livraison saisies par le vendeur (migration 0026, facultatif).
     deliveryDescription: text("delivery_description"),
     exchangeEnabled: boolean("exchange_enabled").default(false).notNull(),
-    exchangeFee: integer("exchange_fee"), // FCFA, null si non renseigné
-    exchangeBrands: text("exchange_brands").array().default([]), // Marques acceptées pour l'échange
-    exchangeFormats: text("exchange_formats").array().default([]), // Grammages acceptés pour l'échange
+    exchangeFee: integer("exchange_fee"), // FCFA, null si non renseignÃ©
+    exchangeBrands: text("exchange_brands").array().default([]), // Marques acceptÃ©es pour l'Ã©change
+    exchangeFormats: text("exchange_formats").array().default([]), // Grammages acceptÃ©s pour l'Ã©change
     gasSaleEnabled: boolean("gas_sale_enabled").default(false).notNull(),
-    gasSaleFee: integer("gas_sale_fee"), // FCFA, null si non renseigné
-    gasSaleBrands: text("gas_sale_brands").array().default([]), // Marques vendues (bouteille chargée)
-    gasSaleFormats: text("gas_sale_formats").array().default([]), // Formats vendus (bouteille chargée)
+    gasSaleFee: integer("gas_sale_fee"), // FCFA, null si non renseignÃ©
+    gasSaleBrands: text("gas_sale_brands").array().default([]), // Marques vendues (bouteille chargÃ©e)
+    gasSaleFormats: text("gas_sale_formats").array().default([]), // Formats vendus (bouteille chargÃ©e)
     // Consigne de bouteilles
-    consigneEnabled: boolean("consigne_enabled").default(false).notNull(), // Consigne activée
+    consigneEnabled: boolean("consigne_enabled").default(false).notNull(), // Consigne activÃ©e
     consigneFee: integer("consigne_fee"), // FCFA, frais de consigne
-    consigneBrands: text("consigne_brands").array().default([]), // Marques acceptées en consigne
-    consigneFormats: text("consigne_formats").array().default([]), // Formats acceptés en consigne
+    consigneBrands: text("consigne_brands").array().default([]), // Marques acceptÃ©es en consigne
+    consigneFormats: text("consigne_formats").array().default([]), // Formats acceptÃ©s en consigne
     // Rating system
-    ratingAverage: integer("rating_average"), // moyenne × 100 (ex: 450 = 4.50)
+    ratingAverage: integer("rating_average"), // moyenne Ã— 100 (ex: 450 = 4.50)
     ratingCount: integer("rating_count").default(0).notNull(),
     badge: text("badge").default("none").notNull(), // 'none' | 'evalue' | 'recommande' | 'excellent'
     vendorId: text("vendor_id").references(() => user.id, { onDelete: "set null" }),
@@ -164,20 +164,20 @@ export const disponibilite = pgTable(
     status: text("status").notNull(), // AvailabilityStatus
     note: text("note"),
     quantity: integer("quantity"), // nombre de bouteilles disponibles
-    reservedQuantity: integer("reserved_quantity").default(0).notNull(), // bouteilles réservées (cf. 0010)
-    price: integer("price"), // prix en FCFA (legacy, non utilisé par le dashboard vendeur)
+    reservedQuantity: integer("reserved_quantity").default(0).notNull(), // bouteilles rÃ©servÃ©es (cf. 0010)
+    price: integer("price"), // prix en FCFA (legacy, non utilisÃ© par le dashboard vendeur)
     format: text("format"), // format de bouteille ex: '6 kg', '12,5 kg', '15 kg'
     brand: text("brand"), // marque de la bouteille
     weightKg: text("weight_kg"), // poids en kg ex: '12.5'
-    expiresAt: timestamp("expires_at"), // expiration de la disponibilité (jamais affichée active après)
-    phone: text("phone"), // téléphone du dépositaire pour cette disponibilité
+    expiresAt: timestamp("expires_at"), // expiration de la disponibilitÃ© (jamais affichÃ©e active aprÃ¨s)
+    phone: text("phone"), // tÃ©lÃ©phone du dÃ©positaire pour cette disponibilitÃ©
     reportedBy: text("reported_by").references(() => user.id, { onDelete: "set null" }),
     reportedByName: text("reported_by_name").notNull(),
     source: text("source").notNull(), // AvailabilitySource
     // Services additionnels
-    delivery: boolean("delivery").default(false).notNull(), // Livraison à domicile
-    exchange: boolean("exchange").default(false).notNull(), // Échange de bouteille (prix à discuter au dépôt)
-    gasSale: boolean("gas_sale").default(false).notNull(), // Vente de bouteille de gaz chargée (prix à discuter au dépôt)
+    delivery: boolean("delivery").default(false).notNull(), // Livraison Ã  domicile
+    exchange: boolean("exchange").default(false).notNull(), // Ã‰change de bouteille (prix Ã  discuter au dÃ©pÃ´t)
+    gasSale: boolean("gas_sale").default(false).notNull(), // Vente de bouteille de gaz chargÃ©e (prix Ã  discuter au dÃ©pÃ´t)
     consigne: boolean("consigne").default(false).notNull(), // Consigne de bouteilles
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -198,27 +198,27 @@ export const brand = pgTable(
   "brand",
   {
     id: text("id").primaryKey(),
-    name: text("name").notNull(), // libellé affiché (première saisie conservée)
-    nameKey: text("name_key").notNull(), // clé normalisée (minuscules + espaces) pour l'unicité
+    name: text("name").notNull(), // libellÃ© affichÃ© (premiÃ¨re saisie conservÃ©e)
+    nameKey: text("name_key").notNull(), // clÃ© normalisÃ©e (minuscules + espaces) pour l'unicitÃ©
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [uniqueIndex("brand_name_key_idx").on(table.nameKey)]
 );
 
 /**
- * Catalogue durable des grammages proposables dans « Mes services ».
+ * Catalogue durable des grammages proposables dans Â« Mes services Â».
  *
- * Équivalent de `brand` pour les grammages : les valeurs initiales sont
- * seedées par la migration 0026 et un vendeur peut en ajouter une nouvelle,
- * réutilisable ensuite par tous les formulaires de services. `nameKey`
+ * Ã‰quivalent de `brand` pour les grammages : les valeurs initiales sont
+ * seedÃ©es par la migration 0026 et un vendeur peut en ajouter une nouvelle,
+ * rÃ©utilisable ensuite par tous les formulaires de services. `nameKey`
  * garantit l'absence de doublon en ignorant casse et espaces.
  */
 export const gasFormat = pgTable(
   "gas_format",
   {
     id: text("id").primaryKey(),
-    name: text("name").notNull(), // libellé affiché (première saisie conservée)
-    nameKey: text("name_key").notNull(), // clé normalisée pour l'unicité
+    name: text("name").notNull(), // libellÃ© affichÃ© (premiÃ¨re saisie conservÃ©e)
+    nameKey: text("name_key").notNull(), // clÃ© normalisÃ©e pour l'unicitÃ©
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [uniqueIndex("gas_format_name_key_idx").on(table.nameKey)]
@@ -227,11 +227,11 @@ export const gasFormat = pgTable(
 /**
  * Tarifs de services par marque et grammage pour un point de vente.
  *
- * Remplace le système de prix unique (consigneFee, gasSaleFee) par une liste
+ * Remplace le systÃ¨me de prix unique (consigneFee, gasSaleFee) par une liste
  * de tarifs configurables individuellement : une combinaison marque + grammage
  * a son propre prix pour chaque type de service (consignation, vente de
- * bouteille complète). Un tarif ne peut pas être dupliqué pour un même point
- * de vente, un même service et une même marque + grammage.
+ * bouteille complÃ¨te). Un tarif ne peut pas Ãªtre dupliquÃ© pour un mÃªme point
+ * de vente, un mÃªme service et une mÃªme marque + grammage.
  */
 export const pointDeVenteTarif = pgTable(
   "point_de_vente_tarif",
@@ -243,12 +243,12 @@ export const pointDeVenteTarif = pgTable(
     serviceType: text("service_type").notNull(), // 'consigne' | 'gas_sale'
     brand: text("brand").notNull(), // marque de la bouteille
     format: text("format").notNull(), // grammage ex: '6 kg', '12,5 kg'
-    // Clés normalisées (casse/espaces ignorés) pour l'unicité applicative et
-    // base, cohérente avec le formulaire vendeur (migration 0026).
+    // ClÃ©s normalisÃ©es (casse/espaces ignorÃ©s) pour l'unicitÃ© applicative et
+    // base, cohÃ©rente avec le formulaire vendeur (migration 0026).
     brandKey: text("brand_key").notNull(),
     formatKey: text("format_key").notNull(),
     price: integer("price").notNull(), // prix en FCFA
-    /** Visibilité côté client : false = masqué (jamais supprimé). */
+    /** VisibilitÃ© cÃ´tÃ© client : false = masquÃ© (jamais supprimÃ©). */
     isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -286,7 +286,7 @@ export const pointDeVenteBouteille = pgTable(
       .notNull()
       .references(() => brand.id, { onDelete: "cascade" }),
     format: text("format").notNull(), // ex: '6 kg', '12,5 kg', '15 kg'
-    // Quantité réelle présente dans le dépôt (inventaire, jamais fictive).
+    // QuantitÃ© rÃ©elle prÃ©sente dans le dÃ©pÃ´t (inventaire, jamais fictive).
     quantity: integer("quantity").default(0).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -309,8 +309,8 @@ export const pointDeVenteBouteille = pgTable(
  * Brouillon d'inscription vendeur.
  *
  * Une seule ligne par vendeur (userId unique) : les informations saisies avant
- * la vérification OTP sont conservées, puis reprises dans la modale de
- * finalisation. Le point de vente public n'est créé qu'à la fin du parcours.
+ * la vÃ©rification OTP sont conservÃ©es, puis reprises dans la modale de
+ * finalisation. Le point de vente public n'est crÃ©Ã© qu'Ã  la fin du parcours.
  */
 export const vendorOnboarding = pgTable(
   "vendor_onboarding",
@@ -410,9 +410,9 @@ export const publicite = pgTable(
     id: text("id").primaryKey(),
     title: text("title").notNull(),
     description: text("description"),
-    image: text("image"), // image stockée en data-URL (base64) dans la base
+    image: text("image"), // image stockÃ©e en data-URL (base64) dans la base
     price: integer("price"), // prix en FCFA
-    priceLabel: text("price_label"), // libellé libre du prix
+    priceLabel: text("price_label"), // libellÃ© libre du prix
     location: text("location"),
     phone: text("phone"),
     linkUrl: text("link_url"), // destination au clic
@@ -420,35 +420,35 @@ export const publicite = pgTable(
     status: text("status").notNull().default("active"), // 'active' | 'inactive' | 'draft' | 'scheduled' | 'expired' | 'suspended'
     startAt: timestamp("start_at"),
     endAt: timestamp("end_at"),
-    duration: integer("duration"), // durée d'affichage en secondes (5–30, défaut 8)
-    priority: integer("priority").default(0), // priorité de diffusion (plus haut = plus souvent)
+    duration: integer("duration"), // durÃ©e d'affichage en secondes (5â€“30, dÃ©faut 8)
+    priority: integer("priority").default(0), // prioritÃ© de diffusion (plus haut = plus souvent)
     displayOrder: integer("display_order").default(0), // ordre de diffusion manuel
-    mode: text("mode").notNull().default("composed"), // 'composed' (image + texte) | 'full_banner' (bannière pré-conçue)
-    // Champs pour mode "composed" (publicité personnalisée) - Anciens (compatibilité)
+    mode: text("mode").notNull().default("composed"), // 'composed' (image + texte) | 'full_banner' (banniÃ¨re prÃ©-conÃ§ue)
+    // Champs pour mode "composed" (publicitÃ© personnalisÃ©e) - Anciens (compatibilitÃ©)
     textAlign: text("text_align").default("left"), // 'left' | 'center' | 'right'
     textColor: text("text_color").default("#FFFFFF"),
-    backgroundOverlay: text("background_overlay").default("rgba(0,0,0,0.3)"), // overlay derrière le texte
+    backgroundOverlay: text("background_overlay").default("rgba(0,0,0,0.3)"), // overlay derriÃ¨re le texte
     imageFit: text("image_fit").default("cover"), // 'cover' | 'contain'
     titlePosition: text("title_position").default("top-left"), // 'top-left' | 'top-center' | 'top-right' | 'center-left' | 'center' | 'center-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
     descriptionPosition: text("description_position").default("bottom-left"),
-    // Nouveaux champs pour mode "composed" - Positionnement avancé
+    // Nouveaux champs pour mode "composed" - Positionnement avancÃ©
     titleHAlign: text("title_h_align").default("left"), // 'left' | 'center' | 'right'
     titleVAlign: text("title_v_align").default("top"), // 'top' | 'middle' | 'bottom'
     titleFontSize: integer("title_font_size").default(28),
     titleColor: text("title_color").default("#FFFFFF"),
-    titleVisible: integer("title_visible", { mode: "boolean" }).default(true),
+    titleVisible: boolean("title_visible").default(true),
     descHAlign: text("desc_h_align").default("left"), // 'left' | 'center' | 'right'
     descVAlign: text("desc_v_align").default("bottom"), // 'top' | 'middle' | 'bottom'
     descFontSize: integer("desc_font_size").default(18),
     descColor: text("desc_color").default("#FFFFFF"),
-    descVisible: integer("desc_visible", { mode: "boolean" }).default(true),
+    descVisible: boolean("desc_visible").default(true),
     // Bouton CTA
     ctaText: text("cta_text").default("En savoir plus"),
     ctaHAlign: text("cta_h_align").default("left"), // 'left' | 'center' | 'right'
     ctaVAlign: text("cta_v_align").default("bottom"), // 'top' | 'middle' | 'bottom'
     ctaBgColor: text("cta_bg_color").default("#22C55E"),
     ctaTextColor: text("cta_text_color").default("#FFFFFF"),
-    ctaVisible: integer("cta_visible", { mode: "boolean" }).default(true),
+    ctaVisible: boolean("cta_visible").default(true),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -471,14 +471,14 @@ export const publiciteEvent = pgTable(
       .references(() => publicite.id, { onDelete: "cascade" }),
     eventType: text("event_type").notNull(), // 'impression' | 'click' | 'conversion'
     conversionType: text("conversion_type"), // 'signup' | 'search' | 'reservation'
-    slot: text("slot"), // snapshot de l'emplacement au moment de l'événement
+    slot: text("slot"), // snapshot de l'emplacement au moment de l'Ã©vÃ©nement
     sourceCategory: text("source_category"), // 'direct' | 'search' | 'social' | 'referral' | 'campaign'
-    referrerHost: text("referrer_host"), // hôte seul, jamais l'URL complète
+    referrerHost: text("referrer_host"), // hÃ´te seul, jamais l'URL complÃ¨te
     utmSource: text("utm_source"),
     utmMedium: text("utm_medium"),
     utmCampaign: text("utm_campaign"),
     path: text("path"),
-    visitorId: text("visitor_id"), // identifiant aléatoire, non personnel
+    visitorId: text("visitor_id"), // identifiant alÃ©atoire, non personnel
     sessionId: text("session_id"),
     attributionWindowDays: integer("attribution_window_days"),
     consented: boolean("consented").default(false).notNull(),
@@ -506,9 +506,9 @@ export const trafficEvent = pgTable(
     utmCampaign: text("utm_campaign"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     consented: boolean("consented").default(false).notNull(),
-    // Identifiant de session anonyme pour regrouper les événements d'un même visiteur
+    // Identifiant de session anonyme pour regrouper les Ã©vÃ©nements d'un mÃªme visiteur
     sessionId: text("session_id"),
-    // Métadonnées strictement nécessaires (JSON), sans données personnelles sensibles
+    // MÃ©tadonnÃ©es strictement nÃ©cessaires (JSON), sans donnÃ©es personnelles sensibles
     metadata: jsonb("metadata"),
     // Device & browser tracking
     userAgent: text("user_agent"),
@@ -536,15 +536,15 @@ export const avis = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    authorName: text("author_name").notNull(), // snapshot du nom au dépôt
-    authorRole: text("author_role").notNull(), // 'client' | 'vendor' (rôle réel)
+    authorName: text("author_name").notNull(), // snapshot du nom au dÃ©pÃ´t
+    authorRole: text("author_role").notNull(), // 'client' | 'vendor' (rÃ´le rÃ©el)
     authorImage: text("author_image"),
     city: text("city"), // ville / quartier (facultatif)
     quote: text("quote").notNull(),
-    /** Note de 1 à 5. Nullable pour les avis historiques sans note. */
+    /** Note de 1 Ã  5. Nullable pour les avis historiques sans note. */
     rating: integer("rating"),
     status: text("status").notNull().default("pending"), // 'pending' | 'approved' | 'rejected' | 'hidden'
-    // Pour les évaluations vendeur -> client (type "client")
+    // Pour les Ã©valuations vendeur -> client (type "client")
     reservationId: text("reservation_id").references(() => reservation.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -583,15 +583,15 @@ export const reservation = pgTable(
     format: text("format").notNull(),
     quantity: integer("quantity").default(1).notNull(),
     reservationCode: text("reservation_code").notNull().unique(),
-    amount: integer("amount").default(500).notNull(), // frais de réservation plateforme
-    depotAmount: integer("depot_amount"), // montant total à payer au dépôt (gaz + frais réservation + services)
-    reservationFee: integer("reservation_fee").default(500).notNull(), // frais de réservation (plateforme)
-    deliveryFee: integer("delivery_fee"), // frais de livraison à domicile
+    amount: integer("amount").default(500).notNull(), // frais de rÃ©servation plateforme
+    depotAmount: integer("depot_amount"), // montant total Ã  payer au dÃ©pÃ´t (gaz + frais rÃ©servation + services)
+    reservationFee: integer("reservation_fee").default(500).notNull(), // frais de rÃ©servation (plateforme)
+    deliveryFee: integer("delivery_fee"), // frais de livraison Ã  domicile
     gasPrice: integer("gas_price"), // prix du gaz par bouteille
-    exchangeFee: integer("exchange_fee"), // frais d'échange
+    exchangeFee: integer("exchange_fee"), // frais d'Ã©change
     gasSaleFee: integer("gas_sale_fee"), // frais de vente bouteille
     deliveryMode: text("delivery_mode"), // 'pickup' | 'delivery'
-    estimatedPickupDate: timestamp("estimated_pickup_date"), // date estimée de récupération
+    estimatedPickupDate: timestamp("estimated_pickup_date"), // date estimÃ©e de rÃ©cupÃ©ration
     cancellationDeadline: timestamp("cancellation_deadline"), // date limite d'annulation
     amountType: text("amount_type").default("reservation").notNull(), // 'reservation' | 'consigne' | 'mixed'
     status: text("status").default("confirmed").notNull(), // 'confirmed' | 'collected' | 'cancelled'
@@ -631,6 +631,8 @@ export const vendorSubscription = pgTable(
     lastPaymentReference: text("last_payment_reference"), // GeniusPay reference
     amount: integer("amount").default(5000).notNull(), // FCFA/XAF
     currency: text("currency").default("XAF").notNull(),
+    // Origin of activation: 'payment' (paid subscription) | 'promotion' (access granted by admin).
+    activationSource: text("activation_source"), // 'payment' | 'promotion' | null
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -640,6 +642,7 @@ export const vendorSubscription = pgTable(
   (table) => [
     index("vendor_subscription_vendor_id_idx").on(table.vendorId),
     index("vendor_subscription_status_idx").on(table.status),
+    index("vendor_subscription_activation_source_idx").on(table.activationSource),
   ]
 )
 
@@ -654,7 +657,7 @@ export const vendorPromoAccess = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     revokedBy: text("revoked_by").references(() => user.id, { onDelete: "set null" }),
-    status: text("status").default("active").notNull(), // 'active' | 'revoked' | 'expired'
+    status: text("status").default("active").notNull(), // 'active' | 'revoked' | 'expired' | 'suspended'
     periodStart: timestamp("period_start").notNull(),
     periodEnd: timestamp("period_end").notNull(),
     durationDays: integer("duration_days").default(30).notNull(),
@@ -670,6 +673,42 @@ export const vendorPromoAccess = pgTable(
     index("vendor_promo_access_vendor_id_idx").on(table.vendorId),
     index("vendor_promo_access_status_idx").on(table.status),
     index("vendor_promo_access_period_end_idx").on(table.periodEnd),
+  ]
+)
+
+export const manualSubscriptionRequest = pgTable(
+  "manual_subscription_request",
+  {
+    id: text("id").primaryKey(),
+    vendorId: text("vendor_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(), // FCFA
+    currency: text("currency").default("XAF").notNull(),
+    durationDays: integer("duration_days").default(30).notNull(),
+    paymentProvider: text("payment_provider").default("manual").notNull(), // 'manual'
+    // Infos paiement manuel
+    mobileMoneyNumber: text("mobile_money_number").notNull(),
+    mobileMoneyOperator: text("mobile_money_operator").notNull(), // 'MTN' | 'ORANGE'
+    beneficiaryName: text("beneficiary_name"),
+    whatsappNumber: text("whatsapp_number").notNull(),
+    // Statut
+    status: text("status").default("pending").notNull(), // 'pending' | 'approved' | 'rejected' | 'expired'
+    submittedAt: timestamp("submitted_at").defaultNow().notNull(),
+    reviewedAt: timestamp("reviewed_at"),
+    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    rejectionReason: text("rejection_reason"),
+    // Abonnement crÃ©Ã© aprÃ¨s validation
+    subscriptionId: text("subscription_id").references(() => vendorSubscription.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("manual_subscription_request_vendor_id_idx").on(table.vendorId),
+    index("manual_subscription_request_status_idx").on(table.status),
   ]
 )
 
@@ -784,7 +823,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating, manualSubscriptionRequest },
   (r) => ({
     user: {
       sessions: r.many.session(),
@@ -808,6 +847,10 @@ export const relations = defineRelations(
       promoAccess: r.many.vendorPromoAccess({
         from: r.user.id,
         to: r.vendorPromoAccess.vendorId,
+      }),
+      manualSubscriptionRequests: r.many.manualSubscriptionRequest({
+        from: r.user.id,
+        to: r.manualSubscriptionRequest.vendorId,
       }),
       pointDeVenteRatings: r.many.pointDeVenteRating({
         from: r.user.id,
@@ -981,5 +1024,21 @@ export const relations = defineRelations(
         to: r.reservation.id,
       }),
     },
+    manualSubscriptionRequest: {
+      vendor: r.one.user({
+        from: r.manualSubscriptionRequest.vendorId,
+        to: r.user.id,
+      }),
+      reviewedByAdmin: r.one.user({
+        from: r.manualSubscriptionRequest.reviewedBy,
+        to: r.user.id,
+      }),
+      subscription: r.one.vendorSubscription({
+        from: r.manualSubscriptionRequest.subscriptionId,
+        to: r.vendorSubscription.id,
+      }),
+    },
   })
 )
+
+

@@ -780,7 +780,7 @@ function ReservationsPageContent() {
                             <>
                               {canRate(res) && (
                                 <Button
-                                  variant="primary"
+                                  variant="default"
                                   size="sm"
                                   onClick={() => promptRating(res)}
                                   className="flex-1"

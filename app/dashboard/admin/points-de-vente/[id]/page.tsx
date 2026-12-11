@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
 import { toast } from "sonner"
 import { Separator } from "@/components/ui/separator"
+import { DepotDeleteDialog } from "@/app/_components/vendor/depot-delete-dialog"
+import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 
 const pointSchema = z.object({
   name: z.string().min(1, "Le nom est requis"),
@@ -205,25 +207,32 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
     }
   }
 
-  const deletePoint = async () => {
-    if (!point) return
+  // Fonction de suppression pour le composant réutilisable (API admin)
+  const handleAdminDelete = async (depotId: string) => {
+    if (!point) return { success: false, error: "Point de vente non trouvé" }
     setSaving((prev) => new Set([...prev, point.id]))
     try {
-      const res = await fetch(`/api/admin/points-de-vente/${point.id}`, {
+      const res = await fetch(`/api/admin/points-de-vente/${depotId}`, {
         method: "DELETE",
       })
-      if (!res.ok) throw new Error("Échec de la suppression")
-      toast.success("Point de vente supprimé avec succès")
-      window.location.href = "/dashboard/admin/points-de-vente"
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || "Échec de la suppression")
+      }
+      return { success: true, message: "Point de vente supprimé avec succès" }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erreur lors de la suppression")
+      return { success: false, error: err instanceof Error ? err.message : "Erreur lors de la suppression" }
     } finally {
       setSaving((prev) => {
         const next = new Set(prev)
-        next.delete(point.id)
+        if (point) next.delete(point.id)
         return next
       })
     }
+  }
+
+  const handleDeleteSuccess = () => {
+    window.location.href = "/dashboard/admin/points-de-vente"
   }
 
   if (loading) {
@@ -748,37 +757,17 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Suppression */}
-      <Dialog open={deleteDialog} onOpenChange={setDeleteDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertCircle className="size-5 text-destructive" />
-              Supprimer le point de vente
-            </DialogTitle>
-            <DialogDescription>
-              Êtes-vous sûr de vouloir supprimer définitivement le dépôt <strong>{point?.name}</strong> ?
-              <br />
-              <span className="text-sm text-muted-foreground mt-2 block">
-                Cette action est irréversible. Si le dépôt est lié à des réservations ou des disponibilités actives, la suppression sera refusée pour protéger ces données.
-              </span>
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialog(false)}>
-              Annuler
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={deletePoint}
-              disabled={saving.has(point.id)}
-            >
-              {saving.has(point.id) ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Trash2 className="size-4 mr-2" />}
-              Supprimer définitivement
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Confirmation de suppression - composant réutilisable */}
+      <DepotDeleteDialog
+        depot={point as unknown as VendorDepotDto}
+        open={deleteDialog}
+        onOpenChange={setDeleteDialog}
+        onSuccess={handleDeleteSuccess}
+        onDelete={handleAdminDelete}
+        deleteButtonText="Supprimer définitivement"
+        confirmText='Tapez "{name}" pour confirmer'
+        requireNameConfirmation={true}
+      />
     </div>
   )
 }

@@ -31,6 +31,8 @@ export type VendorSubscriptionDisplayKind =
   | "none"
   | "promo_active"
   | "promo_expired"
+  | "manual_pending"
+  | "manual_rejected"
   | "unknown"
 
 export type VendorSubscriptionAccessSource = "subscription" | "promo" | "none"
@@ -149,6 +151,8 @@ export interface ResolveVendorSubscriptionDisplayInput {
   subscription: VendorPaidSubscriptionSnapshot | null
   /** Tout l'historique d'accès promotionnels du vendeur (tous statuts). */
   promos: VendorPromoSnapshot[]
+  /** Demande d'abonnement manuel en attente, si applicable. */
+  manualRequest?: { status: "pending" | "rejected"; submittedAt: Date; amount: number } | null
   now?: Date
 }
 
@@ -161,6 +165,7 @@ export function resolveVendorSubscriptionDisplay(
   const now = input.now ?? new Date()
   const subscription = input.subscription
   const promos = input.promos ?? []
+  const manualRequest = input.manualRequest ?? null
 
   const subscriptionEnd = toDate(subscription?.currentPeriodEnd)
   const subscriptionEndDate = subscriptionEnd ? subscriptionEnd.toISOString() : null
@@ -182,8 +187,8 @@ export function resolveVendorSubscriptionDisplay(
   if (isPaidSubscriptionActiveAt(subscription, now) && subscriptionEnd) {
     return {
       kind: "paid_active",
-      title: "Abonnement actif",
-      message: `Votre abonnement payant est actif jusqu'au ${formatDateFr(subscriptionEnd)}.`,
+      title: "Votre abonnement est activé !",
+      message: "Votre abonnement est activé ! Votre paiement a été validé. Vous bénéficiez d'un accès complet à toutes les fonctionnalités de votre espace vendeur pendant 30 jours.",
       hasAccess: true,
       accessSource: "subscription",
       subscriptionEndDate,
@@ -196,8 +201,8 @@ export function resolveVendorSubscriptionDisplay(
   if (activePromoEnd) {
     return {
       kind: "promo_active",
-      title: "Accès promotionnel actif",
-      message: `Vous bénéficiez d'un accès gratuit accordé par l'administrateur, valable jusqu'au ${formatDateFr(activePromoEnd)}.`,
+      title: "Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints.",
+      message: "Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints. Profitez pleinement de toutes les fonctionnalités de votre espace vendeur pendant la période qui vous a été accordée.",
       hasAccess: true,
       accessSource: "promo",
       subscriptionEndDate,
@@ -256,7 +261,36 @@ export function resolveVendorSubscriptionDisplay(
     }
   }
 
-  // 5. Aucun abonnement payant ni accès promotionnel dans l'historique.
+  // 5. Demande d'abonnement manuel en attente (prioritaire sur "aucun abonnement").
+  if (manualRequest?.status === "pending") {
+    const submittedAtFr = formatDateFr(manualRequest.submittedAt)
+    return {
+      kind: "manual_pending",
+      title: "Paiement en attente de validation",
+      message: `Votre demande d'abonnement de ${manualRequest.amount.toLocaleString("fr-FR")} FCFA a été soumise le ${submittedAtFr}. Elle est en cours de vérification par notre équipe. Votre dashboard sera activé dès validation.`,
+      hasAccess: false,
+      accessSource: "none",
+      subscriptionEndDate,
+      promoEndDate,
+      daysRemaining: null,
+    }
+  }
+
+  // 6. Demande d'abonnement manuel refusée.
+  if (manualRequest?.status === "rejected") {
+    return {
+      kind: "manual_rejected",
+      title: "Demande refusée",
+      message: "Votre précédente demande d'abonnement a été refusée. Vous pouvez soumettre une nouvelle demande en cliquant sur le bouton ci-dessous.",
+      hasAccess: false,
+      accessSource: "none",
+      subscriptionEndDate,
+      promoEndDate,
+      daysRemaining: null,
+    }
+  }
+
+  // 7. Aucun abonnement payant ni accès promotionnel dans l'historique.
   return {
     kind: "none",
     title: "Aucun abonnement souscrit",

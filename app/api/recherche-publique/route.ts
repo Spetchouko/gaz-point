@@ -3,6 +3,7 @@ import { and, desc, ilike, inArray, or, eq, sql, count, isNull, gt } from "drizz
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
+import type { PointDeVenteBadge } from "@/db/schema"
 import { isStale } from "@/lib/gaz"
 import { gasBrandMatches } from "@/lib/gas-brands"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
@@ -82,7 +83,7 @@ async function fetchPointsWithFallback(
       // Rating fields
       ratingAverage: pointDeVente.ratingAverage,
       ratingCount: pointDeVente.ratingCount,
-      badge: pointDeVente.badge,
+      badge: pointDeVente.badge as PointDeVenteBadge,
     })
     .from(pointDeVente)
     .where(and(...pointConditions))
@@ -187,7 +188,7 @@ async function fetchPointsWithFallback(
       // Rating fields
       ratingAverage: point.ratingAverage ?? null,
       ratingCount: point.ratingCount ?? 0,
-      badge: point.badge ?? "none",
+      badge: (point.badge ?? "none") as PointDeVenteBadge,
     })
   }
 
@@ -229,7 +230,7 @@ async function fetchPointsWithFallback(
         // Rating fields
         ratingAverage: point.ratingAverage ?? null,
         ratingCount: point.ratingCount ?? 0,
-        badge: point.badge ?? "none",
+        badge: (point.badge ?? "none") as PointDeVenteBadge,
       })
     }
   } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
@@ -272,7 +273,7 @@ async function fetchPointsWithFallback(
         // Rating fields
         ratingAverage: point.ratingAverage ?? null,
         ratingCount: point.ratingCount ?? 0,
-        badge: point.badge ?? "none",
+        badge: (point.badge ?? "none") as PointDeVenteBadge,
       }))
     }
   }

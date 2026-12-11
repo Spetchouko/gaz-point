@@ -63,14 +63,22 @@ const UNKNOWN_INFO: VendorAccessInfo = {
  * `display.kind === "unknown"` et `loadError` est vrai : le consommateur
  * ne doit alors afficher aucun statut inventé.
  */
-export function useVendorAccess() {
+export function useVendorAccess(options?: { enabled?: boolean }) {
   const { data: session } = useSafeSession();
   const userId = session?.user?.id ?? null;
+  const sessionRole = session?.user?.role ?? null;
+  // N'interroger le statut que pour un vendeur : les autres rôles rendent
+  // aussi le shell (client, admin, collaborateur) et ne doivent ni recevoir
+  // un 403 en boucle ni voir leurs cadenas influencés. `enabled` permet au
+  // shell de ne solliciter le hook que pour le rôle vendeur.
+  const enabled = options?.enabled ?? true;
+  const shouldFetch =
+    enabled && !!userId && (sessionRole === null || sessionRole === "vendor");
   const [info, setInfo] = useState<VendorAccessInfo>(UNKNOWN_INFO);
 
   const fetchVendorAccess = useCallback(
     async (signal?: AbortSignal) => {
-      if (!userId) {
+      if (!shouldFetch) {
         if (!signal?.aborted) {
           setInfo({ ...UNKNOWN_INFO, loading: false });
         }
@@ -125,11 +133,11 @@ export function useVendorAccess() {
         });
       }
     },
-    [userId]
+    [shouldFetch]
   );
 
   useEffect(() => {
-    if (!userId) {
+    if (!shouldFetch) {
       return;
     }
     const controller = new AbortController();
@@ -141,9 +149,9 @@ export function useVendorAccess() {
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [fetchVendorAccess, userId]);
+  }, [fetchVendorAccess, shouldFetch]);
 
-  const effectiveInfo = !userId ? { ...info, loading: false } : info;
+  const effectiveInfo = !shouldFetch ? { ...info, loading: false } : info;
 
   return {
     ...effectiveInfo,

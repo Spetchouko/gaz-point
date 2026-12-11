@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Calendar,
   ChevronRight,
+  CreditCard,
   MapPin,
   Package,
   Plus,
@@ -25,6 +26,7 @@ import {
 } from "@/app/_components/vendor/vendor-ui"
 import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
+import type { VendorSubscriptionDisplay } from "@/lib/vendor-subscription-display"
 
 const RESERVATION_LABELS: Record<string, string> = {
   pending: "En attente",
@@ -144,9 +146,11 @@ function DepotGridCard({
 export function VendorOverview({
   data,
   error,
+  subscriptionDisplay,
 }: {
   data: VendorOverviewData
   error?: string | null
+  subscriptionDisplay?: VendorSubscriptionDisplay | null
 }) {
   const { depot, stats, activities, hasAnyData, loadErrors } = data
   const router = useRouter()
@@ -369,6 +373,84 @@ export function VendorOverview({
           </div>
         </div>
       </VendorSectionCard>
+
+      {/* Subscription CTA - Affiché quand le vendeur n'a pas d'accès actif */}
+      {(subscriptionDisplay && !subscriptionDisplay.hasAccess) && (
+        <VendorSectionCard
+          title="Accès au dashboard vendeur"
+          description="Souscrivez un abonnement pour débloquer toutes les fonctionnalités"
+          className="my-4"
+          contentClassName="p-4"
+        >
+          <div className="space-y-4">
+            <div className="flex items-center gap-4 p-4 rounded-lg bg-primary/5 border border-primary/10">
+              <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <CreditCard className="size-6" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-semibold text-foreground">Abonnement vendeur GazPoints</h4>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                  Accédez à votre tableau de bord complet : gestion des points de vente, disponibilités, réservations, statistiques et plus encore.
+                </p>
+                <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                  <li className="flex items-center gap-1"><span className="text-success">✓</span> Création et gestion de points de vente</li>
+                  <li className="flex items-center gap-1"><span className="text-success">✓</span> Publication de disponibilités (gaz, marques, formats)</li>
+                  <li className="flex items-center gap-1"><span className="text-success">✓</span> Réception et gestion des réservations</li>
+                  <li className="flex items-center gap-1"><span className="text-success">✓</span> Statistiques de visibilité de vos annonces</li>
+                  <li className="flex items-center gap-1"><span className="text-success">✓</span> Badge vendeur certifié sur la plateforme</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-muted/30 p-4 border border-border/50">
+              <div className="grid gap-2 sm:grid-cols-3 text-sm text-center">
+                <div className="rounded-lg bg-background p-3">
+                  <p className="text-muted-foreground">Tarif mensuel</p>
+                  <p className="font-bold text-foreground">5 000 FCFA</p>
+                </div>
+                <div className="rounded-lg bg-background p-3">
+                  <p className="text-muted-foreground">Durée</p>
+                  <p className="font-bold text-foreground">30 jours</p>
+                </div>
+                <div className="rounded-lg bg-background p-3">
+                  <p className="text-muted-foreground">Paiement</p>
+                  <p className="font-bold text-foreground">Mobile Money</p>
+                </div>
+              </div>
+            </div>
+
+            <Link href="/dashboard/vendeur/abonnement" className="block">
+              <Button className="w-full h-11 gap-2" size="lg">
+                <CreditCard className="size-4" />
+                {subscriptionDisplay.kind === "manual_pending" ? "Paiement en attente de validation" :
+                 subscriptionDisplay.kind === "manual_rejected" ? "Refaire une demande" :
+                 "Souscrire un abonnement"}
+              </Button>
+            </Link>
+
+            {subscriptionDisplay.kind === "manual_pending" && (
+              <p className="text-xs text-center text-amber-700 bg-amber-50 p-2 rounded">
+                Votre paiement est en cours de validation par notre équipe. Le dashboard sera activé dès validation.
+              </p>
+            )}
+            {subscriptionDisplay.kind === "manual_rejected" && (
+              <p className="text-xs text-center text-destructive/80 bg-destructive/5 p-2 rounded">
+                Votre précédente demande a été refusée. Vous pouvez soumettre une nouvelle demande.
+              </p>
+            )}
+            {subscriptionDisplay.kind === "promo_expired" && (
+              <p className="text-xs text-center text-muted-foreground">
+                Votre accès promotionnel a expiré. Souscrivez un abonnement pour continuer.
+              </p>
+            )}
+            {subscriptionDisplay.kind === "paid_expired" && (
+              <p className="text-xs text-center text-muted-foreground">
+                Votre abonnement a expiré. Renouvelez-le pour retrouver l'accès à votre dashboard.
+              </p>
+            )}
+          </div>
+        </VendorSectionCard>
+      )}
 
       {!hasAnyData && (
         <VendorSectionCard

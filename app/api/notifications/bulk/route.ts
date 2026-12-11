@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { notification } from "@/db/schema";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, count } from "drizzle-orm";
 
 type BulkAction =
   | "mark-read"
@@ -66,10 +66,22 @@ export async function POST(req: NextRequest) {
         )
         .returning({ id: notification.id });
 
+      const [unreadResult] = await db
+        .select({ c: count() })
+        .from(notification)
+        .where(
+          and(
+            ...baseConditions,
+            eq(notification.archived, false),
+            eq(notification.read, false)
+          )
+        );
+
       return NextResponse.json({
         ok: true,
         action,
         count: updated.length,
+        unreadCount: Number(unreadResult?.c || 0),
       });
     }
 
@@ -79,10 +91,22 @@ export async function POST(req: NextRequest) {
         .where(and(...baseConditions, inArray(notification.id, safeIds)))
         .returning({ id: notification.id });
 
+      const [unreadResult] = await db
+        .select({ c: count() })
+        .from(notification)
+        .where(
+          and(
+            ...baseConditions,
+            eq(notification.archived, false),
+            eq(notification.read, false)
+          )
+        );
+
       return NextResponse.json({
         ok: true,
         action,
         count: deleted.length,
+        unreadCount: Number(unreadResult?.c || 0),
       });
     }
 
@@ -99,10 +123,22 @@ export async function POST(req: NextRequest) {
       .where(and(...baseConditions, inArray(notification.id, safeIds)))
       .returning({ id: notification.id });
 
+    const [unreadResult] = await db
+      .select({ c: count() })
+      .from(notification)
+      .where(
+        and(
+          ...baseConditions,
+          eq(notification.archived, false),
+          eq(notification.read, false)
+        )
+      );
+
     return NextResponse.json({
       ok: true,
       action,
       count: updated.length,
+      unreadCount: Number(unreadResult?.c || 0),
     });
   } catch (error) {
     console.error("[POST /api/notifications/bulk] Error:", error);

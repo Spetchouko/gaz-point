@@ -3,6 +3,7 @@ import { and, desc, ilike, inArray, or, eq, sql, count, isNotNull, isNull, gt } 
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
+import type { PointDeVenteBadge } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
 import { gasBrandMatches } from "@/lib/gas-brands"
 import { getCurrentUser } from "@/lib/session"
@@ -90,7 +91,7 @@ async function fetchPointsWithFallback(
       // Rating fields
       ratingAverage: pointDeVente.ratingAverage,
       ratingCount: pointDeVente.ratingCount,
-      badge: pointDeVente.badge,
+      badge: pointDeVente.badge as PointDeVenteBadge,
     })
     .from(pointDeVente)
     .where(
@@ -243,7 +244,7 @@ async function fetchPointsWithFallback(
         // Rating fields
         ratingAverage: point.ratingAverage ?? null,
         ratingCount: point.ratingCount ?? 0,
-        badge: point.badge ?? "none",
+        badge: (point.badge ?? "none") as PointDeVenteBadge,
       })
     }
   } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
@@ -287,7 +288,7 @@ async function fetchPointsWithFallback(
         // Rating fields
         ratingAverage: point.ratingAverage ?? null,
         ratingCount: point.ratingCount ?? 0,
-        badge: point.badge ?? "none",
+        badge: (point.badge ?? "none") as PointDeVenteBadge,
       }))
     }
   }

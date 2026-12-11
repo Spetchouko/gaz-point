@@ -1,0 +1,28 @@
+$ next build
+▲ Next.js 16.3.7 (Turbopack)
+- Environments: .env.local, .env
+✓ Running next.config.ts took 1124ms
+- Experiments (use with caution):
+  · serverActions
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.3min
+  Skipping validation of types
+  Finished TypeScript config validation in 1034ms ...
+  Collecting page data using 7 workers ...
+✓ Finished writing to filesystem cache in 24.0s
+Error: ENOENT: no such file or directory, open '/home/solomon/gaz-point/.next/build-manifest.json'
+    at ignore-listed frames {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/home/solomon/gaz-point/.next/build-manifest.json'
+}
+
+> Build error occurred
+Error: Failed to collect page data for /api/admin/avis/[id]
+    at ignore-listed frames {
+  type: 'Error'
+}
+[ELIFECYCLE] Command failed with exit code 1.
+BUILD_EXIT=1

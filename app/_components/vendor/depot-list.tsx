@@ -45,21 +45,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
 import { DepotForm } from "./depot-form"
 import { DepotDetailPanel } from "./depot-detail-panel"
+import { DepotDeleteDialog } from "./depot-delete-dialog"
 import { mapFormToDepot, type DepotFormValues } from "@/lib/depot-form-schema"
 
 type DepotListProps = {
@@ -74,7 +65,6 @@ export function DepotList({ initialDepots }: DepotListProps) {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
   const [sortBy, setSortBy] = useState<"created" | "name">("created")
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -155,30 +145,14 @@ export function DepotList({ initialDepots }: DepotListProps) {
     }
   }
 
-  const handleDelete = async (id: string) => {
-    setDeletingId(id)
-    try {
-      const response = await fetch(`/api/depot/${id}`, {
-        method: "DELETE",
-      })
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { error?: string; hasDependencies?: boolean; dependencyCount?: number } | null
-        if (response.status === 409 && payload?.hasDependencies) {
-          toast.error(`Impossible de supprimer : ${payload.dependencyCount} disponibilité(s) y sont associée(s). Supprimez-les d'abord.`)
-          return
-        }
-        throw new Error(payload?.error || "Erreur lors de la suppression")
-      }
-      setDepots((prev) => prev.filter((d) => d.id !== id))
-      setDeleteTarget(null)
-      if (detailId === id) setDetailId(null)
+  const handleDeleteSuccess = () => {
+    if (deleteTarget) {
+      setDepots((prev) => prev.filter((d) => d.id !== deleteTarget.id))
+      if (detailId === deleteTarget.id) setDetailId(null)
       toast.success("Point de vente supprimé")
       router.refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Impossible de supprimer le point de vente")
-    } finally {
-      setDeletingId(null)
     }
+    setDeleteTarget(null)
   }
 
   const handleRefresh = useCallback(async () => {
@@ -388,7 +362,6 @@ export function DepotList({ initialDepots }: DepotListProps) {
               onEdit={setEditingId}
               onDelete={(d) => setDeleteTarget(d)}
               onDetail={setDetailId}
-              deletingId={deletingId}
               submittingId={submitting}
             />
           </div>
@@ -398,7 +371,6 @@ export function DepotList({ initialDepots }: DepotListProps) {
               onEdit={setEditingId}
               onDelete={(d) => setDeleteTarget(d)}
               onDetail={setDetailId}
-              deletingId={deletingId}
               submittingId={submitting}
             />
           </div>
@@ -409,7 +381,6 @@ export function DepotList({ initialDepots }: DepotListProps) {
           onEdit={setEditingId}
           onDelete={(d) => setDeleteTarget(d)}
           onDetail={setDetailId}
-          deletingId={deletingId}
           submittingId={submitting}
         />
       )}
@@ -444,35 +415,13 @@ export function DepotList({ initialDepots }: DepotListProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Confirmation de suppression */}
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Supprimer ce point de vente ?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Vous êtes sur le point de supprimer « {deleteTarget?.name} ».
-              {deleteTarget && deleteTarget.availableCount > 0 ? (
-                <> Ce point possède {deleteTarget.availableCount} disponibilité(s) : la suppression sera refusée tant qu'elles ne sont pas supprimées.</>
-              ) : (
-                <> Cette action est irréversible.</>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingId !== null} className="min-h-11 sm:min-h-9">Annuler</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault()
-                if (deleteTarget) void handleDelete(deleteTarget.id)
-              }}
-              disabled={deletingId !== null}
-              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90 sm:min-h-9"
-            >
-              {deletingId ? "Suppression…" : "Supprimer"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {/* Confirmation de suppression - composant réutilisable */}
+      <DepotDeleteDialog
+        depot={deleteTarget}
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onSuccess={handleDeleteSuccess}
+      />
 
       {/* Fiche détaillée */}
       {detailId && (
@@ -524,14 +473,12 @@ function DepotTable({
   onEdit,
   onDelete,
   onDetail,
-  deletingId,
   submittingId,
 }: {
   depots: VendorDepotDto[]
   onEdit: (id: string) => void
   onDelete: (depot: VendorDepotDto) => void
   onDetail: (id: string) => void
-  deletingId: string | null
   submittingId: string | null
 }) {
   return (
@@ -623,7 +570,7 @@ function DepotTable({
                         size="icon-sm"
                         variant="ghost"
                         onClick={() => onDelete(depot)}
-                        disabled={deletingId === depot.id || submittingId === depot.id}
+                        disabled={submittingId === depot.id}
                         aria-label={`Supprimer ${depot.name}`}
                         title="Supprimer"
                         className="text-destructive hover:text-destructive hover:bg-destructive/10"
@@ -647,14 +594,12 @@ function DepotCards({
   onEdit,
   onDelete,
   onDetail,
-  deletingId,
   submittingId,
 }: {
   depots: VendorDepotDto[]
   onEdit: (id: string) => void
   onDelete: (depot: VendorDepotDto) => void
   onDetail: (id: string) => void
-  deletingId: string | null
   submittingId: string | null
 }) {
   return (
@@ -727,7 +672,7 @@ function DepotCards({
               size="sm"
               variant="ghost"
               onClick={() => onDelete(depot)}
-              disabled={deletingId === depot.id || submittingId === depot.id}
+              disabled={submittingId === depot.id}
               aria-label={`Supprimer ${depot.name}`}
               className="min-h-11 min-w-11 px-2 text-destructive hover:text-destructive hover:bg-destructive/10 sm:min-h-7 sm:min-w-7"
             >

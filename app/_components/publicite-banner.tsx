@@ -445,7 +445,7 @@ function preloadImageAd(adId: string, image: string | null) {
   if (!image) return
   // Si c'est déjà une data URL, on peut la telle quelle ; sinon on appelle la route API.
   if (!image.startsWith("data:")) {
-    const url = new URL(`${imageApiPath}/${adId}/image`, _req.url ?? "http://localhost").href
+    const url = new URL(`${imageApiPath}/${adId}/image`, "http://localhost").href
     // fetch pour activer le cache navigateur ; on ne garde pas la réponse en mémoire.
     void fetch(url, { method: "HEAD" })
   }

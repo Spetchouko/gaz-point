@@ -56,8 +56,6 @@ const publiciteFormSchema = z.object({
   // Compatibilité anciens champs
   textAlign: z.enum(["left", "center", "right"]).default("left"),
   textColor: z.string().default("#FFFFFF"),
-  backgroundOverlay: z.string().default("rgba(0,0,0,0.35)"),
-  imageFit: z.enum(["cover", "contain"]).default("cover"),
   titlePosition: z.string().default("top-left"),
   descriptionPosition: z.string().default("bottom-left"),
   // Mode full_banner
@@ -184,7 +182,7 @@ export async function POST(req: NextRequest) {
     const values = result.data
 
     // Déduire le statut effectif si non fourni
-    let status = values.status
+    let status: string = values.status
     if (!status) {
       const now = new Date()
       const startMs = values.startAt ? new Date(values.startAt).getTime() : 0
@@ -253,7 +251,7 @@ export async function POST(req: NextRequest) {
       insertData.campaignName = values.campaignName ?? values.title
     }
 
-    await db.insert(publicite).values(insertData)
+    await db.insert(publicite).values(insertData as unknown as typeof publicite.$inferInsert)
 
     // Invalider le cache publicités
     await invalidatePubliciteCache()

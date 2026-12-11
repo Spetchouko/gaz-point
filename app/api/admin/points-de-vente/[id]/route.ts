@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { pointDeVente, adminAction, user } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { pointDeVente, adminAction, user, disponibilite, pointDeVenteTarif, pointDeVenteBouteille, pointDeVenteRating, reservation, avis } from "@/db/schema"
+import { eq, count, and, inArray } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 
 const pointColumns = {
@@ -162,6 +162,191 @@ export async function PATCH(
     console.error("[admin/points-de-vente/[id] PATCH] error:", err)
     return NextResponse.json(
       { error: "Erreur lors de la modification du point de vente" },
+      { status: 500 }
+    )
+  }
+}
+
+/**
+ * DELETE /api/admin/points-de-vente/[id]
+ * Supprime un point de vente (dépôt) par un administrateur.
+ *
+ * Règles de sécurité :
+ * - L'admin doit avoir le module 'vendeurs'.
+ * - Supprime toutes les données associées : disponibilités, tarifs, bouteilles, ratings.
+ * - Les réservations sont conservées pour la traçabilité (statut mis à jour si nécessaire).
+ * - Les réservations en cours (confirmed, pending, en_attente) bloquent la suppression.
+ */
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const staff = await requireModuleApi("vendeurs")
+    if (!staff) {
+      return NextResponse.json(
+        { error: "Non autorisé" },
+        { status: 403 }
+      )
+    }
+    const admin = staff.user
+
+    const { id } = await params
+
+    // Vérifier que le point existe
+    const [existing] = await db
+      .select({ id: pointDeVente.id, name: pointDeVente.name })
+      .from(pointDeVente)
+      .where(eq(pointDeVente.id, id))
+      .limit(1)
+
+    if (!existing) {
+      return NextResponse.json(
+        { error: "Point de vente introuvable" },
+        { status: 404 }
+      )
+    }
+
+    // Vérifier s'il existe des réservations en cours qui bloquent la suppression.
+    const activeReservations = await db
+      .select({ count: count() })
+      .from(reservation)
+      .where(
+        and(
+          eq(reservation.pointId, id),
+          inArray(reservation.status, ["confirmed", "pending", "en_attente"])
+        )
+      )
+
+    const activeReservationCount = Number(activeReservations[0]?.count ?? 0)
+    if (activeReservationCount > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Impossible de supprimer ce point de vente : il possède des réservations en cours (confirmées ou en attente). Veuillez d'abord les traiter (retirer ou annuler).",
+          hasActiveReservations: true,
+          activeReservationCount,
+        },
+        { status: 409 }
+      )
+    }
+
+    // Compter les dépendances pour le message de retour
+    const [availabilityResult, tarifsCount, bouteillesCount, ratingsCount, reservationsTotal, avisCount] =
+      await Promise.all([
+        db.select({ count: count() }).from(disponibilite).where(eq(disponibilite.pointId, id)),
+        db.select({ count: count() }).from(pointDeVenteTarif).where(eq(pointDeVenteTarif.pointDeVenteId, id)),
+        db.select({ count: count() }).from(pointDeVenteBouteille).where(eq(pointDeVenteBouteille.pointDeVenteId, id)),
+        db.select({ count: count() }).from(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id)),
+        db.select({ count: count() }).from(reservation).where(eq(reservation.pointId, id)),
+        // Avis are linked to reservations, not directly to point de vente
+        db
+          .select({ count: count() })
+          .from(avis)
+          .innerJoin(reservation, eq(avis.reservationId, reservation.id))
+          .where(eq(reservation.pointId, id)),
+      ])
+
+    const availabilityCount = Number(availabilityResult[0]?.count ?? 0)
+    const tarifsCountNum = Number(tarifsCount[0]?.count ?? 0)
+    const bouteillesCountNum = Number(bouteillesCount[0]?.count ?? 0)
+    const ratingsCountNum = Number(ratingsCount[0]?.count ?? 0)
+    const reservationsTotalNum = Number(reservationsTotal[0]?.count ?? 0)
+    const avisCountNum = Number(avisCount[0]?.count ?? 0)
+
+    // Supprimer toutes les données associées dans l'ordre (respect des clés étrangères).
+    // 1. Disponibilités (cascade via pointId)
+    if (availabilityCount > 0) {
+      await db.delete(disponibilite).where(eq(disponibilite.pointId, id))
+    }
+
+    // 2. Tarifs des services
+    if (tarifsCountNum > 0) {
+      await db.delete(pointDeVenteTarif).where(eq(pointDeVenteTarif.pointDeVenteId, id))
+    }
+
+    // 3. Bouteilles (inventaire)
+    if (bouteillesCountNum > 0) {
+      await db.delete(pointDeVenteBouteille).where(eq(pointDeVenteBouteille.pointDeVenteId, id))
+    }
+
+    // 4. Ratings du point de vente
+    if (ratingsCountNum > 0) {
+      await db.delete(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id))
+    }
+
+    // 5. Avis liés aux réservations de ce point : on les conserve pour la traçabilité
+
+    // 6. Réservations terminées/annulées/expirées : on les conserve pour l'historique
+
+    // 7. Supprimer le point de vente principal.
+    await db.delete(pointDeVente).where(eq(pointDeVente.id, id))
+
+    // Traçabilité
+    try {
+      await db.insert(adminAction).values({
+        id: crypto.randomUUID(),
+        adminId: admin.id,
+        targetType: "point",
+        targetId: id,
+        action: "delete",
+        details: JSON.stringify({
+          name: existing.name,
+        }),
+        ipAddress: null,
+        userAgent: null,
+      })
+    } catch {
+      // ignore
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Point de vente et toutes ses données associées supprimés avec succès",
+      deleted: {
+        point: true,
+        disponibilites: availabilityCount,
+        tarifs: tarifsCountNum,
+        bouteilles: bouteillesCountNum,
+        ratings: ratingsCountNum,
+        avisPreserved: avisCountNum,
+        reservationsPreserved: reservationsTotalNum,
+      },
+    })
+  } catch (err) {
+    console.error("[admin/points-de-vente/[id] DELETE] error:", err)
+
+    const isDev = process.env.NODE_ENV !== "production"
+
+    let errorMessage = "Erreur lors de la suppression du point de vente"
+    let errorDetails: Record<string, unknown> | undefined
+
+    if (isDev && err instanceof Error) {
+      errorMessage = err.message
+      errorDetails = {
+        name: err.name,
+        stack: err.stack,
+        cause: err.cause,
+      }
+
+      const pgError = err as unknown as {
+        code?: string
+        constraint?: string
+        detail?: string
+        table?: string
+        column?: string
+      }
+      if (pgError.code) {
+        errorDetails.pgCode = pgError.code
+        errorDetails.pgConstraint = pgError.constraint
+        errorDetails.pgDetail = pgError.detail
+        errorDetails.pgTable = pgError.table
+        errorDetails.pgColumn = pgError.column
+      }
+    }
+
+    return NextResponse.json(
+      { error: errorMessage, details: errorDetails },
       { status: 500 }
     )
   }

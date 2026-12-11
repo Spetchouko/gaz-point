@@ -1,11 +1,13 @@
 import { db } from "@/db"
-import { vendorSubscription, vendorPromoAccess } from "@/db/schema"
-import { eq, desc } from "drizzle-orm"
+import { vendorSubscription, vendorPromoAccess, manualSubscriptionRequest } from "@/db/schema"
+import { and, desc, eq } from "drizzle-orm"
 import {
+  UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY,
   isPromoActiveAt,
   resolveVendorSubscriptionDisplay,
   type VendorSubscriptionDisplay,
 } from "@/lib/vendor-subscription-display"
+import { withTransientRetry } from "@/lib/transient-retry"
 
 export type VendorAccessSource = "subscription" | "promo" | "none"
 
@@ -24,8 +26,10 @@ interface VendorAccessSubscription {
   currentPeriodStart: Date | null
   currentPeriodEnd: Date | null
   lastPaymentAt: Date | null
+  lastPaymentReference: string | null
   amount: number
   currency: string
+  activationSource: string | null
   isActive: boolean
 }
 
@@ -72,20 +76,20 @@ export async function checkVendorAccess(
 ): Promise<VendorAccessResult> {
   const now = new Date()
 
-  // 1 & 2. Requêtes en parallèle : abonnement payé + historique promo complet.
-  // L'historique promo est lu en entier (tous statuts), trié par fin de
-  // période décroissante : un ancien accès expiré ne doit jamais masquer
-  // un accès encore valide, et le statut « promotionnel expiré » exige de
-  // connaître l'existence même d'un historique.
-  const [subRows, promoRows] = await Promise.all([
+  // 1, 2 & 3. Requêtes en parallèle : abonnement payé + historique promo + demande manuelle.
+  // La requête manuelle est isolée : si la table n'existe pas ou a un schéma différent,
+  // on ne doit pas faire échouer tout le contrôle d'accès.
+  const [subRows, promoRows, manualRequestRows] = await Promise.all([
     db
       .select({
         status: vendorSubscription.status,
         currentPeriodStart: vendorSubscription.currentPeriodStart,
         currentPeriodEnd: vendorSubscription.currentPeriodEnd,
         lastPaymentAt: vendorSubscription.lastPaymentAt,
+        lastPaymentReference: vendorSubscription.lastPaymentReference,
         amount: vendorSubscription.amount,
         currency: vendorSubscription.currency,
+        activationSource: vendorSubscription.activationSource,
       })
       .from(vendorSubscription)
       .where(eq(vendorSubscription.vendorId, vendorId))
@@ -102,14 +106,45 @@ export async function checkVendorAccess(
       .where(eq(vendorPromoAccess.vendorId, vendorId))
       .orderBy(desc(vendorPromoAccess.periodEnd))
       .limit(50),
+    (async () => {
+      try {
+        return await db
+          .select({
+            status: manualSubscriptionRequest.status,
+            submittedAt: manualSubscriptionRequest.submittedAt,
+            amount: manualSubscriptionRequest.amount,
+          })
+          .from(manualSubscriptionRequest)
+          .where(
+            and(
+              eq(manualSubscriptionRequest.vendorId, vendorId),
+              eq(manualSubscriptionRequest.status, "pending")
+            )
+          )
+          .limit(1)
+      } catch (err) {
+        // Table absente, colonne manquante, ou erreur de schéma : on logue et on continue
+        // sans bloquer l'accès vendeur (abonnement payant et promo restent fonctionnels).
+        console.warn("[vendor-access] manualSubscriptionRequest query failed:", err instanceof Error ? err.message : err)
+        return []
+      }
+    })(),
   ])
 
   const sub = subRows[0]
   const promos = promoRows
+  const manualRequest = manualRequestRows[0] ?? null
 
   const display = resolveVendorSubscriptionDisplay({
     subscription: sub ?? null,
     promos,
+    manualRequest: manualRequest
+      ? {
+          status: manualRequest.status as "pending" | "rejected",
+          submittedAt: new Date(manualRequest.submittedAt),
+          amount: manualRequest.amount,
+        }
+      : null,
     now,
   })
 
@@ -134,6 +169,10 @@ export async function checkVendorAccess(
   } else if (display.kind === "promo_expired") {
     status =
       chosenPromo?.status === "revoked" ? "promo_revoked" : "promo_expired"
+  } else if (display.kind === "manual_pending") {
+    status = "subscription_none"
+  } else if (display.kind === "manual_rejected") {
+    status = "subscription_none"
   } else if (sub) {
     status = "subscription_none"
   } else {
@@ -154,8 +193,10 @@ export async function checkVendorAccess(
             ? new Date(sub.currentPeriodEnd)
             : null,
           lastPaymentAt: sub.lastPaymentAt ? new Date(sub.lastPaymentAt) : null,
+          lastPaymentReference: sub.lastPaymentReference ?? null,
           amount: sub.amount,
           currency: sub.currency,
+          activationSource: sub.activationSource ?? null,
           isActive: display.kind === "paid_active",
         }
       : null,
@@ -185,4 +226,92 @@ export async function checkVendorAccess(
 export async function hasVendorAccess(vendorId: string): Promise<boolean> {
   const result = await checkVendorAccess(vendorId)
   return result.hasAccess
+}
+
+export type VendorShellSubscriptionStatus =
+  | "active"
+  | "inactive"
+  | "past_due"
+  | "cancelled"
+  | "missing"
+
+export type VendorShellPromoStatus = "active" | "revoked" | "expired" | "none"
+
+/**
+ * Props d'accès du shell vendeur, dérivées de la situation réelle résolue
+ * par `checkVendorAccess` (`access.display.kind`), jamais des statuts bruts
+ * en base : une ligne « active » dont la période est dépassée ne doit pas
+ * rester « active » côté shell, et un accès promotionnel actif doit
+ * produire exactement les mêmes props d'ouverture qu'un abonnement payant
+ * actif (seule `accessSource`/`subscriptionDisplay` distingue la source).
+ *
+ * Source unique pour TOUS les layouts qui rendent le shell vendeur
+ * (vendeur, (vendor), avis, dépôt) : aucun layout ne doit redériver ces
+ * props à la main, sous peine de sidebar verrouillée sur certaines pages
+ * alors que les autres sont débloquées.
+ *
+ * En erreur de lecture (Neon injoignable), retourne le statut `unknown`
+ * côté affichage et aucun accès : le vendeur pourra réessayer en
+ * rafraîchissant, sans qu'aucun message d'abonnement inventé ne soit montré.
+ */
+export interface VendorShellAccessProps {
+  subscriptionStatus: VendorShellSubscriptionStatus
+  subscriptionEndDate: string | null
+  promoStatus: VendorShellPromoStatus
+  promoEndDate: string | null
+  accessSource: VendorAccessSource
+  subscriptionDisplay: VendorSubscriptionDisplay
+}
+
+export async function getVendorShellAccessProps(
+  vendorId: string,
+  logLabel = "vendor/layout"
+): Promise<VendorShellAccessProps> {
+  let access: VendorAccessResult
+  try {
+    access = await withTransientRetry(() => checkVendorAccess(vendorId), {
+      attempts: 2,
+      delayMs: 150,
+      retryOnTimeout: true,
+    })
+  } catch (err) {
+    console.error(`[${logLabel}] Vérification des droits injoignable:`, err)
+    access = {
+      hasAccess: false,
+      accessSource: "none",
+      status: "none",
+      subscription: null,
+      promo: null,
+      display: UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY,
+    }
+  }
+
+  const subscriptionStatus: VendorShellSubscriptionStatus =
+    access.display.kind === "paid_active"
+      ? "active"
+      : access.display.kind === "paid_expired"
+        ? access.subscription?.status === "cancelled"
+          ? "cancelled"
+          : access.subscription?.status === "past_due"
+            ? "past_due"
+            : "inactive"
+        : "missing"
+
+  const promoStatus: VendorShellPromoStatus =
+    access.display.kind === "promo_active"
+      ? "active"
+      : access.display.kind === "promo_expired"
+        ? access.promo?.status === "revoked"
+          ? "revoked"
+          : "expired"
+        : "none"
+
+  return {
+    subscriptionStatus,
+    subscriptionEndDate: access.display.subscriptionEndDate,
+    promoStatus,
+    promoEndDate: access.display.promoEndDate,
+    accessSource: access.display.accessSource,
+    subscriptionDisplay: access.display,
+  }
 }

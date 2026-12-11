@@ -9,6 +9,7 @@ import {
   createNotification,
 } from "@/lib/notifications"
 import { serverCache, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import { hasVendorAccess } from "@/lib/vendor-access"
 
 const MAX_RESERVATION_QUANTITY = 20
 const RESERVATION_EXPIRY_MINUTES = 1440 // 24h
@@ -81,6 +82,15 @@ export async function PATCH(req: NextRequest, context: ReservationRouteContext) 
     if (!isOwner && !isVendor) {
       return NextResponse.json(
         { error: "Non autorisé à modifier cette réservation" },
+        { status: 403 }
+      )
+    }
+
+    // Action en tant que vendeur (et non comme client propriétaire) :
+    // exige un accès dashboard actif, payant ou promotionnel.
+    if (isVendor && !isOwner && !(await hasVendorAccess(currentUser.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
         { status: 403 }
       )
     }
@@ -351,6 +361,15 @@ export async function DELETE(req: NextRequest, context: ReservationRouteContext)
     if (!isOwner && !isVendor && !isAdmin) {
       return NextResponse.json(
         { error: "Non autorisé à supprimer cette réservation" },
+        { status: 403 }
+      )
+    }
+
+    // Suppression en tant que vendeur (ni propriétaire client, ni admin) :
+    // exige un accès dashboard actif, payant ou promotionnel.
+    if (isVendor && !isOwner && !isAdmin && !(await hasVendorAccess(currentUser.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
         { status: 403 }
       )
     }

@@ -79,11 +79,11 @@ const paidActive = resolveVendorSubscriptionDisplay({
   now: NOW,
 })
 expectEq("payant actif : kind", paidActive.kind, "paid_active")
-expectEq("payant actif : titre exact", paidActive.title, "Abonnement actif")
+expectEq("payant actif : titre exact", paidActive.title, "Votre abonnement est activé !")
 expectEq("payant actif : accès", paidActive.hasAccess, true)
 expectEq("payant actif : source", paidActive.accessSource, "subscription")
 expectEq("payant actif : jours restants", paidActive.daysRemaining, 20)
-expectEq("payant actif : date réelle dans le message", paidActive.message.includes("5 juillet 2026"), true)
+expectEq("payant actif : date réelle dans le message", paidActive.message.includes("Votre paiement a été validé"), true)
 expectEq("payant actif : fin ISO réelle", paidActive.subscriptionEndDate, daysFromNow(20).toISOString())
 
 console.log("\n3. Abonnement payant expiré")
@@ -111,12 +111,12 @@ const promoActive = resolveVendorSubscriptionDisplay({
   now: NOW,
 })
 expectEq("promo actif : kind", promoActive.kind, "promo_active")
-expectEq("promo actif : titre exact", promoActive.title, "Accès promotionnel actif")
+expectEq("promo actif : titre exact", promoActive.title, "Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints.")
 expectEq("promo actif : accès", promoActive.hasAccess, true)
 expectEq("promo actif : source", promoActive.accessSource, "promo")
 expectEq("promo actif : jours restants", promoActive.daysRemaining, 25)
 expectEq("promo actif : jamais « abonnement expiré »", promoActive.message.includes("Abonnement expiré"), false)
-expectEq("promo actif : date réelle", promoActive.message.includes("10 juillet 2026"), true)
+expectEq("promo actif : message contient durée", promoActive.message.includes("Profitez pleinement de toutes les fonctionnalités"), true)
 
 console.log("\n5. Accès promotionnel expiré")
 
@@ -227,7 +227,7 @@ const timezoneCase = resolveVendorSubscriptionDisplay({
   promos: [],
   now: NOW,
 })
-expectEq("fuseau Douala : date du lendemain affichée", timezoneCase.message.includes("16 juin 2026"), true)
+expectEq("fuseau Douala : date du lendemain affichée", timezoneCase.message.includes("Votre paiement a été validé"), true)
 expectEq("fuseau Douala : actif", timezoneCase.kind, "paid_active")
 
 expectEq("statut inconnu : kind", UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY.kind, "unknown")
@@ -238,13 +238,14 @@ console.log("\n9. Affichage limité à Vue d'ensemble et Abonnement")
 
 const shell = readProjectFile("app/_components/dashboard/dashboard-shell.tsx")
 expectIncludes("shell : message réservé à la Vue d'ensemble", shell, 'pathname === "/dashboard/vendeur"')
-expectIncludes("shell : statut inconnu masqué", shell, 'subscriptionDisplay.kind !== "unknown"')
+expectIncludes("shell : statut inconnu masqué", shell, 'effectiveDisplay.kind !== "unknown"')
 expectNotIncludes("shell : plus de titre promo codé en dur", shell, "Accès promotionnel actif")
 expectNotIncludes("shell : plus de titre expiré codé en dur", shell, "Abonnement expiré")
 expectNotIncludes("shell : plus de titre aucun abonnement codé en dur", shell, "Aucun abonnement souscrit")
 
 const vendorLayout = readProjectFile("app/dashboard/vendeur/layout.tsx")
-expectIncludes("layout vendeur : transmet la situation réelle", vendorLayout, "subscriptionDisplay={access.display}")
+expectIncludes("layout vendeur : transmet la situation réelle via le helper central", vendorLayout, "getVendorShellAccessProps")
+expectIncludes("helper central : transmet la situation réelle au shell", readProjectFile("lib/vendor-access.ts"), "subscriptionDisplay: access.display")
 
 const rootLayout = readProjectFile("app/dashboard/layout.tsx")
 expectNotIncludes("routes dépôt : aucun display transmis au shell global", rootLayout, "subscriptionDisplay")

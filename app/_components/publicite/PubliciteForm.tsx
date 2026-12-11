@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useEffect, useState, useRef, useCallback, useMemo, forwardRef, useImperativeHandle } from "react"
-import { useForm, useWatch, Controller, FormInstance } from "react-hook-form"
+import { useForm, useWatch, Controller, UseFormReturn } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import { cn } from "@/lib/utils"
@@ -24,7 +24,7 @@ import {
   PubliciteSlot,
   ImageRecommendation,
 } from "@/lib/publicite-config"
-import { ExternalLink, Image, AlertCircle, Info, Loader2, X, ChevronLeft, ChevronRight, CheckCircle } from "lucide-react"
+import { ExternalLink, Image, AlertCircle, Info, Loader2, X, ChevronLeft, ChevronRight, ChevronDown, CheckCircle } from "lucide-react"
 
 export type PubliciteFormValues = {
   // Champs communs
@@ -60,6 +60,11 @@ export type PubliciteFormValues = {
   // Mode composed - Global
   backgroundOverlay: string
   imageFit: "cover" | "contain"
+  // Mode composed - alignement ancien format (compatibilité PubliciteBannerCard)
+  textAlign: "left" | "center" | "right"
+  textColor: string
+  titlePosition: string
+  descriptionPosition: string
   // Mode full_banner
   campaignName: string
 }
@@ -72,7 +77,7 @@ interface PubliciteFormProps {
   isEditing?: boolean
 }
 
-type PubliciteFormRef = FormInstance<PubliciteFormValues> | null
+type PubliciteFormRef = UseFormReturn<PubliciteFormValues> | null
 
 // --- Définition des 5 étapes ---
 type StepId = "general" | "content" | "placement" | "schedule" | "review"
@@ -172,6 +177,11 @@ const validationSchema = z.object({
   // Global
   backgroundOverlay: z.string().default("rgba(0,0,0,0.35)"),
   imageFit: z.enum(["cover", "contain"]).default("cover"),
+  // Anciens champs de positionnement (compatibilité PubliciteBannerCard)
+  textAlign: z.enum(["left", "center", "right"]).default("left"),
+  textColor: z.string().default("#FFFFFF"),
+  titlePosition: z.string().default("top-left"),
+  descriptionPosition: z.string().default("bottom-left"),
   // Mode full_banner
   campaignName: z.string().max(60).nullable().optional(),
 }).refine((data) => {
@@ -231,6 +241,7 @@ function buildPreviewAd(values: Partial<PubliciteFormValues>, mode: "composed" |
     priority: values.priority ?? 0,
     displayOrder: 0,
     mode: mode,
+    status: "active",
     textAlign: titleH, // utiliser l'alignement horizontal du titre
     textColor: values.titleColor ?? "#FFFFFF",
     backgroundOverlay: isComposed ? (values.backgroundOverlay ?? "rgba(0,0,0,0.35)") : null,
@@ -280,8 +291,8 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const form = useForm<ValidatedFormValues>({
-    resolver: zodResolver(validationSchema),
+  const form = useForm<PubliciteFormValues>({
+    resolver: zodResolver(validationSchema as unknown as z.ZodType<PubliciteFormValues>),
     defaultValues: {
       title: initialData?.title ?? "",
       description: initialData?.description ?? null,
@@ -315,6 +326,11 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
       // Champs globaux
       backgroundOverlay: initialData?.backgroundOverlay ?? "rgba(0,0,0,0.35)",
       imageFit: initialData?.imageFit ?? "cover",
+      // Anciens champs de positionnement
+      textAlign: initialData?.textAlign ?? "left",
+      textColor: initialData?.textColor ?? "#FFFFFF",
+      titlePosition: initialData?.titlePosition ?? "top-left",
+      descriptionPosition: initialData?.descriptionPosition ?? "bottom-left",
       // Mode full_banner
       campaignName: initialData?.campaignName ?? null,
     },
@@ -346,7 +362,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
   }, [mode, form])
 
   // Recommandations d'image dynamiques
-  const recommendations = useMemo(() => getImageRecommendation(mode, watchedSlot ?? "home_hero"), [mode, watchedSlot])
+  const recommendations = useMemo(() => getImageRecommendation(mode, (watchedSlot ?? "home_hero") as PubliciteSlot), [mode, watchedSlot])
 
   // Validation URL temps réel
   const urlError = useMemo(() => {
@@ -725,7 +741,8 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                 id="title"
                 placeholder={mode === "composed" ? "Ex: Promo gaz 12,5 kg" : "Ex: Campagne rentrée 2025"}
                 {...field}
-                onBlur={(e) => field.onBlur(e.target.value.trim())}
+                value={field.value ?? ""}
+                onBlur={field.onBlur}
                 className="mt-1"
                 maxLength={60}
               />
@@ -752,7 +769,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                   placeholder="Détails de l'offre..."
                   value={field.value ?? ""}
                   onChange={(e) => field.onChange(e.target.value)}
-                  onBlur={(e) => field.onBlur(e.target.value.trim())}
+                  onBlur={field.onBlur}
                   className="mt-1 w-full min-h-[100px] resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
                   maxLength={160}
                   rows={4}
@@ -843,7 +860,8 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                 id="linkUrl"
                 placeholder="https://..."
                 {...field}
-                onBlur={(e) => field.onBlur(e.target.value.trim())}
+                value={field.value ?? ""}
+                onBlur={field.onBlur}
                 className="mt-1"
                 type="url"
               />
@@ -873,7 +891,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                   id="slot"
                   value={field.value}
                   onChange={(event) => field.onChange(event.target.value)}
-                  onBlur={(event) => field.onBlur(event.target.value)}
+                  onBlur={field.onBlur}
                   className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 pr-10 text-sm text-foreground appearance-none pr-12 select-none outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   <option value="">Sélectionner un emplacement</option>
@@ -911,7 +929,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
               name="startAt"
               control={form.control}
               render={({ field }) => (
-                <Input id="startAt" type="datetime-local" {...field} className="mt-1" />
+                <Input id="startAt" type="datetime-local" {...field} value={field.value ?? ""} className="mt-1" />
               )}
             />
             <p className="text-xs text-muted-foreground mt-1">Vide = diffusion immédiate</p>
@@ -922,7 +940,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
               name="endAt"
               control={form.control}
               render={({ field }) => (
-                <Input id="endAt" type="datetime-local" {...field} className="mt-1" />
+                <Input id="endAt" type="datetime-local" {...field} value={field.value ?? ""} className="mt-1" />
               )}
             />
             <p className="text-xs text-muted-foreground mt-1">Vide = sans limite</p>
@@ -936,7 +954,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
               name="duration"
               control={form.control}
               render={({ field }) => (
-                <Input id="duration" type="number" min={5} max={30} step={1} {...field} valueAsNumber={true} className="mt-1" />
+                <Input id="duration" type="number" min={5} max={30} step={1} {...field} value={field.value ?? 0} className="mt-1" />
               )}
             />
             <p className="text-xs text-muted-foreground mt-1">5–30s (défaut: 8). Temps par pub dans la rotation.</p>
@@ -949,7 +967,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
             name="priority"
             control={form.control}
             render={({ field }) => (
-              <Input id="priority" type="number" min={0} max={100} step={1} {...field} valueAsNumber={true} className="mt-1" />
+              <Input id="priority" type="number" min={0} max={100} step={1} {...field} value={field.value ?? 0} className="mt-1" />
             )}
           />
           <p className="text-xs text-muted-foreground mt-1">Plus haut = plus souvent diffusée</p>
@@ -1001,7 +1019,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                   name="titleFontSize"
                   control={form.control}
                   render={({ field }) => (
-                    <Input id="titleFontSize" type="number" min={12} max={48} step={1} {...field} valueAsNumber={true} className="mt-1" />
+                    <Input id="titleFontSize" type="number" min={12} max={48} step={1} {...field} value={field.value ?? 0} className="mt-1" />
                   )}
                 />
               </div>
@@ -1024,7 +1042,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                   control={form.control}
                   render={({ field }) => (
                     <label className="flex items-center gap-2 cursor-pointer w-full">
-                      <input type="checkbox" {...field} className="size-4 rounded border-input" />
+                      <input type="checkbox" checked={field.value} onChange={field.onChange} className="size-4 rounded border-input" />
                       <span className="text-sm">Afficher le titre</span>
                     </label>
                   )}
@@ -1076,7 +1094,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                     name="descFontSize"
                     control={form.control}
                     render={({ field }) => (
-                      <Input id="descFontSize" type="number" min={10} max={32} step={1} {...field} valueAsNumber={true} className="mt-1" />
+                      <Input id="descFontSize" type="number" min={10} max={32} step={1} {...field} value={field.value ?? 0} className="mt-1" />
                     )}
                   />
                 </div>
@@ -1099,7 +1117,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                     control={form.control}
                     render={({ field }) => (
                       <label className="flex items-center gap-2 cursor-pointer w-full">
-                        <input type="checkbox" {...field} className="size-4 rounded border-input" />
+                        <input type="checkbox" checked={field.value} onChange={field.onChange} className="size-4 rounded border-input" />
                         <span className="text-sm">Afficher la description</span>
                       </label>
                     )}
@@ -1190,7 +1208,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                     control={form.control}
                     render={({ field }) => (
                       <label className="flex items-center gap-2 cursor-pointer w-full">
-                        <input type="checkbox" {...field} className="size-4 rounded border-input" />
+                        <input type="checkbox" checked={field.value} onChange={field.onChange} className="size-4 rounded border-input" />
                         <span className="text-sm">Afficher le bouton</span>
                       </label>
                     )}
@@ -1212,7 +1230,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                         <select
                           value={field.value}
                           onChange={(event) => field.onChange(event.target.value)}
-                          onBlur={(event) => field.onBlur(event.target.value)}
+                          onBlur={field.onBlur}
                           className="w-full sm:w-64 h-12 rounded-xl border border-input bg-background px-3 pr-10 text-sm text-foreground appearance-none pr-12 select-none outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50"
                         >
                           <option value="">Préréglage overlay</option>

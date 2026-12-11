@@ -23,6 +23,8 @@ import { VendorRatingDisplay } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
 import { requestJson } from "@/lib/client-request"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
+import { DepotDeleteDialog } from "./depot-delete-dialog"
+import { toast } from "sonner"
 
 export const CREATE_HREF = "/dashboard/depot/points/nouveau"
 export const LIST_HREF = "/dashboard/depot/points"
@@ -35,6 +37,7 @@ export function DepotPointsPage({
   created?: boolean
 }) {
   const [depots, setDepots] = useState<VendorDepotDto[]>(initialDepots)
+  const [deleteTarget, setDeleteTarget] = useState<VendorDepotDto | null>(null)
 
   // Supprimer localement un dépôt quand il est supprimé via l'API.
   useEffect(() => {
@@ -48,6 +51,14 @@ export function DepotPointsPage({
     window.addEventListener("depot-deleted", handleDepotDeleted)
     return () => window.removeEventListener("depot-deleted", handleDepotDeleted)
   }, [])
+
+  const handleDeleteSuccess = () => {
+    if (deleteTarget) {
+      setDepots((prev) => prev.filter((d) => d.id !== deleteTarget.id))
+      toast.success("Point de vente supprimé")
+    }
+    setDeleteTarget(null)
+  }
 
   return (
     <div className="space-y-5">
@@ -121,43 +132,29 @@ export function DepotPointsPage({
         ) : (
           <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
             {depots.map((depot) => (
-              <DepotCard key={depot.id} depot={depot} />
+              <DepotCard
+                key={depot.id}
+                depot={depot}
+                onDelete={() => setDeleteTarget(depot)}
+              />
             ))}
           </div>
         )}
       </VendorSectionCard>
+
+      {/* Confirmation de suppression - composant réutilisable */}
+      <DepotDeleteDialog
+        depot={deleteTarget}
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onSuccess={handleDeleteSuccess}
+      />
     </div>
   )
 }
 
-function DepotCard({ depot }: { depot: VendorDepotDto }) {
+function DepotCard({ depot, onDelete }: { depot: VendorDepotDto; onDelete: () => void }) {
   const detailHref = `${LIST_HREF}/${depot.id}`
-  const [deleting, setDeleting] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-
-  const handleDelete = async () => {
-    setConfirmDelete(false)
-    setDeleting(true)
-    try {
-      await requestJson(`/api/depot/${depot.id}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      })
-      // Recharger la liste via le parent : on signale la suppression.
-      ;(window as any).dispatchEvent(
-        new CustomEvent("depot-deleted", { detail: { depotId: depot.id } })
-      )
-    } catch (err) {
-      console.error("[depot-card] Erreur suppression:", err)
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Impossible de supprimer ce point de vente. Réessayez."
-      )
-    } finally {
-      setDeleting(false)
-    }
-  }
 
   return (
     <Card className="group relative overflow-hidden border-border shadow-sm transition hover:border-primary/50 hover:shadow-md focus-within:border-primary/50">
@@ -229,33 +226,6 @@ function DepotCard({ depot }: { depot: VendorDepotDto }) {
           )}
         </div>
 
-        {/* Confirmation de suppression */}
-        {confirmDelete && (
-          <div className="mt-3 p-3 rounded-lg border border-destructive/20 bg-destructive/5">
-            <p className="text-sm text-destructive">
-              Supprimer « {depot.name} » ? Cette action est irréversible.
-            </p>
-            <div className="flex gap-2 mt-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setConfirmDelete(false)}
-                disabled={deleting}
-              >
-                Annuler
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={handleDelete}
-                disabled={deleting}
-              >
-                {deleting ? "Suppression…" : "Supprimer"}
-              </Button>
-            </div>
-          </div>
-        )}
-
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
           <span className="pointer-events-auto">
             <Button
@@ -270,8 +240,7 @@ function DepotCard({ depot }: { depot: VendorDepotDto }) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setConfirmDelete(true)}
-              disabled={deleting}
+              onClick={onDelete}
             >
               Supprimer
             </Button>

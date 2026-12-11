@@ -173,7 +173,6 @@ serverCache.invalidateByTag(cacheTags.availabilities)
 
 | Integration | Endpoint | Verification |
 |-------------|----------|--------------|
-| GeniusPay | `POST /api/payment/campay/webhook` | Signature + IP allowlist |
 | Nodemailer | `lib/email.ts` | SMTP auth |
 | Better Auth | `/api/auth/[...all]` | JWT in cookie |
 

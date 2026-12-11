@@ -33,17 +33,26 @@ export default function DashboardClientLayoutWrapper({
   const pathname = usePathname();
   const redirectingToLoginRef = useRef(false);
 
-  // Les espaces admin, vendeur, collaborateur et avis ont leur propre coquille
-  // (sidebar + en-tête + footer) dans leur layout dédié. La protection de
-  // ces routes est assurée côté serveur par requireVendor()/requireAdmin()/
-  // requireCollaborator() dans leurs layouts respectifs. Aucun effet de
-  // redirection client n'est nécessaire pour ces routes : l'exécuter
-  // provoquerait des redirections intempestives vers /connexion à chaque
-  // fois que Better Auth retourne temporairement null lors d'une navigation
-  // (re-fetch de session, focus de fenêtre, blip réseau sur Neon).
+  // Les espaces admin, vendeur, dépôt, collaborateur et avis ont leur propre
+  // coquille (sidebar + en-tête + footer) dans leur layout dédié. La
+  // protection de ces routes est assurée côté serveur par
+  // requireVendor()/requireAdmin()/requireCollaborator() dans leurs layouts
+  // respectifs. Aucun effet de redirection client n'est nécessaire pour ces
+  // routes : l'exécuter provoquerait des redirections intempestives vers
+  // /connexion à chaque fois que Better Auth retourne temporairement null
+  // lors d'une navigation (re-fetch de session, focus de fenêtre, blip
+  // réseau sur Neon).
+  //
+  // Le dépôt est inclus ici depuis le déblocage promotionnel complet : son
+  // layout dédié rend le shell vendeur avec les droits résolus côté serveur
+  // (abonnement payant OU accès promotionnel). L'ancien shell client rendu
+  // ici pour le dépôt ne recevait aucun statut d'accès et verrouillait donc
+  // toute la sidebar, même en accès promotionnel actif.
   const hasDedicatedShell =
     pathname.startsWith("/dashboard/admin") ||
     pathname.startsWith("/dashboard/vendeur") ||
+    pathname === "/dashboard/depot" ||
+    pathname.startsWith("/dashboard/depot/") ||
     pathname.startsWith("/dashboard/collaborateur") ||
     pathname === "/dashboard/avis" ||
     pathname.startsWith("/dashboard/avis/");
@@ -105,9 +114,11 @@ export default function DashboardClientLayoutWrapper({
 
   const isVendorUser = user?.role === "vendor";
 
+  // Le dépôt a sa coquille dédiée côté serveur (voir hasDedicatedShell) :
+  // il ne transite plus par ce shell client. Restent ici les rares routes
+  // génériques rendues avec le shell vendeur ; celui-ci résout l'accès
+  // dynamiquement via useVendorAccess (payant actif OU promo actif).
   const usesVendorShell =
-    pathname === "/dashboard/depot" ||
-    pathname.startsWith("/dashboard/depot/") ||
     pathname === "/dashboard/reservations/vendor" ||
     pathname === "/dashboard/reservations/verify";
 

@@ -88,7 +88,7 @@ export const auth = betterAuth({
     // Sécurité session : TTL court + rotation token + cookie hardening
     // Réduit les risques d'usurpation de session et de fixation de cookie.
     session: {
-        maxAge: 15 * 60 * 1000, // 15 minutes : session courte, forcer reconnexion
+        expiresIn: 15 * 60 * 1000, // 15 minutes : session courte, forcer reconnexion
         // Rotate refresh token à chaque utilisation (prevent reuse attacks)
         rotateRefreshToken: true,
         // Durcissement des cookies

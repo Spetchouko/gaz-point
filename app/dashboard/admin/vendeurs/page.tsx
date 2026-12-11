@@ -2,9 +2,9 @@
 
 export const dynamic = "force-dynamic"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
-import { Search, Store, AlertCircle, ArrowLeft, CheckCircle2, Clock, Package, Truck, Trash2, Edit2, ShieldCheck, ShieldAlert, Loader2 } from "lucide-react"
+import { Search, Store, AlertCircle, ArrowLeft, CheckCircle2, Clock, Package, Truck, Trash2, Edit2, ShieldCheck, ShieldAlert, Loader2, Shield, ShieldOff, RotateCw, Zap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -21,6 +21,25 @@ import { Spinner } from "@/app/_components/spinner"
 import { toast } from "sonner"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+
+interface PromoAccessInfo {
+  status: "active" | "expired" | "revoked" | "suspended" | "none"
+  periodEnd: string | null
+  daysRemaining: number | null
+  effectiveStatus: "active" | "expired" | "revoked" | "suspended" | "none"
+  id: string | null
+}
 
 interface VendorApproval {
   id: string
@@ -48,6 +67,14 @@ interface VendorApproval {
     gasSaleEnabled: boolean
     isActive: boolean
   }>
+  promoAccess: PromoAccessInfo
+  subscription: {
+    status: string | null
+    currentPeriodEnd: string | null
+    currentPeriodStart: string | null
+    activationSource: string | null
+    lastPaymentReference: string | null
+  } | null
 }
 
 const statusLabel = (status: string) => {
@@ -70,8 +97,42 @@ const statusVariant = (status: string) => {
   }
 }
 
+const promoStatusLabel = (status: string) => {
+  switch (status) {
+    case "active": return "Accès promo actif"
+    case "expired": return "Accès promo expiré"
+    case "revoked": return "Accès promo révoqué"
+    case "suspended": return "Accès promo suspendu"
+    case "none": return "Aucun accès promo"
+    default: return status
+  }
+}
+
+const promoStatusVariant = (status: string) => {
+  switch (status) {
+    case "active": return "default"
+    case "expired": return "outline"
+    case "revoked": return "destructive"
+    case "suspended": return "secondary"
+    case "none": return "outline"
+    default: return "outline"
+  }
+}
+
+const promoStatusIcon = (status: string) => {
+  switch (status) {
+    case "active": return <ShieldCheck className="size-3.5 text-green-600" />
+    case "expired": return <Clock className="size-3.5 text-amber-600" />
+    case "revoked": return <ShieldAlert className="size-3.5 text-red-600" />
+    case "suspended": return <ShieldOff className="size-3.5 text-gray-600" />
+    case "none": return <ShieldOff className="size-3.5 text-muted-foreground" />
+    default: return <ShieldOff className="size-3.5 text-muted-foreground" />
+  }
+}
+
 export default function AdminVendeursPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
+  const [filterActivationSource, setFilterActivationSource] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
   const debouncedSearch = useDebouncedValue(searchQuery, 300)
   const [page, setPage] = useState(1)
@@ -80,6 +141,100 @@ export default function AdminVendeursPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
+
+  // Modal state for promo access management
+  const [promoModalOpen, setPromoModalOpen] = useState(false)
+  const [promoAction, setPromoAction] = useState<"reactivate" | "extend" | "grant">("grant")
+  const [promoAccessId, setPromoAccessId] = useState<string>("")
+  const [promoVendorId, setPromoVendorId] = useState<string>("")
+  const [promoVendorName, setPromoVendorName] = useState<string>("")
+  const [promoDuration, setPromoDuration] = useState(30)
+  const [promoPeriodStart, setPromoPeriodStart] = useState<string>("")
+  const [promoReason, setPromoReason] = useState<string>("")
+  const [promoLoading, setPromoLoading] = useState(false)
+
+  const handleOpenPromoAction = useCallback((action: "reactivate" | "extend" | "grant", vendorId: string, vendorName: string, promoAccessId?: string) => {
+    setPromoAction(action)
+    setPromoVendorId(vendorId)
+    setPromoVendorName(vendorName)
+    setPromoAccessId(promoAccessId || "")
+    setPromoDuration(30)
+    setPromoPeriodStart("")
+    setPromoReason(action === "grant" ? "Nouvel accès promotionnel" : "Réactivation / prolongation de l'accès promotionnel")
+    setPromoModalOpen(true)
+  }, [])
+
+  const handlePromoAction = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!promoVendorId) {
+      toast.error("Vendeur non sélectionné")
+      return
+    }
+    setPromoLoading(true)
+    try {
+      let res: Response
+      if (promoAction === "grant") {
+        // Create new promo access
+        res = await fetch("/api/admin/vendors/promo-access", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vendorId: promoVendorId,
+            durationDays: promoDuration,
+            periodStart: promoPeriodStart || undefined,
+            reason: promoReason || undefined,
+          }),
+        })
+      } else {
+        // Reactivate or extend existing promo access
+        if (!promoAccessId) {
+          throw new Error("ID d'accès promotionnel manquant")
+        }
+        res = await fetch(`/api/admin/vendors/promo-access/${promoAccessId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: promoAction === "reactivate" ? "reactivate" : "extend",
+            durationDays: promoDuration,
+            periodStart: promoPeriodStart || undefined,
+            reason: promoReason || undefined,
+          }),
+        })
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || `Échec de l'action: ${promoAction}`)
+      }
+      const actionLabels = { grant: "accordé", reactivate: "réactivé", extend: "prolongé" }
+      toast.success(`Accès promotionnel ${actionLabels[promoAction]}`)
+      setPromoModalOpen(false)
+      setPromoAction("grant")
+      setPromoAccessId("")
+      setPromoVendorId("")
+      setPromoVendorName("")
+      setPromoDuration(30)
+      setPromoPeriodStart("")
+      setPromoReason("")
+      // Reload vendors to update promo status
+      const params = new URLSearchParams()
+      params.set("page", String(page))
+      params.set("pageSize", "50")
+      if (debouncedSearch) params.set("search", debouncedSearch)
+      if (filterStatus !== "all") params.set("status", filterStatus)
+      const res2 = await fetch(`/api/admin/vendors/approvals?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (res2.ok) {
+        const data = await res2.json()
+        setVendors(data.approvals ?? [])
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de l'opération")
+    } finally {
+      setPromoLoading(false)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -126,6 +281,17 @@ export default function AdminVendeursPage() {
     if (filterStatus === "approved") return v.approvalStatus === "approved"
     if (filterStatus === "rejected") return v.approvalStatus === "rejected"
     if (filterStatus === "none") return v.approvalStatus === "none"
+    return true
+  }).filter((v) => {
+    if (filterActivationSource === "payment") {
+      return v.subscription?.activationSource === "payment" && v.subscription?.status === "active"
+    }
+    if (filterActivationSource === "promotion") {
+      return v.promoAccess.effectiveStatus === "active"
+    }
+    if (filterActivationSource === "none") {
+      return !v.subscription?.activationSource && v.promoAccess.effectiveStatus === "none"
+    }
     return true
   })
 
@@ -248,6 +414,17 @@ export default function AdminVendeursPage() {
                 <SelectItem value="none">Non demandé</SelectItem>
               </SelectContent>
             </Select>
+            <Select value={filterActivationSource} onValueChange={(value) => { setFilterActivationSource(value ?? "all"); setPage(1) }}>
+              <SelectTrigger className="w-full">
+                <SelectValue placeholder="Toutes les origines" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Toutes</SelectItem>
+                <SelectItem value="payment">Payant</SelectItem>
+                <SelectItem value="promotion">Offert (promotion)</SelectItem>
+                <SelectItem value="none">Aucun abonnement</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="overflow-x-auto">
@@ -257,6 +434,8 @@ export default function AdminVendeursPage() {
                   <th className="text-left py-3 px-4">Vendeur</th>
                   <th className="text-left py-3 px-4">Email</th>
                   <th className="text-left py-3 px-4">Statut approbation</th>
+                  <th className="text-left py-3 px-4">Origine d'activation</th>
+                  <th className="text-left py-3 px-4">Accès promo</th>
                   <th className="text-left py-3 px-4">Demandé le</th>
                   <th className="text-left py-3 px-4">Points de vente</th>
                   <th className="text-right py-3 px-4">Actions</th>
@@ -265,72 +444,164 @@ export default function AdminVendeursPage() {
               <tbody>
                 {filteredVendors.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-muted-foreground">
+                    <td colSpan={8} className="py-8 text-center text-muted-foreground">
                       Aucun vendeur trouvé
                     </td>
                   </tr>
                 ) : (
-                  filteredVendors.map((v) => (
-                    <tr key={v.id} className="border-b">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                            <Store className="size-4" />
+                  filteredVendors.map((v) => {
+                    const promo = v.promoAccess || { status: "none", periodEnd: null, daysRemaining: null, effectiveStatus: "none", id: null }
+                    const isAdminBlocked = !v.isActive // Admin block takes priority
+                    const showReactivate = promo.effectiveStatus === "expired" || promo.effectiveStatus === "revoked" || promo.effectiveStatus === "suspended"
+                    const showExtend = promo.effectiveStatus === "active"
+                    const showGrant = promo.effectiveStatus === "none"
+                    return (
+                      <tr key={v.id} className="border-b">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                              <Store className="size-4" />
+                            </div>
+                            <div>
+                              <p className="font-medium text-foreground">{v.name}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {v.role} • {v.points.length} point(s) de vente
+                              </p>
+                            </div>
                           </div>
-                          <div>
-                            <p className="font-medium text-foreground">{v.name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {v.role} • {v.points.length} point(s) de vente
-                            </p>
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground">{v.email}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant={statusVariant(v.approvalStatus)}>
+                            {statusLabel(v.approvalStatus)}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4">
+                          {(() => {
+                            const sub = v.subscription
+                            const promo = v.promoAccess
+                            // Déterminer l'origine d'activation
+                            if (sub?.status === "active" && sub.activationSource === "payment") {
+                              return (
+                                <Badge variant="default" className="text-xs">
+                                  Payant
+                                </Badge>
+                              )
+                            }
+                            if (promo.effectiveStatus === "active") {
+                              return (
+                                <Badge variant="outline" className="text-xs">
+                                  Offert
+                                </Badge>
+                              )
+                            }
+                            if (sub?.activationSource === "payment" || promo.effectiveStatus !== "none") {
+                              return (
+                                <Badge variant="secondary" className="text-xs">
+                                  Inactif
+                                </Badge>
+                              )
+                            }
+                            return (
+                              <Badge variant="outline" className="text-xs">
+                                Aucun
+                              </Badge>
+                            )
+                          })()}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            {promoStatusIcon(promo.effectiveStatus)}
+                            <div className="flex flex-col">
+                              <span className="font-medium text-xs">{promoStatusLabel(promo.effectiveStatus)}</span>
+                              {promo.periodEnd && (
+                                <span className="text-xs text-muted-foreground">
+                                  {promo.effectiveStatus === "active"
+                                    ? `Expire le ${new Date(promo.periodEnd).toLocaleDateString("fr-FR")} (${promo.daysRemaining ?? 0} j)`
+                                    : promo.effectiveStatus === "expired" || promo.effectiveStatus === "revoked" || promo.effectiveStatus === "suspended"
+                                      ? `Expiré le ${new Date(promo.periodEnd).toLocaleDateString("fr-FR")}`
+                                      : `Terminé le ${new Date(promo.periodEnd).toLocaleDateString("fr-FR")}`}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground">{v.email}</td>
-                      <td className="py-3 px-4">
-                        <Badge variant={statusVariant(v.approvalStatus)}>
-                          {statusLabel(v.approvalStatus)}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground text-xs">
-                        {v.approvalRequestedAt
-                          ? new Date(v.approvalRequestedAt).toLocaleDateString("fr-FR", {
-                            day: "2-digit", month: "2-digit", year: "numeric",
-                          })
-                          : "—"}
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {v.points.map((p) => p.name).join(", ") || "—"}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center gap-2">
-                          {v.approvalStatus === "pending" ? (
-                            <>
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground text-xs">
+                          {v.approvalRequestedAt
+                            ? new Date(v.approvalRequestedAt).toLocaleDateString("fr-FR", {
+                              day: "2-digit", month: "2-digit", year: "numeric",
+                            })
+                            : "—"}
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground">
+                          {v.points.map((p) => p.name).join(", ") || "—"}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center gap-2 justify-end">
+                            {/* Approval actions */}
+                            {v.approvalStatus === "pending" ? (
+                              <>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => updateApproval(v.id, "approve")}
+                                  disabled={saving.has(v.id)}
+                                >
+                                  {saving.has(v.id) ? <Loader2 className="size-4" /> : <ShieldCheck className="size-4" />}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => updateApproval(v.id, "reject")}
+                                  disabled={saving.has(v.id)}
+                                >
+                                  {saving.has(v.id) ? <Loader2 className="size-4" /> : <ShieldAlert className="size-4" />}
+                                </Button>
+                              </>
+                            ) : (
+                              <Button variant="outline" size="sm" disabled>
+                                Déjà traité
+                              </Button>
+                            )}
+                            {/* Promo access actions */}
+                            {isAdminBlocked ? (
+                              <Badge variant="destructive" className="text-xs">
+                                Bloqué admin
+                              </Badge>
+                            ) : showReactivate ? (
+                              <Button
+                                variant="default"
+                                size="sm"
+                                onClick={() => handleOpenPromoAction("reactivate", v.id, v.name, promo.id || undefined)}
+                                disabled={saving.has(v.id) || promoLoading}
+                              >
+                                {promoLoading && promoAccessId === promo.id ? <Loader2 className="size-4" /> : <RotateCw className="size-3.5 mr-1" />}
+                                {promo.effectiveStatus === "expired" ? "Réactiver promo" : "Activer promo"}
+                              </Button>
+                            ) : showExtend ? (
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => updateApproval(v.id, "approve")}
-                                disabled={saving.has(v.id)}
+                                onClick={() => handleOpenPromoAction("extend", v.id, v.name, promo.id || undefined)}
+                                disabled={saving.has(v.id) || promoLoading}
                               >
-                                {saving.has(v.id) ? <Loader2 className="size-4" /> : <ShieldCheck className="size-4" />}
+                                <Zap className="size-3.5 mr-1" /> Prolonger
                               </Button>
+                            ) : showGrant ? (
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => updateApproval(v.id, "reject")}
-                                disabled={saving.has(v.id)}
+                                onClick={() => handleOpenPromoAction("grant", v.id, v.name)}
+                                disabled={saving.has(v.id) || promoLoading}
                               >
-                                {saving.has(v.id) ? <Loader2 className="size-4" /> : <ShieldAlert className="size-4" />}
+                                <Shield className="size-3.5 mr-1" /> Accorder promo
                               </Button>
-                            </>
-                          ) : (
-                            <Button variant="outline" size="sm" disabled>
-                              Déjà traité
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })
                 )}
               </tbody>
             </table>
@@ -399,6 +670,74 @@ export default function AdminVendeursPage() {
           )}
         </div>
       </section>
+
+      {/* Modal de gestion d'accès promotionnel */}
+      <Dialog open={promoModalOpen} onOpenChange={setPromoModalOpen}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>
+              {promoVendorName
+                ? promoAction === "grant"
+                  ? `Accorder accès promo - ${promoVendorName}`
+                  : promoAction === "reactivate"
+                    ? `Réactiver accès promo - ${promoVendorName}`
+                    : `Prolonger accès promo - ${promoVendorName}`
+                : "Accès promotionnel"}
+            </DialogTitle>
+            <DialogDescription>
+              {promoAction === "grant"
+                ? `Accorder un nouvel accès promotionnel à ${promoVendorName}.`
+                : promoAction === "reactivate"
+                  ? `Réactiver l'accès promotionnel pour ${promoVendorName}.`
+                  : `Prolonger l'accès promotionnel actif pour ${promoVendorName}.`}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePromoAction}>
+            <div className="grid gap-4 py-4">
+              <div>
+                <Label htmlFor="promoDuration">Durée (jours) *</Label>
+                <Input
+                  id="promoDuration"
+                  type="number"
+                  min="1"
+                  max="365"
+                  value={promoDuration}
+                  onChange={(e) => setPromoDuration(Number(e.target.value) || 30)}
+                  required
+                />
+              </div>
+              <div>
+                <Label htmlFor="promoStartDate">Date de début (optionnel)</Label>
+                <Input
+                  id="promoStartDate"
+                  type="datetime-local"
+                  value={promoPeriodStart}
+                  onChange={(e) => setPromoPeriodStart(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="promoReason">Motif (optionnel)</Label>
+                <Textarea
+                  id="promoReason"
+                  value={promoReason}
+                  onChange={(e) => setPromoReason(e.target.value)}
+                  placeholder="Note interne pour l'administrateur..."
+                  rows={3}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPromoModalOpen(false)}>
+                Annuler
+              </Button>
+              <Button type="submit" disabled={promoLoading}>
+                {promoLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
+                {promoAction === "grant" ? "Accorder l'accès" : promoAction === "reactivate" ? "Réactiver l'accès" : "Prolonger l'accès"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
