@@ -153,7 +153,7 @@ app/api/recherche/route.ts(259,7): error TS2322: Type '{ id: unknown; name: unkn
   Type '{ id: unknown; name: unknown; district: unknown; address: unknown; phone: unknown; brands: unknown; formats: unknown; status: null; note: string; quantity: null; price: null; format: null; brand: null; expiresAt: null; updatedAt: null; updatedBy: null; source: null; ... 10 more ...; badge: PointDeVenteBadge; }' is not assignable to type 'SearchResult'.
     Types of property 'id' are incompatible.
       Type 'unknown' is not assignable to type 'string'.
-app/dashboard/vendeur/abonnement/page.tsx(489,57): error TS2345: Argument of type 'string | null | undefined' is not assignable to parameter of type 'string | null'.
+app/dashboard/vendeur/abonnement/page.tsx(493,57): error TS2345: Argument of type 'string | null | undefined' is not assignable to parameter of type 'string | null'.
   Type 'undefined' is not assignable to type 'string | null'.
 [ELIFECYCLE] Command failed with exit code 2.
 TYPECHECK_EXIT=2

@@ -132,17 +132,21 @@ export default function VendorSubscriptionPage() {
       // Une réponse valide comporte toujours display.kind, même quand
       // le vendeur n'a aucun abonnement payant (kind: "none") ou seulement
       // un accès promotionnel (subscription === null, kind: "promo_active").
-      // On ne considère comme erreur que kind === "unknown" (récupération
-      // impossible côté serveur).
-      if (!data?.display || data.display.kind === "unknown") {
-        throw new Error("Statut indisponible")
+      // kind === "unknown" signifie que le serveur n'a pas pu déterminer
+      // le statut (erreur transitoire côté serveur) : on affiche l'état
+      // dégradé avec son message au lieu de considérer cela comme une
+      // erreur fatale.
+      if (!data?.display) {
+        throw new Error("Réponse invalide du serveur")
       }
 
       // subscription peut être null (aucun abonnement payant) : c'est légitime.
       setSubscription(data.subscription ?? null)
       setPromo(data.promo ?? null)
       setDisplay(data.display)
-      setLoadError(false)
+      // kind === "unknown" : statut dégradé, on garde les données et on
+      // affiche le message du serveur. Ce n'est PAS une erreur de chargement
+      // fatale, donc on ne définit pas loadError.
       setRetryCount(0)
       setRefreshErrorMessage(null)
       hasEverLoaded.current = true
@@ -262,7 +266,7 @@ export default function VendorSubscriptionPage() {
 
   const displayKind: VendorSubscriptionDisplayKind = display?.kind ?? "unknown"
   const hasKnownStatus =
-    !loadError && display !== null && display.kind !== "unknown"
+    !loadError && display !== null
   const statusConfig = getStatusConfig(displayKind)
   const StatusIcon = statusConfig.icon
   const isPaidActive = displayKind === "paid_active"
@@ -730,7 +734,15 @@ export default function VendorSubscriptionPage() {
             let warning: { title: string; message: string; variant: "destructive" | "warning" | "success" | "info"; icon: typeof AlertCircle } | null = null
 
             if (hasKnownStatus && display && display.kind !== "promo_active") {
-              if (display.kind === "paid_active") {
+              if (display.kind === "unknown") {
+                // Statut dégradé : le serveur n'a pas pu déterminer le statut
+                warning = {
+                  title: display.title,
+                  message: display.message,
+                  variant: "warning",
+                  icon: AlertCircle,
+                }
+              } else if (display.kind === "paid_active") {
                 warning = {
                   title: display.title,
                   message: display.message,
