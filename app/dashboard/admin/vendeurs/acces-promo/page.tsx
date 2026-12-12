@@ -178,7 +178,11 @@ export default function AdminPromoAccessPage() {
           headers: { Accept: "application/json" },
           cache: "no-store",
         })
-        if (!res.ok) throw new Error("Impossible de charger les vendeurs")
+        if (!res.ok) {
+          console.warn("[vendeurs/acces-promo] Impossible de charger les vendeurs:", res.status)
+          if (!cancelled) setVendors([])
+          return
+        }
         const data = await res.json()
         if (!cancelled) {
           setVendors((data.vendors ?? []).map((v: { id: string; name: string; email: string }) => ({
@@ -188,7 +192,8 @@ export default function AdminPromoAccessPage() {
           })))
         }
       } catch (err) {
-        console.error(err)
+        console.warn("[vendeurs/acces-promo] Erreur lors du chargement des vendeurs:", err)
+        if (!cancelled) setVendors([])
       } finally {
         if (!cancelled) setVendorsLoading(false)
       }

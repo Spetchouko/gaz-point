@@ -90,15 +90,16 @@ const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
     hasSessionCookie =
       headers.get("cookie")?.includes("better-auth.session_token") === true
 
-    // Timeout court (3s) et UNE SEULE relance pour respecter le budget
+    // Timeout de 8s et UNE SEULE relance pour respecter le budget
     // Vercel (10s total). La relance n'intervient qu'après un échec : une
-    // requête SELECT by PK saine prend < 100ms.
+    // requête SELECT by PK saine prend < 100ms en local, mais peut prendre
+    // plusieurs secondes sur Neon/WSL en cas de latence ou de cold start.
     //
     // SANS cette relance, un blip Neon (fetch failed / timeout) faisait
     // retourner `null`, donc redirect("/connexion") : un vendeur connecté
     // était déconnecté involontairement à la moindre anomalie transitoire.
     const session = await withTransientRetry(
-      async () => withTimeoutPerAttempt(() => auth.api.getSession({ headers }), 3000),
+      async () => withTimeoutPerAttempt(() => auth.api.getSession({ headers }), 8000),
       { attempts: 2, delayMs: 150, retryOnTimeout: true }
     )
     const userId = session?.user?.id

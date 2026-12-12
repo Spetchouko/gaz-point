@@ -293,7 +293,11 @@ function isoRequired(value: Date | string): string {
   return iso(value) ?? new Date(0).toISOString()
 }
 
-// Get a single vendor depot by vendorId
+// Get a single vendor depot by vendorId.
+// Requête isolée : en cas d'échec (Neon injoignable, timeout, etc.), on
+// retourne null au lieu de lever une exception, afin de ne pas faire
+// planter la page appelante. L'appelant est responsable de gérer le cas
+// depot === null (état dégradé).
 export async function getVendorDepot(
   vendorId: string
 ): Promise<VendorDepotDto | null> {
@@ -302,7 +306,7 @@ export async function getVendorDepot(
     return rows[0] ?? null
   } catch (err) {
     console.error("[vendor-dashboard] getVendorDepot failed:", errorMessage(err))
-    throw err
+    return null
   }
 }
 
