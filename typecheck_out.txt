@@ -1,99 +1,25 @@
 $ tsc --noEmit
-.next/types/validator.ts(927,31): error TS2344: Type 'typeof import("/home/solomon/gaz-point/app/api/admin/publicite/route")' does not satisfy the constraint 'RouteHandlerConfig<"/api/admin/publicite">'.
-  Types of property 'PATCH' are incompatible.
-    Type '(req: NextRequest, { params }: { params: Promise<{ id: string; }>; }) => Promise<NextResponse<{ error: string; }> | NextResponse<{ ok: boolean; message: string; publicite: { ...; }; }>>' is not assignable to type '(request: NextRequest, context: { params: Promise<{}>; }) => void | Response | Promise<void | Response>'.
-      Types of parameters '__1' and 'context' are incompatible.
-        Type '{ params: Promise<{}>; }' is not assignable to type '{ params: Promise<{ id: string; }>; }'.
-          Types of property 'params' are incompatible.
-            Type 'Promise<{}>' is not assignable to type 'Promise<{ id: string; }>'.
-              Property 'id' is missing in type '{}' but required in type '{ id: string; }'.
-__tests__/publicite-rotation-tests.ts(22,3): error TS2724: '"@/lib/publicite"' has no exported member named 'fetchPublicitesForBothSlots'. Did you mean 'fetchPublicitesForFourSlots'?
-app/_components/dashboard/dashboard-shell.tsx(617,19): error TS2322: Type '{ container: string; title: string; text: string; link: string; } | { container: string; title: string; text: string; link: string; } | { container: string; title: string; text: string; link: string; } | ... 4 more ... | { ...; }' is not assignable to type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-  Object literal may only specify known properties, and 'container' does not exist in type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/dashboard/dashboard-shell.tsx(668,70): error TS2339: Property 'container' does not exist on type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/dashboard/dashboard-shell.tsx(673,75): error TS2339: Property 'title' does not exist on type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/dashboard/dashboard-shell.tsx(679,75): error TS2339: Property 'title' does not exist on type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/dashboard/dashboard-shell.tsx(686,70): error TS2339: Property 'title' does not exist on type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/dashboard/dashboard-shell.tsx(687,63): error TS2339: Property 'text' does not exist on type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/dashboard/dashboard-shell.tsx(692,120): error TS2339: Property 'link' does not exist on type 'Record<VendorSubscriptionDisplayKind, VendorDisplayStyles>'.
-app/_components/publicite-banner.tsx(238,22): error TS2304: Cannot find name 'imageSrc'.
-app/_components/publicite-banner.tsx(255,22): error TS2304: Cannot find name 'imageSrc'.
-app/_components/publicite/PubliciteForm.tsx(295,5): error TS2322: Type 'Resolver<{ slot: string; mode: "composed" | "full_banner"; title?: string | null | undefined; description?: string | null | undefined; image?: string | null | undefined; linkUrl?: string | null | undefined; ... 26 more ...; campaignName?: string | ... 1 more ... | undefined; }, any, { ...; }>' is not assignable to type 'Resolver<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }, any, { ...; }>'.
+app/_components/publicite/PubliciteForm.tsx(295,5): error TS2322: Type 'Resolver<FieldValues, any, PubliciteFormValues>' is not assignable to type 'Resolver<PubliciteFormValues, any, PubliciteFormValues>'.
   Types of parameters 'options' and 'options' are incompatible.
-    Type 'ResolverOptions<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'ResolverOptions<{ slot: string; mode: "composed" | "full_banner"; title?: string | null | undefined; description?: string | null | undefined; image?: string | null | undefined; linkUrl?: string | null | undefined; ... 26 more ...; campaignName?: string | ... 1 more ... | undefined; }>'.
-      Type '"left" | "right" | "center" | undefined' is not assignable to type '"left" | "right" | "center"'.
-        Type 'undefined' is not assignable to type '"left" | "right" | "center"'.
-app/_components/publicite/PubliciteForm.tsx(342,5): error TS2322: Type 'UseFormGetValues<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'UseFormGetValues<PubliciteFormValues>'.
-  Call signature return types '{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }' and 'PubliciteFormValues' are incompatible.
-    The types of 'title' are incompatible between these types.
-      Type 'string | null | undefined' is not assignable to type 'string'.
-        Type 'undefined' is not assignable to type 'string'.
-app/_components/publicite/PubliciteForm.tsx(343,5): error TS2322: Type 'UseFormSetValues<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'UseFormSetValues<PubliciteFormValues>'.
-  Types of parameters 'value' and 'value' are incompatible.
-    Type 'Partial<PubliciteFormValues> | ResetAction<PubliciteFormValues>' is not assignable to type 'Partial<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; ... 26 more ...; campaignName?: string | ... 1 more ... | undefined; }> | ResetAction<...>'.
-      Type 'ResetAction<PubliciteFormValues>' is not assignable to type 'Partial<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; ... 26 more ...; campaignName?: string | ... 1 more ... | undefined; }> | ResetAction<...>'.
-        Type 'ResetAction<PubliciteFormValues>' is not assignable to type 'ResetAction<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>'.
-          Types of parameters 'formValues' and 'formValues' are incompatible.
-            Type '{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }' is not assignable to type 'PubliciteFormValues'.
-              Types of property 'title' are incompatible.
-                Type 'string | null | undefined' is not assignable to type 'string'.
-                  Type 'undefined' is not assignable to type 'string'.
-app/_components/publicite/PubliciteForm.tsx(344,5): error TS2322: Type 'UseFormTrigger<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'UseFormTrigger<PubliciteFormValues>'.
-  Type 'string | null | undefined' is not assignable to type 'string'.
-    Type 'undefined' is not assignable to type 'string'.
-app/_components/publicite/PubliciteForm.tsx(345,5): error TS2322: Type 'UseFormReset<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'UseFormReset<PubliciteFormValues>'.
-  Types of parameters 'values' and 'values' are incompatible.
-    Type 'PubliciteFormValues | ResetAction<PubliciteFormValues> | { title?: string | undefined; description?: string | null | undefined; ... 30 more ...; campaignName?: string | undefined; } | undefined' is not assignable to type '{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; } | { ...; } | ResetAction<...> | undefined'.
-      Type 'ResetAction<PubliciteFormValues>' is not assignable to type '{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; } | { ...; } | ResetAction<...> | undefined'.
-        Type 'ResetAction<PubliciteFormValues>' is not assignable to type 'ResetAction<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>'.
-          Types of parameters 'formValues' and 'formValues' are incompatible.
-            Type '{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }' is not assignable to type 'PubliciteFormValues'.
-              Types of property 'title' are incompatible.
-                Type 'string | null | undefined' is not assignable to type 'string'.
-                  Type 'undefined' is not assignable to type 'string'.
-app/_components/publicite/PubliciteForm.tsx(346,5): error TS2322: Type 'FormState<{ slot: string; mode: "composed" | "full_banner"; titleHAlign: "left" | "right" | "center"; titleVAlign: "top" | "bottom" | "middle"; titleFontSize: number; titleColor: string; titleVisible: boolean; ... 25 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'FormState<PubliciteFormValues>'.
-  Types of property 'defaultValues' are incompatible.
-    Type 'Readonly<{ slot?: string | undefined; mode?: "composed" | "full_banner" | undefined; titleHAlign?: "left" | "right" | "center" | undefined; titleVAlign?: "top" | "bottom" | "middle" | undefined; ... 28 more ...; campaignName?: string | ... 1 more ... | undefined; }> | undefined' is not assignable to type 'Readonly<{ title?: string | undefined; description?: string | null | undefined; image?: string | null | undefined; linkUrl?: string | null | undefined; slot?: "home_hero" | "home_search" | "PUBLIC_ABOVE_BENEFITS" | "PUBLIC_ABOVE_SUBSCRIPTION_PLANS" | undefined; ... 27 more ...; campaignName?: string | undefined; }> ...'.
-      Type 'Readonly<{ slot?: string | undefined; mode?: "composed" | "full_banner" | undefined; titleHAlign?: "left" | "right" | "center" | undefined; titleVAlign?: "top" | "bottom" | "middle" | undefined; ... 28 more ...; campaignName?: string | ... 1 more ... | undefined; }>' is not assignable to type 'Readonly<{ title?: string | undefined; description?: string | null | undefined; image?: string | null | undefined; linkUrl?: string | null | undefined; slot?: "home_hero" | "home_search" | "PUBLIC_ABOVE_BENEFITS" | "PUBLIC_ABOVE_SUBSCRIPTION_PLANS" | undefined; ... 27 more ...; campaignName?: string | undefined; }>'.
-        Types of property 'title' are incompatible.
-          Type 'string | null | undefined' is not assignable to type 'string | undefined'.
-            Type 'null' is not assignable to type 'string | undefined'.
-app/_components/publicite/PubliciteForm.tsx(434,37): error TS2345: Argument of type '{ slot?: string | undefined; mode?: "composed" | "full_banner" | undefined; titleHAlign?: "left" | "right" | "center" | undefined; titleVAlign?: "top" | "bottom" | "middle" | undefined; ... 28 more ...; campaignName?: string | ... 1 more ... | undefined; }' is not assignable to parameter of type 'Partial<PubliciteFormValues>'.
-  Types of property 'title' are incompatible.
-    Type 'string | null | undefined' is not assignable to type 'string | undefined'.
-      Type 'null' is not assignable to type 'string | undefined'.
-app/_components/publicite/PubliciteForm.tsx(446,36): error TS2345: Argument of type '{ slot?: string | undefined; mode?: "composed" | "full_banner" | undefined; titleHAlign?: "left" | "right" | "center" | undefined; titleVAlign?: "top" | "bottom" | "middle" | undefined; ... 28 more ...; campaignName?: string | ... 1 more ... | undefined; }' is not assignable to parameter of type 'Partial<PubliciteFormValues>'.
-  Types of property 'title' are incompatible.
-    Type 'string | null | undefined' is not assignable to type 'string | undefined'.
-      Type 'null' is not assignable to type 'string | undefined'.
-app/_components/publicite/PubliciteForm.tsx(455,11): error TS2322: Type '{ title: string; campaignName: string; textAlign: "left" | "right" | "center"; textColor: string; backgroundOverlay: string; titlePosition: string; descriptionPosition: string; slot: string; ... 24 more ...; priority?: number | ... 1 more ... | undefined; }' is not assignable to type 'PubliciteFormValues'.
-  Types of property 'description' are incompatible.
-    Type 'string | null | undefined' is not assignable to type 'string | null'.
-      Type 'undefined' is not assignable to type 'string | null'.
-app/_components/publicite/PubliciteForm.tsx(745,45): error TS2554: Expected 0 arguments, but got 1.
-app/_components/publicite/PubliciteForm.tsx(772,47): error TS2554: Expected 0 arguments, but got 1.
-app/_components/publicite/PubliciteForm.tsx(864,45): error TS2554: Expected 0 arguments, but got 1.
-app/_components/publicite/PubliciteForm.tsx(894,51): error TS2554: Expected 0 arguments, but got 1.
-app/_components/publicite/PubliciteForm.tsx(1097,100): error TS2322: Type '{ valueAsNumber: boolean; className: string; onChange: (...event: any[]) => void; onBlur: Noop; value: number; disabled?: boolean | undefined; name: "descFontSize"; ref: RefCallBack; ... 4 more ...; step: number; }' is not assignable to type 'IntrinsicAttributes & ClassAttributes<HTMLInputElement> & InputHTMLAttributes<HTMLInputElement>'.
-  Property 'valueAsNumber' does not exist on type 'IntrinsicAttributes & ClassAttributes<HTMLInputElement> & InputHTMLAttributes<HTMLInputElement>'.
-app/_components/publicite/PubliciteForm.tsx(1233,59): error TS2554: Expected 0 arguments, but got 1.
-app/_components/recherche-gaz.tsx(425,38): error TS2339: Property 'ratingAverage' does not exist on type 'SearchResult'.
-app/_components/recherche-gaz.tsx(426,36): error TS2339: Property 'ratingCount' does not exist on type 'SearchResult'.
-app/_components/recherche-gaz.tsx(427,30): error TS2339: Property 'badge' does not exist on type 'SearchResult'.
-app/_components/resultats-recherche-publique.tsx(565,40): error TS2339: Property 'ratingAverage' does not exist on type 'SearchResultItem'.
-app/_components/resultats-recherche-publique.tsx(566,38): error TS2339: Property 'ratingCount' does not exist on type 'SearchResultItem'.
-app/_components/resultats-recherche-publique.tsx(567,32): error TS2339: Property 'badge' does not exist on type 'SearchResultItem'.
-app/_components/resultats-recherche.tsx(595,40): error TS2339: Property 'ratingAverage' does not exist on type 'SearchResultItem'.
-app/_components/resultats-recherche.tsx(596,38): error TS2339: Property 'ratingCount' does not exist on type 'SearchResultItem'.
-app/_components/resultats-recherche.tsx(597,32): error TS2339: Property 'badge' does not exist on type 'SearchResultItem'.
-app/_components/vendor/VendorReservationsPage.tsx(568,11): error TS2322: Type 'Element' is not assignable to type 'string'.
-app/_components/vendor/VendorReservationsPage.tsx(643,21): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "ghost" | "destructive" | "outline" | "secondary"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
+    Type 'ResolverOptions<PubliciteFormValues>' is not assignable to type 'ResolverOptions<FieldValues>'.
+      Type 'FieldValues' is missing the following properties from type 'PubliciteFormValues': title, description, image, linkUrl, and 29 more.
+app/_components/publicite/PubliciteForm.tsx(295,27): error TS2769: No overload matches this call.
+  Overload 1 of 4, '(schema: Zod3Type<PubliciteFormValues, FieldValues>, schemaOptions?: ParseParams | undefined, resolverOptions?: NonRawResolverOptions | undefined): Resolver<...>', gave the following error.
+    Argument of type 'ZodType<PubliciteFormValues, unknown, $ZodTypeInternals<PubliciteFormValues, unknown>>' is not assignable to parameter of type 'Zod3Type<PubliciteFormValues, FieldValues>'.
+      Types of property '_input' are incompatible.
+        Type 'unknown' is not assignable to type 'FieldValues'.
+  Overload 2 of 4, '(schema: Zod4Type<unknown, FieldValues>, schemaOptions?: ParseContext<$ZodIssue> | undefined, resolverOptions?: NonRawResolverOptions | undefined): Resolver<...>', gave the following error.
+    Argument of type 'ZodType<PubliciteFormValues, unknown, $ZodTypeInternals<PubliciteFormValues, unknown>>' is not assignable to parameter of type 'Zod4Type<unknown, FieldValues>'.
+      The types of '_zod.input' are incompatible between these types.
+        Type 'unknown' is not assignable to type 'FieldValues'.
+app/_components/publicite/PubliciteForm.tsx(335,7): error TS2322: Type 'string | null' is not assignable to type 'string | undefined'.
+  Type 'null' is not assignable to type 'string | undefined'.
+app/_components/publicite/PubliciteForm.tsx(341,34): error TS2740: Type '{ getValues: UseFormGetValues<PubliciteFormValues>; setValues: UseFormSetValues<PubliciteFormValues>; trigger: UseFormTrigger<...>; reset: UseFormReset<...>; formState: FormState<...>; }' is missing the following properties from type 'UseFormReturn<PubliciteFormValues>': watch, getErrors, getFieldState, setError, and 10 more.
+app/_components/vendor/VendorReservationsPage.tsx(643,21): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "secondary" | "ghost" | "destructive"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
   Property 'variant' does not exist on type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
-app/_components/vendor/VendorReservationsPage.tsx(771,13): error TS2322: Type 'Element' is not assignable to type 'string'.
-app/_components/vendor/VendorReservationsPage.tsx(841,13): error TS2322: Type 'Element' is not assignable to type 'string'.
-app/_components/vendor/VendorReservationsPage.tsx(988,25): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "ghost" | "destructive" | "outline" | "secondary"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
+app/_components/vendor/VendorReservationsPage.tsx(988,25): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "secondary" | "ghost" | "destructive"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
   Property 'variant' does not exist on type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
-app/_components/vendor/VendorReservationsPage.tsx(1023,23): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "ghost" | "destructive" | "outline" | "secondary"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
+app/_components/vendor/VendorReservationsPage.tsx(1023,23): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "secondary" | "ghost" | "destructive"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
   Property 'variant' does not exist on type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
 app/_components/vendor/vendor-depot-manager.tsx(98,40): error TS2366: Function lacks ending return statement and return type does not include 'undefined'.
 app/_components/vendor/vendor-depot-manager.tsx(218,24): error TS2554: Expected 2 arguments, but got 1.
@@ -150,25 +76,8 @@ app/api/admin/dashboard/route.ts(586,124): error TS2304: Cannot find name 'reser
 app/api/admin/dashboard/route.ts(587,99): error TS2304: Cannot find name 'pendingReservations'.
 app/api/admin/dashboard/route.ts(588,102): error TS2552: Cannot find name 'confirmedReservations'. Did you mean 'confirmedPrevious'?
 app/api/admin/dashboard/route.ts(589,98): error TS2552: Cannot find name 'cancelledReservations'. Did you mean 'cancelledPrevious'?
-app/api/admin/publicite/route.ts(59,3): error TS1117: An object literal cannot have multiple properties with the same name.
-app/api/admin/publicite/route.ts(60,3): error TS1117: An object literal cannot have multiple properties with the same name.
-app/api/admin/publicite/route.ts(194,45): error TS2322: Type '"expired"' is not assignable to type '"draft" | "active" | "scheduled" | undefined'.
-app/api/admin/publicite/route.ts(256,39): error TS2769: No overload matches this call.
-  Overload 1 of 2, '(value: { id: string | SQL<unknown> | Placeholder<string, any>; title: string | SQL<unknown> | Placeholder<string, any>; image?: string | SQL<unknown> | Placeholder<string, any> | null | undefined; ... 37 more ...; ctaVisible?: boolean | ... 3 more ... | undefined; }): PgAsyncInsertBase<...>', gave the following error.
-    Argument of type 'Record<string, unknown>' is not assignable to parameter of type '{ id: string | SQL<unknown> | Placeholder<string, any>; title: string | SQL<unknown> | Placeholder<string, any>; image?: string | SQL<unknown> | Placeholder<string, any> | null | undefined; ... 37 more ...; ctaVisible?: boolean | ... 3 more ... | undefined; }'.
-      Type 'Record<string, unknown>' is missing the following properties from type '{ id: string | SQL<unknown> | Placeholder<string, any>; title: string | SQL<unknown> | Placeholder<string, any>; image?: string | SQL<unknown> | Placeholder<string, any> | null | undefined; ... 37 more ...; ctaVisible?: boolean | ... 3 more ... | undefined; }': id, title
-  Overload 2 of 2, '(values: { id: string | SQL<unknown> | Placeholder<string, any>; title: string | SQL<unknown> | Placeholder<string, any>; image?: string | SQL<unknown> | Placeholder<string, any> | null | undefined; ... 37 more ...; ctaVisible?: boolean | ... 3 more ... | undefined; }[]): PgAsyncInsertBase<...>', gave the following error.
-    Argument of type 'Record<string, unknown>' is not assignable to parameter of type '{ id: string | SQL<unknown> | Placeholder<string, any>; title: string | SQL<unknown> | Placeholder<string, any>; image?: string | SQL<unknown> | Placeholder<string, any> | null | undefined; ... 37 more ...; ctaVisible?: boolean | ... 3 more ... | undefined; }[]'.
-      Type 'Record<string, unknown>' is missing the following properties from type '{ id: string | SQL<unknown> | Placeholder<string, any>; title: string | SQL<unknown> | Placeholder<string, any>; image?: string | SQL<unknown> | Placeholder<string, any> | null | undefined; ... 37 more ...; ctaVisible?: boolean | ... 3 more ... | undefined; }[]': length, pop, push, concat, and 35 more.
-app/api/admin/subscriptions/manual/route.ts(71,78): error TS2339: Property 'id' does not exist on type 'StaffUser'.
-app/api/admin/subscriptions/manual/route.ts(79,62): error TS2339: Property 'id' does not exist on type 'StaffUser'.
-app/api/auth/email-otp/send-verification/route.ts(134,33): error TS2339: Property 'createVerificationOTP' does not exist on type 'InferAPI<Prettify<{ readonly ok: StrictEndpoint<"/ok", { method: "GET"; metadata: { openapi: { description: string; responses: { "200": { description: string; content: { "application/json": { schema: { type: "object"; properties: { ok: { type: string; description: string; }; }; required: string[]; }; }; }; }; }; }; ...'.
-app/api/auth/email-otp/verify-email/route.ts(58,39): error TS2551: Property 'verifyEmailOTP' does not exist on type 'InferAPI<Prettify<{ readonly ok: StrictEndpoint<"/ok", { method: "GET"; metadata: { openapi: { description: string; responses: { "200": { description: string; content: { "application/json": { schema: { type: "object"; properties: { ok: { type: string; description: string; }; }; required: string[]; }; }; }; }; }; }; ...'. Did you mean 'verifyEmail'?
-app/api/notifications/route.ts(183,9): error TS18004: No value exists in scope for the shorthand property 'unread'. Either declare one or provide an initializer.
-app/api/publicite/[id]/image/route.ts(34,42): error TS2339: Property 'id' does not exist on type '{ image: string | null; }'.
 app/api/recherche-publique/route.ts(86,7): error TS2322: Type 'string' is not assignable to type 'SQL<unknown> | Aliased<unknown> | Subquery<string, Record<string, unknown>> | PgColumn<any, PgColumnBaseConfig<any>, {}> | PgTable<...> | SelectedFieldsFlat<...>'.
   Type 'string' is not assignable to type 'SQL<unknown> | Aliased<unknown> | Subquery<string, Record<string, unknown>> | PgColumn<any, PgColumnBaseConfig<any>, {}> | PgTable<...> | SelectedFieldsFlat<...>'.
-app/api/recherche-publique/route.ts(86,14): error TS2352: Conversion of type 'PgBuildColumn<"point_de_vente", SetNotNull<SetHasDefault<PgTextBuilder<[string, ...string[]]>>>, { name: string; tableName: "point_de_vente"; dataType: "string"; ... 9 more ...; generated: undefined; }>' to type 'PointDeVenteBadge' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
 app/api/recherche-publique/route.ts(99,28): error TS2769: No overload matches this call.
   Overload 1 of 3, '(column: Aliased<unknown>, values: SQLWrapper<unknown> | unknown[]): SQL<unknown>', gave the following error.
     Argument of type 'PgBuildColumn<"disponibilite", SetNotNull<PgTextBuilder<[string, ...string[]]>>, { name: string; tableName: "disponibilite"; dataType: "string"; data: string; driverParam: string; ... 7 more ...; generated: undefined; }>' is not assignable to parameter of type 'Aliased<unknown>'.
@@ -207,7 +116,6 @@ app/api/recherche-publique/route.ts(244,7): error TS2322: Type '{ id: unknown; n
       Type 'unknown' is not assignable to type 'string'.
 app/api/recherche/route.ts(94,7): error TS2322: Type 'string' is not assignable to type 'SQL<unknown> | Aliased<unknown> | Subquery<string, Record<string, unknown>> | PgColumn<any, PgColumnBaseConfig<any>, {}> | PgTable<...> | SelectedFieldsFlat<...>'.
   Type 'string' is not assignable to type 'SQL<unknown> | Aliased<unknown> | Subquery<string, Record<string, unknown>> | PgColumn<any, PgColumnBaseConfig<any>, {}> | PgTable<...> | SelectedFieldsFlat<...>'.
-app/api/recherche/route.ts(94,14): error TS2352: Conversion of type 'PgBuildColumn<"point_de_vente", SetNotNull<SetHasDefault<PgTextBuilder<[string, ...string[]]>>>, { name: string; tableName: "point_de_vente"; dataType: "string"; ... 9 more ...; generated: undefined; }>' to type 'PointDeVenteBadge' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
 app/api/recherche/route.ts(112,28): error TS2769: No overload matches this call.
   Overload 1 of 3, '(column: Aliased<unknown>, values: SQLWrapper<unknown> | unknown[]): SQL<unknown>', gave the following error.
     Argument of type 'PgBuildColumn<"disponibilite", SetNotNull<PgTextBuilder<[string, ...string[]]>>, { name: string; tableName: "disponibilite"; dataType: "string"; data: string; driverParam: string; ... 7 more ...; generated: undefined; }>' is not assignable to parameter of type 'Aliased<unknown>'.
@@ -245,17 +153,7 @@ app/api/recherche/route.ts(259,7): error TS2322: Type '{ id: unknown; name: unkn
   Type '{ id: unknown; name: unknown; district: unknown; address: unknown; phone: unknown; brands: unknown; formats: unknown; status: null; note: string; quantity: null; price: null; format: null; brand: null; expiresAt: null; updatedAt: null; updatedBy: null; source: null; ... 10 more ...; badge: PointDeVenteBadge; }' is not assignable to type 'SearchResult'.
     Types of property 'id' are incompatible.
       Type 'unknown' is not assignable to type 'string'.
-app/dashboard/admin/publicite/[id]/modifier/page.tsx(205,9): error TS2322: Type '{ title: string; description: string | null; image: string | null; linkUrl: string | null; slot: string; startAt: string | null; endAt: string | null; duration: number | null; priority: number; ... 23 more ...; campaignName: string; }' is not assignable to type 'Partial<PubliciteFormValues>'.
-  Types of property 'slot' are incompatible.
-    Type 'string' is not assignable to type '"home_hero" | "home_search" | "PUBLIC_ABOVE_BENEFITS" | "PUBLIC_ABOVE_SUBSCRIPTION_PLANS" | undefined'.
-app/dashboard/reservations/page.tsx(783,35): error TS2322: Type '"primary"' is not assignable to type '"link" | "default" | "ghost" | "destructive" | "outline" | "secondary" | null | undefined'.
-lib/auth.ts(91,9): error TS2353: Object literal may only specify known properties, and 'maxAge' does not exist in type 'BetterAuthDBOptions<"session", "id" | "createdAt" | "updatedAt" | "expiresAt" | "token" | "ipAddress" | "userAgent" | "userId"> & { expiresIn?: number | undefined; ... 6 more ...; freshAge?: number | undefined; }'.
-lib/manual-subscription.ts(326,35): error TS2345: Argument of type '"vendor"' is not assignable to parameter of type 'NotificationType'.
-lib/manual-subscription.ts(376,35): error TS2345: Argument of type '"vendor"' is not assignable to parameter of type 'NotificationType'.
-lib/publicite.ts(158,12): error TS2352: Conversion of type '{ readonly id: string; readonly title: string; readonly description: string | null; readonly price: number | null; readonly priceLabel: string | null; readonly location: string | null; ... 32 more ...; readonly createdAt: Date; }[]' to type 'PubliciteBannerData[]' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
-  Property 'image' is missing in type '{ readonly id: string; readonly title: string; readonly description: string | null; readonly price: number | null; readonly priceLabel: string | null; readonly location: string | null; ... 32 more ...; readonly createdAt: Date; }' but required in type 'PubliciteBannerData'.
-lib/publicite.ts(237,31): error TS2352: Conversion of type '{ readonly id: string; readonly title: string; readonly description: string | null; readonly price: number | null; readonly priceLabel: string | null; readonly location: string | null; ... 32 more ...; readonly createdAt: Date; }' to type 'PubliciteBannerData' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
-  Property 'image' is missing in type '{ readonly id: string; readonly title: string; readonly description: string | null; readonly price: number | null; readonly priceLabel: string | null; readonly location: string | null; ... 32 more ...; readonly createdAt: Date; }' but required in type 'PubliciteBannerData'.
-lib/publicite.ts(240,5): error TS2739: Type 'Record<string, PubliciteBannerData[]>' is missing the following properties from type '{ home_hero: PubliciteBannerData[]; home_search: PubliciteBannerData[]; PUBLIC_ABOVE_BENEFITS: PubliciteBannerData[]; PUBLIC_ABOVE_SUBSCRIPTION_PLANS: PubliciteBannerData[]; }': home_hero, home_search, PUBLIC_ABOVE_BENEFITS, PUBLIC_ABOVE_SUBSCRIPTION_PLANS
+app/dashboard/vendeur/abonnement/page.tsx(470,57): error TS2345: Argument of type 'string | null | undefined' is not assignable to parameter of type 'string | null'.
+  Type 'undefined' is not assignable to type 'string | null'.
 [ELIFECYCLE] Command failed with exit code 2.
 TYPECHECK_EXIT=2

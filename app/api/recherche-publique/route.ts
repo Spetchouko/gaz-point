@@ -83,7 +83,7 @@ async function fetchPointsWithFallback(
       // Rating fields
       ratingAverage: pointDeVente.ratingAverage,
       ratingCount: pointDeVente.ratingCount,
-      badge: pointDeVente.badge as PointDeVenteBadge,
+      badge: pointDeVente.badge as unknown as PointDeVenteBadge,
     })
     .from(pointDeVente)
     .where(and(...pointConditions))

@@ -12,7 +12,7 @@ export function VendorPageHeader({
   description,
   actions,
 }: {
-  title: string
+  title: ReactNode
   description?: string
   actions?: ReactNode
 }) {
@@ -39,7 +39,7 @@ export function VendorSectionCard({
   className,
   contentClassName,
 }: {
-  title: string
+  title: ReactNode
   description?: string
   actions?: ReactNode
   children: ReactNode

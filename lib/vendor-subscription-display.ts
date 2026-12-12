@@ -202,7 +202,7 @@ export function resolveVendorSubscriptionDisplay(
     return {
       kind: "promo_active",
       title: "Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints.",
-      message: "Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints. Profitez pleinement de toutes les fonctionnalités de votre espace vendeur pendant la période qui vous a été accordée.",
+      message: "Profitez pleinement de toutes les fonctionnalités de votre espace vendeur pendant la période qui vous a été accordée.",
       hasAccess: true,
       accessSource: "promo",
       subscriptionEndDate,

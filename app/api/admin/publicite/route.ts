@@ -182,7 +182,7 @@ export async function POST(req: NextRequest) {
     const values = result.data
 
     // Déduire le statut effectif si non fourni
-    let status: string = values.status
+    let status: string = values.status ?? "active"
     if (!status) {
       const now = new Date()
       const startMs = values.startAt ? new Date(values.startAt).getTime() : 0
@@ -297,7 +297,7 @@ export async function POST(req: NextRequest) {
  */
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id?: string }> }
 ) {
   try {
     const staff = await requireModuleApi("publicite")
@@ -307,6 +307,10 @@ export async function PATCH(
     const admin = staff.user
 
     const { id } = await params
+
+    if (!id) {
+      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+    }
 
     const [existing] = await db
       .select({
@@ -459,7 +463,7 @@ export async function PATCH(
  */
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id?: string }> }
 ) {
   try {
     const staff = await requireModuleApi("publicite")
@@ -469,6 +473,10 @@ export async function DELETE(
     const admin = staff.user
 
     const { id } = await params
+
+    if (!id) {
+      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+    }
 
     const [existing] = await db
       .select({ id: publicite.id, title: publicite.title })

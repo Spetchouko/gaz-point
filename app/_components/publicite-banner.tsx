@@ -406,6 +406,8 @@ function PreviewBar({ label, subtle = false }: { label: string; subtle?: boolean
   )
 }
 
+const imageApiPath = "/api/publicite"
+
 /**
  * Bannière publicitaire GazPoints — Défilement horizontal continu (bandeau).
  *
@@ -435,52 +437,8 @@ export function PubliciteCarousel({
   // Chemin de la route dédiée pour servir l'image avec headers de cache.
   // On l'utilise pour le src de l <img> afin que le data URL ne soit pas
   // embeddé dans le HTML/RSC initial (gain ~5,5 Mo par page view).
-  const imageApiPath = "/api/publicite"
+  // imageApiPath définie au module scope (plus haut)
 
-/**
- * Précharge une image via la route dédiée (fetch + cache navigateur).
- * On évite d'embarquer le data URL de 5,5 Mo dans le HTML initial.
- */
-function preloadImageAd(adId: string, image: string | null) {
-  if (!image) return
-  // Si c'est déjà une data URL, on peut la telle quelle ; sinon on appelle la route API.
-  if (!image.startsWith("data:")) {
-    const url = new URL(`${imageApiPath}/${adId}/image`, "http://localhost").href
-    // fetch pour activer le cache navigateur ; on ne garde pas la réponse en mémoire.
-    void fetch(url, { method: "HEAD" })
-  }
-}
-
-/**
- * Convertit une data URL ou une URL distante en objet URL compatible
- * avec le src de <img>, en passant par la route API pour les data URL
- * afin que le navigateur les télécharge via les headers de cache.
- */
-function imageSrc(adId: string, image: string | null): string {
-  if (!image) return ""
-  // Si c'est déjà une URL http/https, on peut l'utiliser telle quelle.
-  if (image.startsWith("http")) return image
-  // Si c'est une data URL, on la transmet via la route API pour bénéficier
-  // des headers Cache-Control/ETag (évite le embedded 5,5 Mo dans le HTML).
-  if (image.startsWith("data:")) {
-    return `/api/publicite/${adId}/image`
-  }
-  return image
-}
-
-/**
- * Précharge les images éligibles via la route API (cache navigateur).
- * On ne garde pas la réponse en mémoire ; le but est que le navigateur
- * mette en cache la ressource pour le prochain affichage.
- */
-function preloadImageAds(ads: { id: string; image: string | null }[]) {
-  ads.forEach((ad) => {
-    if (ad.image) {
-      const url = new URL(`${imageApiPath}/${ad.id}/image`, "http://localhost").href
-      void fetch(url, { method: "HEAD" })
-    }
-  })
-}
 
 // Préchargement des images éligibles via la route API (cache navigateur).
 // Le data URL n'est plus embarqué dans le HTML initial grâce à la route
@@ -562,4 +520,48 @@ useEffect(() => {
       )}
     </section>
   )
+}
+/**
+ * Précharge une image via la route dédiée (fetch + cache navigateur).
+ * On évite d'embarquer le data URL de 5,5 Mo dans le HTML initial.
+ */
+function preloadImageAd(adId: string, image: string | null) {
+  if (!image) return
+  // Si c'est déjà une data URL, on peut la telle quelle ; sinon on appelle la route API.
+  if (!image.startsWith("data:")) {
+    const url = new URL(`${imageApiPath}/${adId}/image`, "http://localhost").href
+    // fetch pour activer le cache navigateur ; on ne garde pas la réponse en mémoire.
+    void fetch(url, { method: "HEAD" })
+  }
+}
+
+/**
+ * Convertit une data URL ou une URL distante en objet URL compatible
+ * avec le src de <img>, en passant par la route API pour les data URL
+ * afin que le navigateur les télécharge via les headers de cache.
+ */
+function imageSrc(adId: string, image: string | null): string {
+  if (!image) return ""
+  // Si c'est déjà une URL http/https, on peut l'utiliser telle quelle.
+  if (image.startsWith("http")) return image
+  // Si c'est une data URL, on la transmet via la route API pour bénéficier
+  // des headers Cache-Control/ETag (évite le embedded 5,5 Mo dans le HTML).
+  if (image.startsWith("data:")) {
+    return `/api/publicite/${adId}/image`
+  }
+  return image
+}
+
+/**
+ * Précharge les images éligibles via la route API (cache navigateur).
+ * On ne garde pas la réponse en mémoire ; le but est que le navigateur
+ * mette en cache la ressource pour le prochain affichage.
+ */
+function preloadImageAds(ads: { id: string; image: string | null }[]) {
+  ads.forEach((ad) => {
+    if (ad.image) {
+      const url = new URL(`${imageApiPath}/${ad.id}/image`, "http://localhost").href
+      void fetch(url, { method: "HEAD" })
+    }
+  })
 }

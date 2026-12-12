@@ -92,10 +92,22 @@ export function useVendorAccess(options?: { enabled?: boolean }) {
           signal,
         });
         if (!res.ok) {
-          throw new Error("Statut indisponible");
+          // Erreur serveur : ne pas jeter d'exception, marquer l'erreur de chargement
+          // et conserver les données précédentes si elles existent.
+          if (!signal?.aborted) {
+            setInfo((prev) => ({ ...prev, loading: false, loadError: true }));
+          }
+          return;
         }
         const data = (await res.json()) as VendorSubscriptionStatusResponse;
-        if (!data?.subscription || !data?.display?.kind || signal?.aborted) {
+        // Une réponse valide comporte toujours display.kind, même quand
+        // le vendeur n'a aucun abonnement payant (kind: "none") ou seulement
+        // un accès promotionnel (subscription === null, kind: "promo_active").
+        // On ne considère comme erreur que kind === "unknown".
+        if (!data?.display || data.display.kind === "unknown" || signal?.aborted) {
+          if (!signal?.aborted) {
+            setInfo((prev) => ({ ...prev, loading: false, loadError: true }));
+          }
           return;
         }
 
@@ -112,7 +124,7 @@ export function useVendorAccess(options?: { enabled?: boolean }) {
         setInfo({
           hasAccess: data.hasAccess,
           accessSource: data.accessSource,
-          subscriptionStatus: data.subscription.status,
+          subscriptionStatus: data.subscription?.status ?? "missing",
           promoStatus,
           subscriptionEndDate:
             data.display.subscriptionEndDate ??

@@ -155,7 +155,7 @@ async function fetchPublicitesForSlot(slot: string): Promise<PubliciteBannerData
       return []
     }
 
-    return rows as PubliciteBannerData[]
+    return rows as unknown as PubliciteBannerData[]
   } catch (error) {
     console.warn(
       `[publicite] fetchPublicitesForSlot(${slot}) impossible : ${errorMessage(error)}`
@@ -226,7 +226,12 @@ export async function fetchPublicitesForFourSlots(): Promise<{
       return { home_hero: [], home_search: [], PUBLIC_ABOVE_BENEFITS: [], PUBLIC_ABOVE_SUBSCRIPTION_PLANS: [] }
     }
 
-    const result: Record<string, PubliciteBannerData[]> = {
+    const result: {
+      home_hero: PubliciteBannerData[]
+      home_search: PubliciteBannerData[]
+      PUBLIC_ABOVE_BENEFITS: PubliciteBannerData[]
+      PUBLIC_ABOVE_SUBSCRIPTION_PLANS: PubliciteBannerData[]
+    } = {
       home_hero: [],
       home_search: [],
       PUBLIC_ABOVE_BENEFITS: [],
@@ -234,7 +239,7 @@ export async function fetchPublicitesForFourSlots(): Promise<{
     }
     for (const row of rows) {
       if (row.slot in result) {
-        result[row.slot].push(row as PubliciteBannerData)
+        ; (result as Record<string, PubliciteBannerData[]>)[row.slot].push(row as unknown as PubliciteBannerData)
       }
     }
     return result
@@ -244,6 +249,18 @@ export async function fetchPublicitesForFourSlots(): Promise<{
     )
     return { home_hero: [], home_search: [], PUBLIC_ABOVE_BENEFITS: [], PUBLIC_ABOVE_SUBSCRIPTION_PLANS: [] }
   }
+}
+
+/**
+ * @deprecated Utiliser `fetchPublicitesForFourSlots`.
+ * Conservé pour compatibilité avec les appelsants existants.
+ */
+export async function fetchPublicitesForBothSlots(): Promise<{
+  home_hero: PubliciteBannerData[]
+  home_search: PubliciteBannerData[]
+}> {
+  const all = await fetchPublicitesForFourSlots()
+  return { home_hero: all.home_hero, home_search: all.home_search }
 }
 
 /**

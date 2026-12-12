@@ -76,36 +76,95 @@ export async function checkVendorAccess(
 ): Promise<VendorAccessResult> {
   const now = new Date()
 
+  try {
+    return await checkVendorAccessInner(vendorId, now)
+  } catch (err) {
+    // Filet de sécurité ultime : aucune exception ne doit remonter depuis
+    // checkVendorAccess. En cas d'erreur imprévue (schéma, sérialisation, etc.),
+    // on retourne un état dégradé « aucun abonnement » plutôt que de faire
+    // planter le layout vendeur ou de retourner un statut « unknown » qui
+    // bloquerait l'UI.
+    console.error("[vendor-access] checkVendorAccess unexpected error:", err instanceof Error ? err.message : err)
+    return {
+      hasAccess: false,
+      accessSource: "none",
+      status: "none",
+      subscription: null,
+      promo: null,
+      display: {
+        kind: "none",
+        title: "Statut d'abonnement",
+        message: "Impossible de récupérer votre statut d'abonnement pour le moment. Réessayez dans un instant.",
+        hasAccess: false,
+        accessSource: "none",
+        subscriptionEndDate: null,
+        promoEndDate: null,
+        daysRemaining: null,
+      },
+    }
+  }
+}
+
+/**
+ * Cœur de checkVendorAccess, extrait pour pouvoir être enveloppé dans un
+ * try/catch de sécurité sans alourdir la lecture de la logique métier.
+ */
+async function checkVendorAccessInner(
+  vendorId: string,
+  now: Date
+): Promise<VendorAccessResult> {
+
   // 1, 2 & 3. Requêtes en parallèle : abonnement payé + historique promo + demande manuelle.
-  // La requête manuelle est isolée : si la table n'existe pas ou a un schéma différent,
-  // on ne doit pas faire échouer tout le contrôle d'accès.
+  // Chaque requête est isolée par try/catch : si une table manque ou qu'une colonne
+  // est absente de la base (schéma non à jour), l'erreur ne doit pas faire échouer
+  // tout le contrôle d'accès ni crasher le layout vendeur.
   const [subRows, promoRows, manualRequestRows] = await Promise.all([
-    db
-      .select({
-        status: vendorSubscription.status,
-        currentPeriodStart: vendorSubscription.currentPeriodStart,
-        currentPeriodEnd: vendorSubscription.currentPeriodEnd,
-        lastPaymentAt: vendorSubscription.lastPaymentAt,
-        lastPaymentReference: vendorSubscription.lastPaymentReference,
-        amount: vendorSubscription.amount,
-        currency: vendorSubscription.currency,
-        activationSource: vendorSubscription.activationSource,
-      })
-      .from(vendorSubscription)
-      .where(eq(vendorSubscription.vendorId, vendorId))
-      .limit(1),
-    db
-      .select({
-        id: vendorPromoAccess.id,
-        status: vendorPromoAccess.status,
-        periodStart: vendorPromoAccess.periodStart,
-        periodEnd: vendorPromoAccess.periodEnd,
-        durationDays: vendorPromoAccess.durationDays,
-      })
-      .from(vendorPromoAccess)
-      .where(eq(vendorPromoAccess.vendorId, vendorId))
-      .orderBy(desc(vendorPromoAccess.periodEnd))
-      .limit(50),
+    (async () => {
+      try {
+        return await db
+          .select({
+            status: vendorSubscription.status,
+            currentPeriodStart: vendorSubscription.currentPeriodStart,
+            currentPeriodEnd: vendorSubscription.currentPeriodEnd,
+            lastPaymentAt: vendorSubscription.lastPaymentAt,
+            lastPaymentReference: vendorSubscription.lastPaymentReference,
+            amount: vendorSubscription.amount,
+            currency: vendorSubscription.currency,
+            activationSource: vendorSubscription.activationSource,
+          })
+          .from(vendorSubscription)
+          .where(eq(vendorSubscription.vendorId, vendorId))
+          .limit(1)
+      } catch (err) {
+        console.warn(
+          "[vendor-access] vendorSubscription query failed:",
+          err instanceof Error ? err.message : err
+        )
+        return []
+      }
+    })(),
+    (async () => {
+      try {
+        return await db
+          .select({
+            id: vendorPromoAccess.id,
+            status: vendorPromoAccess.status,
+            periodStart: vendorPromoAccess.periodStart,
+            periodEnd: vendorPromoAccess.periodEnd,
+            durationDays: vendorPromoAccess.durationDays,
+          })
+          .from(vendorPromoAccess)
+          .where(eq(vendorPromoAccess.vendorId, vendorId))
+          .orderBy(desc(vendorPromoAccess.periodEnd))
+          .limit(50)
+      } catch (err) {
+        console.warn(
+          "[vendor-access] vendorPromoAccess query failed:",
+          err instanceof Error ? err.message : err
+        )
+        return []
+      }
+    })(),
     (async () => {
       try {
         return await db

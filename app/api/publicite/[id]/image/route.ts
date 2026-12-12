@@ -14,7 +14,7 @@ export async function GET(
     }
 
     const [item] = await db
-      .select({ image: publicite.image })
+      .select({ id: publicite.id, image: publicite.image })
       .from(publicite)
       .where(eq(publicite.id, id))
       .limit(1)

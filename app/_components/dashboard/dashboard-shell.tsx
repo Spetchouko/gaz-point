@@ -665,10 +665,13 @@ export function DashboardShell({
 
               return (
                 <div
-                  className={cn("mb-6 rounded-lg border p-4", styles.container)}
+                  className={cn(
+                    "mb-6 rounded-lg border px-4 py-3 sm:p-4",
+                    styles.container
+                  )}
                   role={isAlert ? "alert" : "status"}
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-2 sm:gap-3">
                     {isAlert ? (
                       <svg className={cn("mt-0.5 size-5 shrink-0", styles.title)} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
                         <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
@@ -682,9 +685,9 @@ export function DashboardShell({
                         <line x1={12} y1={8} x2={12.01} y2={8} />
                       </svg>
                     )}
-                    <div className="flex-1">
-                      <p className={cn("text-sm font-medium", styles.title)}>{display.title}</p>
-                      <p className={cn("mt-1 text-sm", styles.text)}>{display.message}</p>
+                    <div className="flex-1 min-w-0">
+                      <p className={cn("text-sm font-medium break-words", styles.title)}>{display.title}</p>
+                      <p className={cn("mt-1 text-sm break-words", styles.text)}>{display.message}</p>
                       {display.kind !== "paid_active" && (
                         <div className="mt-3">
                           <a

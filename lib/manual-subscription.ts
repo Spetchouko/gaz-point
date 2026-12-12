@@ -323,7 +323,7 @@ export async function approveManualSubscriptionRequest(
       type: "system",
       title: "Abonnement activé ✅",
       message: `Votre abonnement GazPoints a été validé par l'équipe. Vous avez maintenant accès au dashboard vendeur jusqu'au ${periodEnd.toLocaleDateString("fr-FR", { timeZone: "Africa/Douala" })}.`,
-      link: buildNotificationLink("vendor", request.vendorId, "abonnement"),
+      link: "/dashboard/vendeur/abonnement",
     })
   } catch {
     // Ignorer les erreurs de notification
@@ -373,7 +373,7 @@ export async function rejectManualSubscriptionRequest(
       type: "system",
       title: "Demande d'abonnement refusée ❌",
       message: `Votre demande d'abonnement a été refusée. Motif : ${reason}. Vous pouvez soumettre une nouvelle demande depuis la page d'abonnement.`,
-      link: buildNotificationLink("vendor", request.vendorId, "abonnement"),
+      link: "/dashboard/vendeur/abonnement",
     })
   } catch {
     // Ignorer les erreurs de notification

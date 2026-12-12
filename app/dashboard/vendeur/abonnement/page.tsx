@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -86,7 +86,7 @@ export default function VendorSubscriptionPage() {
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null)
   const [promo, setPromo] = useState<PromoStatus | null>(null)
   const [display, setDisplay] = useState<VendorSubscriptionDisplay | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [initialLoading, setInitialLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [paying, setPaying] = useState(false)
@@ -96,6 +96,9 @@ export default function VendorSubscriptionPage() {
   const [paymentMethodModalOpen, setPaymentMethodModalOpen] = useState(false)
   const [manualConfig, setManualConfig] = useState<ManualSubscriptionConfig | null>(null)
   const [vendorInfo, setVendorInfo] = useState<VendorInfo | null>(null)
+  const [retryCount, setRetryCount] = useState(0)
+  const hasEverLoaded = useRef(false)
+  const [refreshErrorMessage, setRefreshErrorMessage] = useState<string | null>(null)
 
   const loadVendorInfo = useCallback(async () => {
     try {
@@ -112,33 +115,65 @@ export default function VendorSubscriptionPage() {
     }
   }, [])
 
-  const loadSubscription = useCallback(async () => {
+  const loadSubscription = useCallback(async (attempt = 1, isRefresh = false) => {
+    const maxAttempts = 3
+    const backoffMs = [500, 1500, 3000]
+
     try {
       const res = await fetch("/api/vendor/subscription/status", {
         headers: { Accept: "application/json" },
         cache: "no-store",
       })
       if (!res.ok) {
-        throw new Error("Statut indisponible")
+        throw new Error(`HTTP ${res.status}`)
       }
       const data = (await res.json()) as SubscriptionStatusResponse
-      if (!data?.subscription || !data?.display?.kind) {
+
+      // Une réponse valide comporte toujours display.kind, même quand
+      // le vendeur n'a aucun abonnement payant (kind: "none") ou seulement
+      // un accès promotionnel (subscription === null, kind: "promo_active").
+      // On ne considère comme erreur que kind === "unknown" (récupération
+      // impossible côté serveur).
+      if (!data?.display || data.display.kind === "unknown") {
         throw new Error("Statut indisponible")
       }
-      setSubscription(data.subscription)
+
+      // subscription peut être null (aucun abonnement payant) : c'est légitime.
+      setSubscription(data.subscription ?? null)
       setPromo(data.promo ?? null)
       setDisplay(data.display)
       setLoadError(false)
-    } catch {
-      // Aucune situation présumée : on n'invente ni « aucun abonnement »,
-      // ni « expiré », ni « actif » quand le statut réel est inaccessible.
-      setSubscription(null)
-      setPromo(null)
-      setDisplay(null)
-      setLoadError(true)
+      setRetryCount(0)
+      setRefreshErrorMessage(null)
+      hasEverLoaded.current = true
+    } catch (err) {
+      // Retry côté client avec backoff exponentiel en cas d'erreur transitoire
+      // (réseau, Neon, timeout).
+      if (attempt < maxAttempts) {
+        setRetryCount(attempt)
+        await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt - 1]))
+        return loadSubscription(attempt + 1, isRefresh)
+      }
+      // Toutes les tentatives ont échoué.
+      if (isRefresh) {
+        // Rechargement manuel échoué : on conserve les données précédentes et
+        // on signale l'erreur de façon discrète (pas de remplacement du contenu).
+        setRefreshErrorMessage(err instanceof Error ? err.message : "Échec du rechargement")
+        setRefreshing(false)
+        return
+      }
+      // Premier chargement échoué : on ne signale l'erreur que si nous n'avons
+      // jamais pu afficher de statut.
+      if (!hasEverLoaded.current) {
+        setLoadError(true)
+      }
+      console.error("[vendor-subscription] loadSubscription failed:", err instanceof Error ? err.message : err)
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (isRefresh) {
+        setRefreshing(false)
+      } else {
+        setInitialLoading(false)
+      }
     }
   }, [])
 
@@ -166,9 +201,7 @@ export default function VendorSubscriptionPage() {
       loadManualConfig()
       loadVendorInfo()
     })
-  }, [loadSubscription, loadManualConfig, loadVendorInfo])
-
-  /**
+  }, [loadSubscription, loadManualConfig, loadVendorInfo])  /**
    * Ouvre la modale de sélection du moyen de paiement (manuel uniquement).
    */
   const handlePaySubscription = useCallback(() => {
@@ -177,7 +210,7 @@ export default function VendorSubscriptionPage() {
 
   const handleManualSuccess = useCallback(() => {
     setManualModalOpen(false)
-    void loadSubscription()
+    void loadSubscription(1, true)
   }, [loadSubscription])
 
   const handleSelectManualDeposit = useCallback(() => {
@@ -216,10 +249,13 @@ export default function VendorSubscriptionPage() {
     })
   }
 
-  if (loading) {
+  if (initialLoading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <Loader2 className="size-8 animate-spin text-primary" />
+        <p className="mt-3 text-sm text-muted-foreground">
+          Chargement de votre abonnement…
+        </p>
       </div>
     )
   }
@@ -269,29 +305,20 @@ export default function VendorSubscriptionPage() {
       {/* Subscription Status Card — Reorganized */}
       <Card className="shadow-sm border-border/50">
         <CardHeader className="pb-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <CardTitle className="flex items-center gap-2 text-xl">
-                <StatusIcon className={cn("size-5", statusConfig.color)} />
-                Statut de l'abonnement
-              </CardTitle>
-              <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1")}>
-                {hasKnownStatus ? display.title : "Statut indisponible"}
-              </Badge>
-            </div>
-            <Link
-              href="/dashboard/vendeur/abonnement/detail"
-              className="flex items-center gap-1 text-sm text-primary hover:underline whitespace-nowrap"
-            >
-              <ChevronRight className="size-4" />
-              Voir les détails
-            </Link>
+          <div className="flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-xl">
+              <StatusIcon className={cn("size-5", statusConfig.color)} />
+              Statut de l'abonnement
+            </CardTitle>
+            <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1")}>
+              {hasKnownStatus ? display.title : "Statut indisponible"}
+            </Badge>
           </div>
           <CardDescription className="mt-1">Informations détaillées sur votre abonnement vendeur</CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
-          {!hasKnownStatus ? (
+          {loadError && !hasEverLoaded.current && !refreshing ? (
             <div
               className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-start"
               role="alert"
@@ -312,7 +339,7 @@ export default function VendorSubscriptionPage() {
                 disabled={refreshing}
                 onClick={() => {
                   setRefreshing(true)
-                  void loadSubscription()
+                  void loadSubscription(1, true)
                 }}
               >
                 {refreshing ? (
@@ -325,7 +352,21 @@ export default function VendorSubscriptionPage() {
             </div>
           ) : (
             <>
-            {/* Main Info Grid */}
+              {refreshErrorMessage && (
+                <div
+                  className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:flex-row sm:items-start"
+                  role="alert"
+                >
+                  <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-600" />
+                  <div className="flex-1 text-sm">
+                    <p className="font-medium text-amber-800 mb-1">
+                      Rechargement échoué
+                    </p>
+                    <p className="mt-1 text-amber-700">{refreshErrorMessage}</p>
+                  </div>
+                </div>
+              )}
+              {/* Main Info Grid */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {/* Price — masqué pour un accès promotionnel (aucun paiement) */}
               {!isPromoKind && (
@@ -618,12 +659,6 @@ export default function VendorSubscriptionPage() {
                     </div>
                     <span className="text-sm font-medium text-foreground">Confirmation paiement</span>
                   </div>
-                  <div className="flex-1 min-w-[180px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <Shield className="size-4 text-primary" />
-                    </div>
-                    <span className="text-sm font-medium text-foreground">Mobile Money agréé Cameroun</span>
-                  </div>
                 </div>
 
                 {/* Second Row: Conditions & Renewal */}
@@ -760,8 +795,8 @@ export default function VendorSubscriptionPage() {
                 <div className="flex items-start gap-3">
                   <Icon className={cn("mt-0.5 size-5 shrink-0", iconColor)} />
                   <div className="text-sm">
-                    <p className="font-medium text-foreground mb-1">{warning.title}</p>
-                    <p className={cn("text-muted-foreground", messageColor)}>
+                    <p className="font-medium text-foreground mb-1 break-words">{warning.title}</p>
+                    <p className={cn("text-muted-foreground", messageColor, "break-words")}>
                       {warning.message}
                     </p>
                   </div>
@@ -769,6 +804,17 @@ export default function VendorSubscriptionPage() {
               </div>
             )
           })()}
+
+          {/* Voir les détails — positionné en bas de la carte */}
+          <div className="mt-6 pt-4 border-t border-border/50 flex justify-end">
+            <Link
+              href="/dashboard/vendeur/abonnement/detail"
+              className="flex items-center gap-1 text-sm text-primary hover:underline whitespace-nowrap"
+            >
+              <ChevronRight className="size-4" />
+              Voir les détails
+            </Link>
+          </div>
         </CardContent>
       </Card>
 

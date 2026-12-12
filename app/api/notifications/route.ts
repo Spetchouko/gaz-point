@@ -180,7 +180,7 @@ export async function GET(req: NextRequest) {
       unreadCount,
       counts: {
         all: activeCount,
-        unread,
+        unread: unreadCount,
         archived: archivedCount,
       },
       pagination: {

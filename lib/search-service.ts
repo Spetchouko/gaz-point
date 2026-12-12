@@ -37,6 +37,10 @@ export type SearchResultItem = {
   hasGasSale: boolean
   deliveryFee: number | null
   distanceKm: number | null
+  // Rating fields
+  ratingAverage?: number | null
+  ratingCount?: number
+  badge?: "none" | "evalue" | "recommande" | "excellent"
 }
 
 export type SearchResponse = {
@@ -434,6 +438,9 @@ export class SearchService {
         raw.distanceKm != null && !Number.isNaN(Number(raw.distanceKm))
           ? Number(raw.distanceKm)
           : null,
+      ratingAverage: null,
+      ratingCount: 0,
+      badge: "none",
     }
   }
 }

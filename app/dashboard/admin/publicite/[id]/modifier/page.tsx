@@ -6,6 +6,7 @@ import { Loader2, AlertCircle, CheckCircle } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AdminPageHeader } from "@/app/_components/dashboard/admin"
 import { PubliciteForm, type PubliciteFormValues } from "@/app/_components/publicite/PubliciteForm"
+import type { PubliciteSlot } from "@/lib/publicite-config"
 import { toast } from "sonner"
 
 interface PubliciteItem {
@@ -156,7 +157,7 @@ export default function AdminPubliciteModifierPage() {
     description: publicite.description,
     image: publicite.image,
     linkUrl: publicite.linkUrl,
-    slot: publicite.slot,
+    slot: publicite.slot as PubliciteSlot,
     startAt: publicite.startAt,
     endAt: publicite.endAt,
     duration: publicite.duration,

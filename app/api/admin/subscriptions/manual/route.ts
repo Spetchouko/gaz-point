@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "approve") {
-      const result = await approveManualSubscriptionRequest(requestId, staff.id)
+      const result = await approveManualSubscriptionRequest(requestId, staff.user.id)
       return NextResponse.json({ ok: true, message: "Demande validée avec succès", ...result })
     }
 
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
       if (!reason || reason.trim().length === 0) {
         return NextResponse.json({ error: "Un motif de refus est obligatoire" }, { status: 400 })
       }
-      await rejectManualSubscriptionRequest(requestId, staff.id, reason.trim())
+      await rejectManualSubscriptionRequest(requestId, staff.user.id, reason.trim())
       return NextResponse.json({ ok: true, message: "Demande refusée" })
     }
 

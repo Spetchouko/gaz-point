@@ -55,6 +55,10 @@ export type SearchResult = {
   hasGasSale: boolean
   deliveryFee: number | null
   distanceKm: number | null
+  // Rating fields
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
 }
 
 type GeolocationState = "idle" | "requesting" | "granted" | "denied" | "unavailable"
