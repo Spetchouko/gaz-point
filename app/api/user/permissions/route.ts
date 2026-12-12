@@ -47,7 +47,10 @@ export async function GET() {
       permissions: [],
     })
   } catch (err) {
-    console.error("[api/user/permissions] error:", err)
+    const message = err instanceof Error ? err.message : String(err)
+    const stack = err instanceof Error ? err.stack : undefined
+    console.error("[api/user/permissions] error:", message)
+    console.error("[api/user/permissions] stack:", stack)
     return NextResponse.json(
       { error: "Erreur lors de la récupération des permissions" },
       { status: 500 }

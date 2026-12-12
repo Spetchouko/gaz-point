@@ -808,6 +808,9 @@ export const paymentTransaction = pgTable(
     completedAt: timestamp("completed_at"),
     webhookReceivedAt: timestamp("webhook_received_at"),
     webhookVerified: boolean("webhook_verified").default(false).notNull(),
+    // Suppression logique côté vendeur : masquer un paiement de son historique personnel
+    // sans supprimer physiquement la preuve de transaction. Null = visible.
+    deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -819,6 +822,7 @@ export const paymentTransaction = pgTable(
     index("payment_transaction_geniuspay_reference_idx").on(table.geniuspayReference),
     index("payment_transaction_status_idx").on(table.status),
     index("payment_transaction_created_at_idx").on(table.createdAt),
+    index("payment_transaction_deleted_at_idx").on(table.deletedAt),
   ]
 )
 

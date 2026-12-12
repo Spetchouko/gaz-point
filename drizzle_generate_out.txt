@@ -1,0 +1,4 @@
+No config path provided, using default 'drizzle.config.ts'
+Reading config file '/home/solomon/gaz-point/drizzle.config.ts'
+[✓] Your SQL migration ➜ drizzle/20261212064808_yielding_quentin_quire/migration.sql 🚀
+DRIZZLE_GENERATE_EXIT=0

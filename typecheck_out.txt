@@ -15,11 +15,11 @@ app/_components/publicite/PubliciteForm.tsx(295,27): error TS2769: No overload m
 app/_components/publicite/PubliciteForm.tsx(335,7): error TS2322: Type 'string | null' is not assignable to type 'string | undefined'.
   Type 'null' is not assignable to type 'string | undefined'.
 app/_components/publicite/PubliciteForm.tsx(341,34): error TS2740: Type '{ getValues: UseFormGetValues<PubliciteFormValues>; setValues: UseFormSetValues<PubliciteFormValues>; trigger: UseFormTrigger<...>; reset: UseFormReset<...>; formState: FormState<...>; }' is missing the following properties from type 'UseFormReturn<PubliciteFormValues>': watch, getErrors, getFieldState, setError, and 10 more.
-app/_components/vendor/VendorReservationsPage.tsx(643,21): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "secondary" | "ghost" | "destructive"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
+app/_components/vendor/VendorReservationsPage.tsx(643,21): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "destructive" | "secondary" | "ghost"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
   Property 'variant' does not exist on type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
-app/_components/vendor/VendorReservationsPage.tsx(988,25): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "secondary" | "ghost" | "destructive"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
+app/_components/vendor/VendorReservationsPage.tsx(988,25): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "destructive" | "secondary" | "ghost"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
   Property 'variant' does not exist on type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
-app/_components/vendor/VendorReservationsPage.tsx(1023,23): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "secondary" | "ghost" | "destructive"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
+app/_components/vendor/VendorReservationsPage.tsx(1023,23): error TS2322: Type '{ status: string; label: string; variant: "link" | "default" | "outline" | "destructive" | "secondary" | "ghost"; }' is not assignable to type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
   Property 'variant' does not exist on type 'IntrinsicAttributes & { status: string; label?: string | undefined; }'.
 app/_components/vendor/vendor-depot-manager.tsx(98,40): error TS2366: Function lacks ending return statement and return type does not include 'undefined'.
 app/_components/vendor/vendor-depot-manager.tsx(218,24): error TS2554: Expected 2 arguments, but got 1.
@@ -153,7 +153,7 @@ app/api/recherche/route.ts(259,7): error TS2322: Type '{ id: unknown; name: unkn
   Type '{ id: unknown; name: unknown; district: unknown; address: unknown; phone: unknown; brands: unknown; formats: unknown; status: null; note: string; quantity: null; price: null; format: null; brand: null; expiresAt: null; updatedAt: null; updatedBy: null; source: null; ... 10 more ...; badge: PointDeVenteBadge; }' is not assignable to type 'SearchResult'.
     Types of property 'id' are incompatible.
       Type 'unknown' is not assignable to type 'string'.
-app/dashboard/vendeur/abonnement/page.tsx(470,57): error TS2345: Argument of type 'string | null | undefined' is not assignable to parameter of type 'string | null'.
+app/dashboard/vendeur/abonnement/page.tsx(489,57): error TS2345: Argument of type 'string | null | undefined' is not assignable to parameter of type 'string | null'.
   Type 'undefined' is not assignable to type 'string | null'.
 [ELIFECYCLE] Command failed with exit code 2.
 TYPECHECK_EXIT=2

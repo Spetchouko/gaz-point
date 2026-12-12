@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/db"
-import { paymentTransaction, vendorSubscription } from "@/db/schema"
-import { desc, eq } from "drizzle-orm"
+import { paymentTransaction, user, vendorSubscription } from "@/db/schema"
+import { desc, eq, and, isNull } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { checkVendorAccess } from "@/lib/vendor-access"
 import { withTransientRetry } from "@/lib/transient-retry"
@@ -23,6 +23,10 @@ type SubscriptionApiStatus =
  * la vérification centrale `checkVendorAccess` : un vendeur en accès
  * promotionnel n'y est jamais présenté comme un abonné payant expiré ou
  * sans abonnement. Réponse en `no-store` pour toujours refléter Neon.
+ *
+ * Suppression logique : un vendeur peut masquer un paiement de son
+ * historique personnel (champ `deletedAt`). La preuve de transaction reste
+ * physiquement conservée et reste accessible côté administrateur.
  */
 export async function GET() {
   try {
@@ -33,7 +37,7 @@ export async function GET() {
         { status: 401, headers: NO_STORE_HEADERS }
       )
     }
-    const { user, role } = auth
+    const { user: authUser, role } = auth
     if (role !== "vendor") {
       return NextResponse.json(
         { error: "Accès réservé aux vendeurs" },
@@ -42,7 +46,7 @@ export async function GET() {
     }
 
     const [access, subRows, payments] = await Promise.all([
-      withTransientRetry(() => checkVendorAccess(user.id), {
+      withTransientRetry(() => checkVendorAccess(authUser.id), {
         attempts: 2,
         delayMs: 150,
         retryOnTimeout: true,
@@ -60,7 +64,7 @@ export async function GET() {
           updatedAt: vendorSubscription.updatedAt,
         })
         .from(vendorSubscription)
-        .where(eq(vendorSubscription.vendorId, user.id))
+        .where(eq(vendorSubscription.vendorId, authUser.id))
         .limit(1),
       db
         .select({
@@ -82,9 +86,17 @@ export async function GET() {
           webhookReceivedAt: paymentTransaction.webhookReceivedAt,
           webhookVerified: paymentTransaction.webhookVerified,
           environment: paymentTransaction.environment,
+          deletedAt: paymentTransaction.deletedAt,
+          vendorName: user.name,
         })
         .from(paymentTransaction)
-        .where(eq(paymentTransaction.vendorId, user.id))
+        .innerJoin(user, eq(paymentTransaction.vendorId, user.id))
+        .where(
+          and(
+            eq(paymentTransaction.vendorId, authUser.id),
+            isNull(paymentTransaction.deletedAt)
+          )
+        )
         .orderBy(desc(paymentTransaction.initiatedAt))
         .limit(50),
     ])
@@ -170,17 +182,93 @@ export async function GET() {
           customerName: p.customerName,
           customerEmail: p.customerEmail,
           customerPhone: p.customerPhone,
+          vendorName: p.vendorName,
           initiatedAt: p.initiatedAt.toISOString(),
           completedAt: p.completedAt?.toISOString() ?? null,
           webhookReceivedAt: p.webhookReceivedAt?.toISOString() ?? null,
           webhookVerified: p.webhookVerified,
           environment: p.environment,
+          deletedAt: p.deletedAt?.toISOString() ?? null,
         })),
       },
       { headers: NO_STORE_HEADERS }
     )
   } catch (err) {
-    console.error("[vendor/subscription/history] error:", err)
+    console.error("[vendor/subscription/history] GET error:", err)
+    return NextResponse.json(
+      { error: "Erreur serveur" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    )
+  }
+}
+
+/**
+ * DELETE /api/vendor/subscription/history
+ *
+ * Suppression logique d'un paiement de l'historique personnel du vendeur.
+ * Le vendeur ne peut masquer que ses propres paiements. La preuve de
+ * transaction reste physiquement conservée (champ `deletedAt` positionné)
+ * et reste accessible côté administrateur.
+ *
+ * Body: { paymentId: string }
+ */
+export async function DELETE(req: Request) {
+  try {
+    const auth = await getProUser()
+    if (!auth) {
+      return NextResponse.json(
+        { error: "Non authentifié" },
+        { status: 401, headers: NO_STORE_HEADERS }
+      )
+    }
+    const { user: authUser, role } = auth
+    if (role !== "vendor") {
+      return NextResponse.json(
+        { error: "Accès réservé aux vendeurs" },
+        { status: 403, headers: NO_STORE_HEADERS }
+      )
+    }
+
+    const { paymentId } = (await req.json()) as { paymentId?: string }
+    if (!paymentId) {
+      return NextResponse.json(
+        { error: "ID de paiement manquant" },
+        { status: 400, headers: NO_STORE_HEADERS }
+      )
+    }
+
+    // Vérifier que le paiement appartient bien à ce vendeur et n'est pas déjà supprimé
+    const [existing] = await db
+      .select({ id: paymentTransaction.id })
+      .from(paymentTransaction)
+      .where(
+        and(
+          eq(paymentTransaction.id, paymentId),
+          eq(paymentTransaction.vendorId, authUser.id),
+          isNull(paymentTransaction.deletedAt)
+        )
+      )
+      .limit(1)
+
+    if (!existing) {
+      return NextResponse.json(
+        { error: "Paiement introuvable ou déjà supprimé" },
+        { status: 404, headers: NO_STORE_HEADERS }
+      )
+    }
+
+    // Suppression logique : positionner deletedAt
+    await db
+      .update(paymentTransaction)
+      .set({ deletedAt: new Date() })
+      .where(eq(paymentTransaction.id, paymentId))
+
+    return NextResponse.json(
+      { ok: true, message: "Paiement masqué de l'historique" },
+      { headers: NO_STORE_HEADERS }
+    )
+  } catch (err) {
+    console.error("[vendor/subscription/history] DELETE error:", err)
     return NextResponse.json(
       { error: "Erreur serveur" },
       { status: 500, headers: NO_STORE_HEADERS }

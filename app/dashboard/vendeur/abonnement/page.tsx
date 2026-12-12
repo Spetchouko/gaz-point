@@ -304,17 +304,17 @@ export default function VendorSubscriptionPage() {
 
       {/* Subscription Status Card — Reorganized */}
       <Card className="shadow-sm border-border/50">
-        <CardHeader className="pb-4">
-          <div className="flex items-center gap-2">
-            <CardTitle className="flex items-center gap-2 text-xl">
+        <CardHeader className="pb-4 text-center">
+          <div className="flex flex-col items-center justify-center gap-2">
+            <div className="flex items-center gap-2 justify-center">
               <StatusIcon className={cn("size-5", statusConfig.color)} />
-              Statut de l'abonnement
-            </CardTitle>
-            <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1")}>
+              <CardTitle className="flex items-center gap-2 text-xl">Statut de l'abonnement</CardTitle>
+            </div>
+            <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1 mx-auto")}>
               {hasKnownStatus ? display.title : "Statut indisponible"}
             </Badge>
           </div>
-          <CardDescription className="mt-1">Informations détaillées sur votre abonnement vendeur</CardDescription>
+          <CardDescription className="mt-1 mx-auto max-w-md">Informations détaillées sur votre abonnement vendeur</CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
@@ -363,6 +363,25 @@ export default function VendorSubscriptionPage() {
                       Rechargement échoué
                     </p>
                     <p className="mt-1 text-amber-700">{refreshErrorMessage}</p>
+                  </div>
+                </div>
+              )}
+              {/* Message promotionnel — affiché sous l'en-tête quand accès promo actif */}
+              {isPromoKind && display?.kind === "promo_active" && (
+                <div
+                  className="rounded-lg border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-start gap-4"
+                  role="status"
+                >
+                  <Shield className="mt-0.5 size-5 shrink-0 text-blue-600" />
+                  <div className="flex-1 text-sm">
+                    <p className="font-medium text-blue-800 mb-1 break-words">
+                      Félicitations ! Vous bénéficiez d'un accès promotionnel offert
+                      par GazPoints.
+                    </p>
+                    <p className="mt-1 text-blue-700 break-words">
+                      Profitez pleinement de toutes les fonctionnalités de votre
+                      espace vendeur pendant la période qui vous a été accordée.
+                    </p>
                   </div>
                 </div>
               )}
@@ -706,22 +725,17 @@ export default function VendorSubscriptionPage() {
           {(() => {
             // Message unique déduit des données réelles (payant ou promotionnel).
             // Aucun message n'est montré si le statut n'a pas pu être récupéré.
+            // Le cas promo_active est déjà affiché dans l'encart sous l'en-tête
+            // pour éviter toute répétition.
             let warning: { title: string; message: string; variant: "destructive" | "warning" | "success" | "info"; icon: typeof AlertCircle } | null = null
 
-            if (hasKnownStatus && display) {
+            if (hasKnownStatus && display && display.kind !== "promo_active") {
               if (display.kind === "paid_active") {
                 warning = {
                   title: display.title,
                   message: display.message,
                   variant: "success",
                   icon: CheckCircle2,
-                }
-              } else if (display.kind === "promo_active") {
-                warning = {
-                  title: display.title,
-                  message: display.message,
-                  variant: "info",
-                  icon: Shield,
                 }
               } else if (display.kind === "manual_pending") {
                 warning = {

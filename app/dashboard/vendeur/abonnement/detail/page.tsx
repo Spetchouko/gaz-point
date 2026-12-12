@@ -1,6 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+"use client"
+
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,6 +13,14 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Loader2,
   CreditCard,
@@ -25,6 +35,7 @@ import {
   Receipt,
   XCircle,
   RefreshCw,
+  Trash2,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type {
@@ -61,11 +72,13 @@ interface PaymentTransaction {
   customerName: string | null
   customerEmail: string | null
   customerPhone: string | null
+  vendorName: string | null
   initiatedAt: string
   completedAt: string | null
   webhookReceivedAt: string | null
   webhookVerified: boolean
   environment: string
+  deletedAt: string | null
 }
 
 interface PromoAccessInfo {
@@ -151,6 +164,10 @@ export default function VendorSubscriptionDetailPage() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState(false)
+  const [deleteDialog, setDeleteDialog] = useState<{
+    open: boolean
+    paymentId: string | null
+  }>({ open: false, paymentId: null })
 
   const fetchHistory = async () => {
     try {
@@ -185,6 +202,35 @@ export default function VendorSubscriptionDetailPage() {
   const handleRefresh = () => {
     setRefreshing(true)
     fetchHistory()
+  }
+
+  const openDeleteDialog = (paymentId: string) => {
+    setDeleteDialog({ open: true, paymentId })
+  }
+
+  const closeDeleteDialog = () => {
+    setDeleteDialog({ open: false, paymentId: null })
+  }
+
+  const confirmDeletePayment = async () => {
+    if (!deleteDialog.paymentId) return
+    setRefreshing(true)
+    try {
+      const res = await fetch("/api/vendor/subscription/history", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentId: deleteDialog.paymentId }),
+      })
+      if (!res.ok) {
+        throw new Error("Échec de la suppression")
+      }
+      closeDeleteDialog()
+      await fetchHistory()
+    } catch {
+      closeDeleteDialog()
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   if (loading) {
@@ -263,26 +309,47 @@ export default function VendorSubscriptionDetailPage() {
   return (
     <div className="space-y-6 max-w-4xl mx-auto px-4 py-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Gestion de l’abonnement</h1>
-          <p className="text-muted-foreground mt-1">
+      <div className="flex flex-col items-center justify-center gap-4 sm:flex-row sm:items-center sm:justify-between">
+        {isPromoKind && display.kind === "promo_active" && (
+          <div
+            className="flex flex-col items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-start gap-4 w-full sm:w-auto"
+          >
+            <Shield className="size-5 shrink-0 text-blue-600" />
+            <div className="flex-1 text-sm">
+              <p className="font-medium text-blue-800 mb-1 break-words text-center sm:text-left">
+                Félicitations ! Vous bénéficiez d’un accès promotionnel offert par
+                GazPoints.
+              </p>
+              <p className="mt-1 text-blue-700 break-words text-center sm:text-left">
+                Profitez pleinement de toutes les fonctionnalités de votre espace
+                vendeur pendant la période qui vous a été accordée.
+              </p>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-col items-center sm:items-start gap-2 w-full sm:w-auto">
+          <h1 className="text-3xl font-bold tracking-tight text-center sm:text-left">
+            Gestion de l’abonnement
+          </h1>
+          <p className="text-muted-foreground mt-1 text-center sm:text-left">
             Suivez votre statut, consultez l’historique et gérez vos paiements
           </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="gap-2"
-        >
-          {refreshing ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <RefreshCw className="size-4" />
-          )}
-          Actualiser
-        </Button>
+        <div className="flex flex-col items-center sm:items-end gap-2 w-full sm:w-auto">
+          <Button
+            variant="outline"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="gap-2 w-full sm:w-auto"
+          >
+            {refreshing ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <RefreshCw className="size-4" />
+            )}
+            Actualiser
+          </Button>
+        </div>
       </div>
 
       {/* Current Status Card */}
@@ -362,18 +429,14 @@ export default function VendorSubscriptionDetailPage() {
 
           {/* Subscription Meta */}
           <div className="grid gap-4 sm:grid-cols-2 border-t pt-4">
-            <div>
-              <p className="text-sm text-muted-foreground">ID abonnement</p>
-              <p className="font-mono text-sm text-foreground break-all">
-                {subscription?.id ?? "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Dernier paiement</p>
-              <p className="font-mono text-sm text-foreground break-all">
-                {subscription?.lastPaymentAt ? formatDateTime(subscription.lastPaymentAt) : "—"}
-              </p>
-            </div>
+            {subscription?.lastPaymentAt && (
+              <div>
+                <p className="text-sm text-muted-foreground">Dernier paiement</p>
+                <p className="font-mono text-sm text-foreground break-all">
+                  {formatDateTime(subscription.lastPaymentAt)}
+                </p>
+              </div>
+            )}
             {subscription?.lastPaymentReference && (
               <div className="sm:col-span-2">
                 <p className="text-sm text-muted-foreground">Référence dernier paiement</p>
@@ -435,6 +498,7 @@ export default function VendorSubscriptionDetailPage() {
               {payments.map((payment) => {
                 const statusConfig = getPaymentStatusConfig(payment.status)
                 const StatusIcon = statusConfig.icon
+                const showDelete = payment.status !== "completed"
                 return (
                   <div
                     key={payment.id}
@@ -446,7 +510,7 @@ export default function VendorSubscriptionDetailPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="font-medium text-foreground truncate">
-                          {payment.geniuspayReference}
+                          {payment.vendorName || payment.geniuspayReference}
                         </p>
                         <p className="text-sm text-muted-foreground truncate">
                           {formatDateTime(payment.initiatedAt)} • {formatAmount(payment.amount, payment.currency)}
@@ -465,6 +529,18 @@ export default function VendorSubscriptionDetailPage() {
                         <p className="text-xs text-muted-foreground">
                           Confirmé le {formatDate(payment.completedAt)}
                         </p>
+                      )}
+                      {showDelete && (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => openDeleteDialog(payment.id)}
+                          disabled={refreshing}
+                          className="mt-2 sm:mt-0"
+                        >
+                          <Trash2 className="size-4 mr-1" />
+                          Supprimer
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -543,6 +619,29 @@ export default function VendorSubscriptionDetailPage() {
       )}
 
       {/* Le retour à l'Abonnement est fourni par la navigation du shell. */}
+      <Dialog open={deleteDialog.open} onOpenChange={closeDeleteDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Supprimer ce paiement ?</DialogTitle>
+            <DialogDescription>
+              Ce paiement sera masqué de votre historique personnel. La preuve
+              de transaction reste conservée et accessible côté administrateur.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={closeDeleteDialog}>
+              Annuler
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDeletePayment}
+              disabled={refreshing}
+            >
+              {refreshing ? <Loader2 className="size-4 animate-spin" /> : "Supprimer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
