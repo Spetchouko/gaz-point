@@ -26,6 +26,7 @@ import {
     normalizePublicSignupRole,
 } from "@/lib/auth-routing";
 import { withTransientRetry } from "@/lib/transient-retry";
+import { getActivePromoOffer, applyPromoOfferToVendor } from "@/lib/promo-offer";
 
 /**
  * Wrapper avec timeout pour chaque tentative de requête DB.
@@ -302,6 +303,38 @@ export const auth = betterAuth({
                         }
                     } catch {
                       // Ignorer les erreurs de notification
+                    }
+
+                    // Attribution automatique de l'accès promotionnel global
+                    // aux nouveaux vendeurs, si une offre globale est active
+                    // et que sa période est courante. Côté serveur, jamais
+                    // uniquement depuis le frontend. Ne bloque jamais la
+                    // création du compte (try/catch).
+                    if (user.role === "vendor") {
+                      try {
+                        const now = new Date()
+                        const offer = await getActivePromoOffer(now)
+                        if (offer) {
+                          // L'administrateur à l'origine de l'attribution
+                          // automatique est le premier compte admin de la plateforme.
+                          const [admin] = await db
+                            .select({ id: schema.user.id })
+                            .from(schema.user)
+                            .where(eq(schema.user.role, "admin"))
+                            .orderBy(schema.user.createdAt)
+                            .limit(1)
+                          if (admin) {
+                            await applyPromoOfferToVendor({
+                              vendorId: String(user.id ?? ""),
+                              offer,
+                              grantedBy: admin.id,
+                            })
+                          }
+                        }
+                      } catch (e) {
+                        // Ne jamais bloquer l'inscription à cause de la promo.
+                        console.error("promo offer auto-attribution failed", e)
+                      }
                     }
                 },
             },

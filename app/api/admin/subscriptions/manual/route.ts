@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireModuleApi } from "@/lib/session"
-import { getAdminManualSubscriptionRequests, approveManualSubscriptionRequest, rejectManualSubscriptionRequest } from "@/lib/manual-subscription"
+import {
+  getAdminManualSubscriptionRequests,
+  approveManualSubscriptionRequest,
+  rejectManualSubscriptionRequest,
+} from "@/lib/manual-subscription"
 
 export const dynamic = "force-dynamic"
 
 /**
  * GET - Liste les demandes d'abonnement manuel pour l'admin.
- * Query params: page, pageSize, status (pending|approved|rejected|expired)
+ * Query params: page, pageSize, status, search, operator, dateFrom, dateTo
  */
 export async function GET(request: NextRequest) {
   try {
@@ -19,14 +23,31 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10))
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") ?? "20", 10)))
     const statusFilter = searchParams.get("status") as "pending" | "approved" | "rejected" | "expired" | null
+    const searchQuery = searchParams.get("search") || undefined
+    const operatorFilter = searchParams.get("operator") as "MTN" | "ORANGE" | null
+    const dateFrom = searchParams.get("dateFrom") ? new Date(searchParams.get("dateFrom")!) : undefined
+    const dateTo = searchParams.get("dateTo") ? new Date(searchParams.get("dateTo")!) : undefined
 
-    const { requests, total } = await getAdminManualSubscriptionRequests(page, pageSize, statusFilter ?? undefined)
+    const { requests, total } = await getAdminManualSubscriptionRequests(
+      page,
+      pageSize,
+      statusFilter ?? undefined,
+      searchQuery,
+      operatorFilter ?? undefined,
+      dateFrom,
+      dateTo
+    )
 
     return NextResponse.json({
       requests: requests.map((r) => ({
         ...r,
         submittedAt: r.submittedAt.toISOString(),
         reviewedAt: r.reviewedAt?.toISOString() ?? null,
+        paymentDateTime: r.paymentDateTime?.toISOString() ?? null,
+        whatsappRedirectedAt: r.whatsappRedirectedAt?.toISOString() ?? null,
+        whatsappSendDeclaredAt: r.whatsappSendDeclaredAt?.toISOString() ?? null,
+        adminConfirmedReceiptAt: r.adminConfirmedReceiptAt?.toISOString() ?? null,
+        additionalInfoRequestedAt: r.additionalInfoRequestedAt?.toISOString() ?? null,
       })),
       pagination: {
         page,
@@ -67,8 +88,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Paramètres manquants" }, { status: 400 })
     }
 
+    const adminId = staff.user.id
+    const adminName = staff.user.name ?? "Administrateur"
+
     if (action === "approve") {
-      const result = await approveManualSubscriptionRequest(requestId, staff.user.id)
+      const result = await approveManualSubscriptionRequest(requestId, adminId, adminName)
       return NextResponse.json({ ok: true, message: "Demande validée avec succès", ...result })
     }
 
@@ -76,7 +100,7 @@ export async function POST(request: NextRequest) {
       if (!reason || reason.trim().length === 0) {
         return NextResponse.json({ error: "Un motif de refus est obligatoire" }, { status: 400 })
       }
-      await rejectManualSubscriptionRequest(requestId, staff.user.id, reason.trim())
+      await rejectManualSubscriptionRequest(requestId, adminId, adminName, reason.trim())
       return NextResponse.json({ ok: true, message: "Demande refusée" })
     }
 

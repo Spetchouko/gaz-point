@@ -646,6 +646,40 @@ export const vendorSubscription = pgTable(
   ]
 )
 
+/**
+ * Offre promotionnelle globale configurable par l'administrateur.
+ *
+ * Lorsqu'elle est active, tout nouveau compte vendeur (et, à la demande de
+ * l'administrateur, tout vendeur existant) reçoit automatiquement un accès
+ * promotionnel sans passer par le paiement de 5 000 FCFA.
+ *
+ * Les dates sont stockées en UTC (référence temps cohérente). L'affichage
+ * côté dashboard s'adapte au fuseau horaire du Cameroun (Africa/Douala).
+ */
+export const vendorPromoOffer = pgTable(
+  "vendor_promo_offer",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(), // libellé de l'offre (ex: "Offre lancement GazPoints")
+    isActive: boolean("is_active").default(false).notNull(), // activation/désactivation globale
+    startAt: timestamp("start_at").notNull(), // date et heure de début (UTC)
+    durationDays: integer("duration_days").default(30).notNull(), // durée de validité en jours
+    endAt: timestamp("end_at").notNull(), // date et heure de fin calculée (startAt + durationDays)
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }), // admin à l'origine
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("vendor_promo_offer_is_active_idx").on(table.isActive),
+    index("vendor_promo_offer_start_end_idx").on(table.startAt, table.endAt),
+  ]
+)
+
 export const vendorPromoAccess = pgTable(
   "vendor_promo_access",
   {
@@ -661,6 +695,11 @@ export const vendorPromoAccess = pgTable(
     periodStart: timestamp("period_start").notNull(),
     periodEnd: timestamp("period_end").notNull(),
     durationDays: integer("duration_days").default(30).notNull(),
+    // Origine de l'accès : 'individual' (accordé manuellement à un vendeur précis)
+    // ou 'global' (attribué automatiquement via une offre promotionnelle globale).
+    source: text("source").default("individual").notNull(), // 'global' | 'individual'
+    // Référence vers l'offre globale d'origine quand source = 'global' (traçabilité).
+    offerId: text("offer_id").references(() => vendorPromoOffer.id, { onDelete: "set null" }),
     reason: text("reason"), // optional note from admin
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -673,6 +712,8 @@ export const vendorPromoAccess = pgTable(
     index("vendor_promo_access_vendor_id_idx").on(table.vendorId),
     index("vendor_promo_access_status_idx").on(table.status),
     index("vendor_promo_access_period_end_idx").on(table.periodEnd),
+    index("vendor_promo_access_source_idx").on(table.source),
+    index("vendor_promo_access_offer_id_idx").on(table.offerId),
   ]
 )
 
@@ -683,15 +724,35 @@ export const manualSubscriptionRequest = pgTable(
     vendorId: text("vendor_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    amount: integer("amount").notNull(), // FCFA
+    amount: integer("amount").notNull(), // FCFA - montant de l'abonnement souscrit
     currency: text("currency").default("XAF").notNull(),
     durationDays: integer("duration_days").default(30).notNull(),
     paymentProvider: text("payment_provider").default("manual").notNull(), // 'manual'
-    // Infos paiement manuel
+    // Infos paiement manuel (bénéficiaire)
     mobileMoneyNumber: text("mobile_money_number").notNull(),
-    mobileMoneyOperator: text("mobile_money_operator").notNull(), // 'MTN' | 'ORANGE'
+    mobileMoneyOperator: text("mobile_money_operator").notNull(), // 'MTN' | 'ORANGE' - opérateur bénéficiaire
     beneficiaryName: text("beneficiary_name"),
     whatsappNumber: text("whatsapp_number").notNull(),
+    // Infos vendeur / paiement
+    businessName: text("business_name"), // nom commercial du vendeur
+    subscriptionType: text("subscription_type"), // type d'abonnement souscrit
+    amountPaid: integer("amount_paid"), // montant réellement payé (FCFA)
+    paymentOperator: text("payment_operator"), // opérateur utilisé pour l'envoi (MTN | ORANGE)
+    senderPhone: text("sender_phone"), // numéro de la personne qui a envoyé l'argent
+    transactionReference: text("transaction_reference"), // référence de transaction Mobile Money
+    paymentDateTime: timestamp("payment_date_time"), // date et heure du paiement
+    proofOfPaymentUrl: text("proof_of_payment_url"), // URL du justificatif de paiement
+    // Suivi WhatsApp
+    whatsappRedirectedAt: timestamp("whatsapp_redirected_at"), // redirection vers WhatsApp
+    whatsappSendDeclaredAt: timestamp("whatsapp_send_declared_at"), // déclaration d'envoi par le vendeur
+    whatsappSendDeclaredBy: text("whatsapp_send_declared_by"), // qui a déclaré (vendorId)
+    // Confirmation de réception par l'admin
+    adminConfirmedReceiptAt: timestamp("admin_confirmed_receipt_at"),
+    adminConfirmedReceiptBy: text("admin_confirmed_receipt_by").references(() => user.id, { onDelete: "set null" }),
+    // Demande d'informations complémentaires
+    additionalInfoRequestedAt: timestamp("additional_info_requested_at"),
+    additionalInfoRequestedBy: text("additional_info_requested_by").references(() => user.id, { onDelete: "set null" }),
+    additionalInfoRequestedNote: text("additional_info_requested_note"),
     // Statut
     status: text("status").default("pending").notNull(), // 'pending' | 'approved' | 'rejected' | 'expired'
     submittedAt: timestamp("submitted_at").defaultNow().notNull(),
@@ -709,6 +770,33 @@ export const manualSubscriptionRequest = pgTable(
   (table) => [
     index("manual_subscription_request_vendor_id_idx").on(table.vendorId),
     index("manual_subscription_request_status_idx").on(table.status),
+    index("manual_subscription_request_created_idx").on(table.createdAt),
+  ]
+)
+
+/**
+ * Journal d'audit des événements sur une demande d'abonnement manuel.
+ * Chaque événement (redirection WhatsApp, déclaration d'envoi, décision admin)
+ * est enregistré séparément pour garantir la traçabilité complète.
+ */
+export const manualSubscriptionEvent = pgTable(
+  "manual_subscription_event",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => manualSubscriptionRequest.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(), // 'whatsapp_redirect' | 'whatsapp_send_declared' | 'admin_approve' | 'admin_reject' | 'admin_confirm_receipt' | 'admin_request_info'
+    actorId: text("actor_id"), // id de l'utilisateur à l'origine de l'événement
+    actorName: text("actor_name"), // nom de l'acteur
+    actorRole: text("actor_role"), // role de l'acteur (vendor | admin | collaborateur)
+    details: jsonb("details"), // détails supplémentaires de l'événement
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("manual_subscription_event_request_id_idx").on(table.requestId),
+    index("manual_subscription_event_type_idx").on(table.eventType),
+    index("manual_subscription_event_created_idx").on(table.createdAt),
   ]
 )
 
@@ -827,7 +915,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, pointDeVenteRating, manualSubscriptionRequest },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, vendorPromoOffer, pointDeVenteRating, manualSubscriptionRequest, manualSubscriptionEvent },
   (r) => ({
     user: {
       sessions: r.many.session(),
@@ -1001,6 +1089,20 @@ export const relations = defineRelations(
         from: r.vendorPromoAccess.revokedBy,
         to: r.user.id,
       }),
+      offer: r.one.vendorPromoOffer({
+        from: r.vendorPromoAccess.offerId,
+        to: r.vendorPromoOffer.id,
+      }),
+    },
+    vendorPromoOffer: {
+      creator: r.one.user({
+        from: r.vendorPromoOffer.createdBy,
+        to: r.user.id,
+      }),
+      promos: r.many.vendorPromoAccess({
+        from: r.vendorPromoOffer.id,
+        to: r.vendorPromoAccess.offerId,
+      }),
     },
     paymentTransaction: {
       vendor: r.one.user({
@@ -1040,6 +1142,20 @@ export const relations = defineRelations(
       subscription: r.one.vendorSubscription({
         from: r.manualSubscriptionRequest.subscriptionId,
         to: r.vendorSubscription.id,
+      }),
+      events: r.many.manualSubscriptionEvent({
+        from: r.manualSubscriptionRequest.id,
+        to: r.manualSubscriptionEvent.requestId,
+      }),
+    },
+    manualSubscriptionEvent: {
+      request: r.one.manualSubscriptionRequest({
+        from: r.manualSubscriptionEvent.requestId,
+        to: r.manualSubscriptionRequest.id,
+      }),
+      actor: r.one.user({
+        from: r.manualSubscriptionEvent.actorId,
+        to: r.user.id,
       }),
     },
   })

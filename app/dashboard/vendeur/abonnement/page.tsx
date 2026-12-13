@@ -869,6 +869,8 @@ export default function VendorSubscriptionPage() {
           onSuccess={handleManualSuccess}
           vendorName={vendorInfo.name}
           vendorId={vendorInfo.id}
+          vendorEmail={vendorInfo.email}
+          vendorPhone={vendorInfo.phoneNumber ?? null}
           config={manualConfig}
         />
       )}

@@ -106,6 +106,98 @@ export default function AdminPromoAccessPage() {
   const [vendorsLoading, setVendorsLoading] = useState(false)
   const [grantLoading, setGrantLoading] = useState(false)
 
+  // ===== Offre promotionnelle globale =====
+  const [globalOffer, setGlobalOffer] = useState<{
+    id: string
+    title: string
+    isActive: boolean
+    startAt: string
+    endAt: string
+    durationDays: number
+    isCurrentlyActive: boolean
+    beneficiaries: number
+  } | null>(null)
+  const [globalOfferLoading, setGlobalOfferLoading] = useState(true)
+  const [globalOfferSaving, setGlobalOfferSaving] = useState(false)
+  const [globalOfferForm, setGlobalOfferForm] = useState({
+    title: "",
+    startAt: "",
+    durationDays: 30,
+    isActive: false,
+  })
+  const [beneficiaries, setBeneficiaries] = useState<Array<{
+    id: string
+    vendorId: string
+    vendorName: string
+    vendorEmail: string
+    status: string
+    periodStart: string
+    periodEnd: string
+    durationDays: number
+    createdAt: string
+  }>>([])
+  const [beneficiariesLoading, setBeneficiariesLoading] = useState(false)
+
+  // Modal de configuration de l'offre globale
+  const [globalOfferModalOpen, setGlobalOfferModalOpen] = useState(false)
+
+  // Chargement de l'offre globale et de ses bénéficiaires
+  useEffect(() => {
+    let cancelled = false
+    async function loadGlobalOffer() {
+      try {
+        setGlobalOfferLoading(true)
+        const res = await fetch("/api/admin/promo-offer?activeOnly=false", {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        })
+        if (!res.ok) throw new Error("Impossible de charger l'offre globale")
+        const data = await res.json()
+        if (!cancelled) {
+          setGlobalOffer(data.currentOffer ?? null)
+          if (data.currentOffer) {
+            loadBeneficiaries(data.currentOffer.id)
+          }
+          setGlobalOfferForm({
+            title: data.currentOffer?.title ?? "",
+            startAt: data.currentOffer?.startAt ?? "",
+            durationDays: data.currentOffer?.durationDays ?? 30,
+            isActive: data.currentOffer?.isActive ?? false,
+          })
+        }
+      } catch {
+        if (!cancelled) setGlobalOffer(null)
+      } finally {
+        if (!cancelled) setGlobalOfferLoading(false)
+      }
+    }
+    async function loadBeneficiaries(offerId: string) {
+      try {
+        setBeneficiariesLoading(true)
+        const res = await fetch(
+          `/api/admin/vendors/promo-access?page=1&pageSize=200`,
+          {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+          }
+        )
+        if (!res.ok) throw new Error("Impossible de charger les bénéficiaires")
+        const data = await res.json()
+        const list = (data.promoAccess ?? []).filter(
+          (p: { source: string; offerId: string | null }) =>
+            p.source === "global" && p.offerId === offerId
+        )
+        if (!cancelled) setBeneficiaries(list)
+      } catch {
+        if (!cancelled) setBeneficiaries([])
+      } finally {
+        if (!cancelled) setBeneficiariesLoading(false)
+      }
+    }
+    loadGlobalOffer()
+    return () => { cancelled = true }
+  }, [])
+
   // Modal state for granting new access
   const [modalOpen, setModalOpen] = useState(false)
   const [editingVendorId, setEditingVendorId] = useState<string>("")
@@ -317,6 +409,92 @@ export default function AdminPromoAccessPage() {
     }
   }
 
+  // ===== Handlers offre globale =====
+  const handleSaveGlobalOffer = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setGlobalOfferSaving(true)
+    try {
+      const body: {
+        title: string
+        isActive: boolean
+        startAt: string
+        durationDays: number
+        id?: string
+      } = {
+        title: globalOfferForm.title.trim(),
+        isActive: globalOfferForm.isActive,
+        startAt: globalOfferForm.startAt,
+        durationDays: globalOfferForm.durationDays,
+      }
+      if (globalOffer) body.id = globalOffer.id
+
+      const res = await fetch("/api/admin/promo-offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Impossible d'enregistrer l'offre globale")
+      }
+      const data = await res.json()
+      toast.success(
+        data.created
+          ? "Offre promotionnelle globale créée"
+          : "Offre promotionnelle globale mise à jour"
+      )
+      setGlobalOfferForm((prev) => ({
+        ...prev,
+        startAt: data.offer.startAt,
+        durationDays: data.offer.durationDays,
+        isActive: data.offer.isActive,
+      }))
+      // Recharger l'état global
+      const res2 = await fetch("/api/admin/promo-offer?activeOnly=false", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (res2.ok) {
+        const d2 = await res2.json()
+        setGlobalOffer({
+          ...d2.currentOffer,
+          beneficiaries: d2.currentOffer ? beneficiaries.length : 0,
+        })
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de l'opération")
+    } finally {
+      setGlobalOfferSaving(false)
+    }
+  }
+
+  const handleToggleGlobalOffer = async () => {
+    if (!globalOffer) return
+    setGlobalOfferSaving(true)
+    try {
+      const res = await fetch("/api/admin/promo-offer", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          offerId: globalOffer.id,
+          isActive: !globalOffer.isActive,
+        }),
+      })
+      if (!res.ok) throw new Error("Impossible de modifier l'offre globale")
+      setGlobalOffer((prev) =>
+        prev ? { ...prev!, isActive: !prev.isActive } : null
+      )
+      setGlobalOfferForm((prev) => ({ ...prev, isActive: !prev.isActive }))
+      toast.success(
+        !globalOffer.isActive ? "Offre activée" : "Offre désactivée"
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de l'opération")
+    } finally {
+      setGlobalOfferSaving(false)
+    }
+  }
+
   const formatDate = (dateString: string) => {
     return format(new Date(dateString), "dd/MM/yyyy HH:mm", { locale: fr })
   }
@@ -471,6 +649,126 @@ export default function AdminPromoAccessPage() {
           </DialogContent>
         </Dialog>
       </div>
+
+      {/* ===== Offre promotionnelle globale ===== */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+          <CardTitle>Offre promotionnelle globale</CardTitle>
+          <CardDescription>
+            Appliquée automatiquement à chaque nouveau vendeur quand elle est active.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {globalOfferLoading ? (
+            <div className="flex items-center gap-2 py-4">
+              <Loader2 className="size-4 animate-spin" />
+              <span className="text-sm">Chargement de l'offre globale...</span>
+            </div>
+          ) : globalOffer ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-4">
+                <div>
+                  <p className="text-xs text-muted-foreground">État</p>
+                  <Badge variant={globalOffer.isCurrentlyActive ? "default" : "secondary"}>
+                    {globalOffer.isCurrentlyActive ? "Active" : "Inactive"}
+                  </Badge>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Bénéficiaires</p>
+                  <p className="font-medium">{globalOffer.beneficiaries}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Durée</p>
+                  <p className="font-medium">{globalOffer.durationDays} jour(s)</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Période</p>
+                  <p className="font-medium text-xs">
+                    {formatDateShort(globalOffer.startAt)} →{" "}
+                    {formatDateShort(globalOffer.endAt)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <Button
+                    onClick={handleToggleGlobalOffer}
+                    disabled={globalOfferSaving}
+                    variant={globalOffer.isActive ? "destructive" : "default"}
+                  >
+                    {globalOfferSaving ? (
+                      <Loader2 className="size-3 mr-2 animate-spin" />
+                    ) : null}
+                    {globalOffer.isActive ? "Désactiver l'offre" : "Activer l'offre"}
+                  </Button>
+                </div>
+                <div>
+                  <Button onClick={() => setGlobalOfferModalOpen(true)} variant="outline">
+                    Modifier la configuration
+                  </Button>
+                </div>
+              </div>
+
+              <div className="border-t pt-4">
+                <p className="text-xs text-muted-foreground font-semibold mb-2">
+                  Bénéficiaires de l'offre globale
+                </p>
+                {beneficiariesLoading ? (
+                  <div className="py-4 text-center text-muted-foreground">Chargement...</div>
+                ) : beneficiaries.length === 0 ? (
+                  <p className="text-center text-muted-foreground py-4">
+                    Aucun vendeur n'a encore reçu cet accès via l'offre globale.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-muted-foreground border-b">
+                          <th className="text-left py-2 px-3">Vendeur</th>
+                          <th className="text-left py-2 px-3">Statut</th>
+                          <th className="text-left py-2 px-3">Période</th>
+                          <th className="text-right py-2 px-3">Créé le</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {beneficiaries.map((b) => (
+                          <tr key={b.id} className="border-b">
+                            <td className="py-2 px-3">
+                              <p className="font-medium">{b.vendorName}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {b.vendorEmail}
+                              </p>
+                            </td>
+                            <td className="py-2 px-3">
+                              <Badge variant={b.status === "active" ? "default" : "outline"}>
+                                {b.status}
+                              </Badge>
+                            </td>
+                            <td className="py-2 px-3 text-muted-foreground text-xs">
+                              {formatDateShort(b.periodStart)} →{" "}
+                              {formatDateShort(b.periodEnd)}
+                            </td>
+                            <td className="py-2 px-3 text-muted-foreground text-xs">
+                              {formatDateShort(b.createdAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="bg-muted rounded-lg p-6 text-center">
+              <p className="text-sm text-muted-foreground">
+                Aucune offre promotionnelle globale configurée.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {error && (
         <Card className="border border-destructive/20 bg-destructive/5">
@@ -849,6 +1147,97 @@ export default function AdminPromoAccessPage() {
               <Button type="submit" disabled={reactivateLoading}>
                 {reactivateLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
                 Réactiver l'accès
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {/* Modal de configuration de l'offre promotionnelle globale */}
+      <Dialog open={globalOfferModalOpen} onOpenChange={setGlobalOfferModalOpen}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>
+              {globalOffer ? "Modifier l'offre globale" : "Créer l'offre globale"}
+            </DialogTitle>
+            <DialogDescription>
+              Configurez l'offre promotionnelle appliquée automatiquement aux nouveaux vendeurs.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveGlobalOffer}>
+            <div className="grid gap-4 py-4">
+              <div>
+                <Label htmlFor="globalOfferTitle">Libellé de l'offre *</Label>
+                <Input
+                  id="globalOfferTitle"
+                  value={globalOfferForm.title}
+                  onChange={(e) => setGlobalOfferForm((p) => ({ ...p, title: e.target.value }))}
+                  required
+                />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="globalOfferStart">Date et heure de début *</Label>
+                  <Input
+                    id="globalOfferStart"
+                    type="datetime-local"
+                    value={globalOfferForm.startAt}
+                    onChange={(e) =>
+                      setGlobalOfferForm((p) => ({ ...p, startAt: e.target.value }))
+                    }
+                    required
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Heure en UTC (affichage Cameroun côté dashboard)
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="globalOfferDuration">Durée (jours) *</Label>
+                  <Input
+                    id="globalOfferDuration"
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={globalOfferForm.durationDays}
+                    onChange={(e) =>
+                      setGlobalOfferForm((p) => ({
+                        ...p,
+                        durationDays: Number(e.target.value) || 30,
+                      }))
+                    }
+                    required
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="globalOfferActive"
+                  type="checkbox"
+                  checked={globalOfferForm.isActive}
+                  onChange={(e) =>
+                    setGlobalOfferForm((p) => ({ ...p, isActive: e.target.checked }))
+                  }
+                  className="rounded h-4 w-4 border-border bg-transparent text-primary"
+                />
+                <Label htmlFor="globalOfferActive">
+                  Offre active (appliquée aux nouvelles inscriptions)
+                </Label>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setGlobalOfferModalOpen(false)}
+              >
+                Annuler
+              </Button>
+              <Button type="submit" disabled={globalOfferSaving}>
+                {globalOfferSaving ? (
+                  <Loader2 className="size-4 mr-2 animate-spin" />
+                ) : (
+                  <ShieldCheck className="size-4 mr-2" />
+                )}
+                {globalOffer ? "Enregistrer" : "Créer l'offre"}
               </Button>
             </DialogFooter>
           </form>

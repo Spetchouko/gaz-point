@@ -28,14 +28,22 @@ interface ManualPaymentModalProps {
   onSuccess: () => void
   vendorName: string
   vendorId: string
+  vendorEmail: string
+  vendorPhone: string | null
   config: ManualPaymentConfig
 }
 
 interface WhatsAppFormData {
   vendorName: string
   phoneNumber: string
-  depositDate: string
+  businessName: string
+  subscriptionType: string
+  amountPaid: string
+  paymentOperator: "MTN" | "ORANGE"
+  senderPhone: string
   transactionId: string
+  depositDate: string
+  proofOfPaymentUrl: string
 }
 
 const isDefaultWhatsAppNumber = (number: string) => {
@@ -58,19 +66,29 @@ export function ManualPaymentModal({
   onSuccess,
   vendorName,
   vendorId,
+  vendorEmail,
+  vendorPhone,
   config,
 }: ManualPaymentModalProps) {
-  const [step, setStep] = useState<1 | 2 | "submitting" | "success">(1)
+  const [step, setStep] = useState<1 | 2 | 3 | "submitting" | "success">(1)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
   const [formData, setFormData] = useState<WhatsAppFormData>({
     vendorName: vendorName,
-    phoneNumber: "",
-    depositDate: "",
+    phoneNumber: vendorPhone ?? "",
+    businessName: "",
+    subscriptionType: "",
+    amountPaid: String(config.amount),
+    paymentOperator: config.mobileMoneyOperator,
+    senderPhone: "",
     transactionId: "",
+    depositDate: "",
+    proofOfPaymentUrl: "",
   })
   const [formErrors, setFormErrors] = useState<Partial<WhatsAppFormData>>({})
+  const [requestId, setRequestId] = useState<string | null>(null)
+  const [whatsappUrl, setWhatsAppUrl] = useState<string | null>(null)
 
   // Réinitialiser à l'ouverture/fermeture
   useEffect(() => {
@@ -78,21 +96,24 @@ export function ManualPaymentModal({
       setStep(1)
       setError(null)
       setCopied(false)
-      // Pré-remplir le nom du vendeur
-      setFormData(prev => ({ ...prev, vendorName }))
+      setRequestId(null)
+      setWhatsAppUrl(null)
+      setFormData(prev => ({
+        ...prev,
+        vendorName,
+        phoneNumber: vendorPhone ?? "",
+      }))
       setFormErrors({})
     }
-  }, [open, vendorName])
+  }, [open, vendorName, vendorPhone])
 
   const formatAmount = (amount: number) => amount.toLocaleString("fr-FR")
 
-  // Formater le numéro pour l'affichage (ex: 672 07 25 50)
   const formatPhoneForDisplay = (phone: string) => {
     const cleaned = phone.replace(/\D/g, "").replace(/^237/, "").replace(/^0/, "")
     if (cleaned.length === 9) {
       return cleaned.replace(/(\d{3})(\d{2})(\d{2})(\d{2})/, "$1 $2 $3 $4")
     }
-    // Si le numéro est déjà complet avec indicatif (+237...), l'afficher tel quel
     if (phone.startsWith("+237") && phone.length >= 13) {
       return phone.replace(/(\+237\s?)(\d{3})(\d{2})(\d{2})(\d{2})/, "$1$2 $3 $4 $5")
     }
@@ -125,7 +146,6 @@ export function ManualPaymentModal({
       errors.vendorName = "Le nom du vendeur est obligatoire"
       hasErrors = true
     }
-
     if (!formData.phoneNumber.trim()) {
       errors.phoneNumber = "Le numéro de téléphone est obligatoire"
       hasErrors = true
@@ -133,14 +153,34 @@ export function ManualPaymentModal({
       errors.phoneNumber = "Format invalide (ex: 6xx xxx xxx ou +237 6xx xxx xxx)"
       hasErrors = true
     }
-
-    if (!formData.depositDate) {
-      errors.depositDate = "La date du dépôt est obligatoire"
+    if (!formData.businessName.trim()) {
+      errors.businessName = "Le nom commercial est obligatoire"
       hasErrors = true
     }
-
+    if (!formData.subscriptionType.trim()) {
+      errors.subscriptionType = "Le type d'abonnement est obligatoire"
+      hasErrors = true
+    }
+    if (!formData.amountPaid.trim()) {
+      errors.amountPaid = "Le montant payé est obligatoire"
+      hasErrors = true
+    } else if (isNaN(Number(formData.amountPaid)) || Number(formData.amountPaid) <= 0) {
+      errors.amountPaid = "Montant invalide"
+      hasErrors = true
+    }
+    if (!formData.senderPhone.trim()) {
+      errors.senderPhone = "Le numéro expéditeur est obligatoire"
+      hasErrors = true
+    } else if (!validateCameroonianPhone(formData.senderPhone)) {
+      errors.senderPhone = "Format invalide (ex: 6xx xxx xxx)"
+      hasErrors = true
+    }
     if (!formData.transactionId.trim()) {
       errors.transactionId = "L'ID de transaction est obligatoire"
+      hasErrors = true
+    }
+    if (!formData.depositDate) {
+      errors.depositDate = "La date du dépôt est obligatoire"
       hasErrors = true
     }
 
@@ -148,75 +188,116 @@ export function ManualPaymentModal({
     return !hasErrors
   }
 
-  const handleOpenWhatsApp = () => {
-    // Numéro WhatsApp de destination (format international sans espace pour l'URL)
-    const destinationWhatsApp = "+237672072550"
-
-    if (!validateForm()) {
-      return
-    }
-
-    // Formater les données pour le message
-    const formattedPhone = formatPhoneForWhatsApp(formData.phoneNumber)
-    const depositDate = new Date(formData.depositDate).toLocaleDateString("fr-FR")
-    const amountFormatted = formatAmount(config.amount)
-
-    // Générer le message WhatsApp professionnel avec la structure demandée
-    const whatsappMessage = [
-      "NOUVELLE DEMANDE D'ACTIVATION D'ABONNEMENT",
-      "",
-      "Bonjour l'équipe GazPoints,",
-      "",
-      "Je souhaite faire valider mon paiement pour l'activation de mon abonnement vendeur.",
-      "",
-      "INFORMATIONS DU VENDEUR",
-      `• Nom : ${formData.vendorName.trim()}`,
-      `• Téléphone : ${formattedPhone}`,
-      `• Date du dépôt : ${depositDate}`,
-      `• ID de transaction : ${formData.transactionId.trim()}`,
-      "",
-      "DÉTAIL DU PAIEMENT",
-      `• Montant : ${amountFormatted} ${config.currency}`,
-      `• Bénéficiaire : ${config.beneficiaryName}`,
-      `• Motif : Activation de mon abonnement GazPoints.`,
-      "",
-      "Merci de vérifier ma transaction et de procéder à l'activation de mon abonnement.",
-      "",
-      "Le vendeur – GazPoints",
-      "Faciliter l'accès au gaz au Cameroun."
-    ].join("\n")
-
-    const whatsappUrl = `https://wa.me/${destinationWhatsApp.replace(/\D/g, "")}?text=${encodeURIComponent(whatsappMessage)}`
-    window.open(whatsappUrl, "_blank", "noopener,noreferrer")
-
-    // Passer à l'étape de confirmation après un court délai
-    setTimeout(() => setStep("submitting"), 500)
-  }
-
-  const handleSubmit = async () => {
+  /**
+   * ÉTAPE 1 → 2 : Créer la demande en base AVANT toute redirection WhatsApp.
+   * La demande est persistée avec toutes les informations de paiement.
+   */
+  const handleCreateRequest = async () => {
     setError(null)
-    setSubmitting(true)
-    setStep("submitting")
+    if (!validateForm()) return
 
+    setSubmitting(true)
     try {
       const res = await fetch("/api/vendor/subscription/manual/request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          businessName: formData.businessName.trim(),
+          subscriptionType: formData.subscriptionType.trim(),
+          amountPaid: Number(formData.amountPaid),
+          paymentOperator: formData.paymentOperator,
+          senderPhone: formData.senderPhone.trim(),
+          transactionReference: formData.transactionId.trim(),
+          paymentDateTime: formData.depositDate ? new Date(formData.depositDate).toISOString() : undefined,
+          proofOfPaymentUrl: formData.proofOfPaymentUrl.trim() || undefined,
+        }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Impossible de créer la demande")
 
+      setRequestId(data.id)
+      setWhatsAppUrl(data.whatsappUrl)
+      setStep(2)
+      toast.success("Demande enregistrée en base de données")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur lors de l'enregistrement de la demande")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  /**
+   * ÉTAPE 2 → WhatsApp : Enregistrer l'événement de redirection WhatsApp,
+   * puis ouvrir le lien WhatsApp.
+   * L'ouverture de WhatsApp n'est PAS une preuve d'envoi.
+   */
+  const handleOpenWhatsApp = async () => {
+    if (!requestId || !whatsappUrl) {
+      toast.error("Demande non initialisée")
+      return
+    }
+
+    // Enregistrer l'événement de redirection WhatsApp AVANT d'ouvrir le lien
+    setSubmitting(true)
+    try {
+      const res = await fetch("/api/vendor/subscription/manual/whatsapp-redirect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Impossible d'enregistrer la redirection WhatsApp")
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur lors de l'enregistrement de la redirection")
+      setSubmitting(false)
+      return
+    }
+
+    // Ouvrir WhatsApp avec le message prérempli
+    window.open(whatsappUrl, "_blank", "noopener,noreferrer")
+    setSubmitting(false)
+    setStep(3)
+
+    toast.info(
+      "WhatsApp ouvert. Une fois le message envoyé, cliquez sur « J'ai envoyé le message ».",
+      { duration: 6000 }
+    )
+  }
+
+  /**
+   * ÉTAPE 3 : Le vendeur déclare avoir envoyé le message WhatsApp.
+   * Cet événement est enregistré séparément de la redirection.
+   * L'admin devra confirmer manuellement la réception.
+   */
+  const handleDeclareSent = async () => {
+    if (!requestId) {
+      toast.error("Demande non initialisée")
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const res = await fetch("/api/vendor/subscription/manual/whatsapp-send-declared", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Impossible d'enregistrer la déclaration")
+      }
+
       setStep("success")
-      toast.success("Demande envoyée !", {
-        description: "Votre demande d'abonnement a été enregistrée. Elle est maintenant en attente de validation par notre équipe.",
+      toast.success("Déclaration d'envoi enregistrée", {
+        description: "Votre demande est en attente de validation par l'administrateur.",
         duration: 8000,
       })
       onSuccess()
-      // Fermer la modale après 3 secondes
       setTimeout(() => onOpenChange(false), 3000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur lors de l'envoi de la demande")
-      setStep(2)
+      setError(err instanceof Error ? err.message : "Erreur lors de la déclaration d'envoi")
     } finally {
       setSubmitting(false)
     }
@@ -227,17 +308,30 @@ export function ManualPaymentModal({
     setError(null)
   }
 
+  const handleBackToStep2 = () => {
+    setStep(2)
+    setError(null)
+  }
+
   const handleClose = () => {
     if (step === "submitting") {
-      if (!confirm("L'envoi est en cours. Voulez-vous vraiment annuler ?")) return
+      if (!confirm("L'enregistrement est en cours. Voulez-vous vraiment annuler ?")) return
     }
     setStep(1)
     setError(null)
+    setRequestId(null)
+    setWhatsAppUrl(null)
     setFormData({
-      vendorName: vendorName,
-      phoneNumber: "",
-      depositDate: "",
+      vendorName,
+      phoneNumber: vendorPhone ?? "",
+      businessName: "",
+      subscriptionType: "",
+      amountPaid: String(config.amount),
+      paymentOperator: config.mobileMoneyOperator,
+      senderPhone: "",
       transactionId: "",
+      depositDate: "",
+      proofOfPaymentUrl: "",
     })
     setFormErrors({})
     onOpenChange(false)
@@ -278,7 +372,7 @@ export function ManualPaymentModal({
           <div className="flex items-center justify-center gap-2 mb-6">
             <div className={cn(
               "flex items-center justify-center size-8 rounded-full text-sm font-medium transition-all",
-              step === 1 || step === 2 || step === "submitting" || step === "success"
+              step === 1 || step === 2 || step === 3 || step === "submitting" || step === "success"
                 ? "bg-primary text-primary-foreground"
                 : "bg-muted text-muted-foreground"
             )}>
@@ -287,139 +381,45 @@ export function ManualPaymentModal({
             <Separator orientation="vertical" className="h-6 mx-2" />
             <div className={cn(
               "flex items-center justify-center size-8 rounded-full text-sm font-medium transition-all",
-              step === 2 || step === "submitting" || step === "success"
+              step === 2 || step === 3 || step === "submitting" || step === "success"
                 ? "bg-primary text-primary-foreground"
-                : step === 1
-                  ? "bg-muted text-muted-foreground"
-                  : "bg-muted text-muted-foreground"
+                : "bg-muted text-muted-foreground"
             )}>
               2
             </div>
+            <Separator orientation="vertical" className="h-6 mx-2" />
+            <div className={cn(
+              "flex items-center justify-center size-8 rounded-full text-sm font-medium transition-all",
+              step === 3 || step === "submitting" || step === "success"
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground"
+            )}>
+              3
+            </div>
             <div className="text-xs text-muted-foreground hidden sm:block">Dépôt</div>
             <div className="text-xs text-muted-foreground hidden sm:block">Validation</div>
+            <div className="text-xs text-muted-foreground hidden sm:block">Confirmation</div>
           </div>
 
-          {/* ÉTAPE 1 : Effectuer le dépôt */}
+          {/* ÉTAPE 1 : Remplir le formulaire de confirmation */}
           {step === 1 && (
             <div className="space-y-5" data-step="1">
               <Card className="bg-green-50 border-green-200">
                 <CardContent className="p-4">
                   <div className="flex items-center gap-3 mb-4">
                     <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-green-100 text-green-700">
-                      <Phone className="size-5" />
+                      <FileText className="size-5" />
                     </div>
                     <div>
                       <p className="font-medium text-foreground">ÉTAPE 1</p>
-                      <p className="text-sm text-muted-foreground">Effectuer le dépôt Mobile Money</p>
+                      <p className="text-sm text-muted-foreground">Remplir le formulaire de confirmation</p>
                     </div>
                   </div>
 
                   <div className="space-y-4 text-sm">
                     <p className="text-muted-foreground">
-                      Effectuez un dépôt de <strong>{formatAmount(config.amount)} {config.currency}</strong> sur ce numéro pour activer votre abonnement sur GazPoints.
-                    </p>
-
-                    <div className="rounded-lg bg-background p-4 border border-border/50 space-y-4">
-                      {/* Coordonnées du bénéficiaire */}
-                      <div className="space-y-3">
-                        <h5 className="font-medium text-foreground flex items-center gap-2">
-                          <Shield className="size-4 text-green-600" />
-                          Coordonnées du bénéficiaire
-                        </h5>
-                        <div className="space-y-3 text-sm">
-                          <div className="flex items-center gap-2 text-muted-foreground">
-                            <span className="font-medium text-foreground w-28 shrink-0">Opérateur :</span>
-                            <span className={cn(
-                              "px-2 py-0.5 rounded text-xs font-medium",
-                              isMTN ? "bg-yellow-100 text-yellow-800" : "bg-orange-100 text-orange-800"
-                            )}>
-                              {isMTN ? "MTN Mobile Money" : "Orange Money"}
-                            </span>
-                          </div>
-
-                          {/* Numéro de téléphone - Ligne dédiée avec bouton copie compact */}
-                          <div className="space-y-1.5">
-                            <label className="font-medium text-foreground text-xs uppercase tracking-wider text-muted-foreground">Numéro</label>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono font-bold text-lg text-foreground whitespace-nowrap flex-1 min-w-0">
-                                {formatPhoneForDisplay(config.mobileMoneyNumber)}
-                              </span>
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                onClick={handleCopyNumber}
-                                disabled={copied}
-                                className="h-8 w-8 shrink-0"
-                                aria-label={copied ? "Numéro copié" : "Copier le numéro"}
-                              >
-                                {copied ? (
-                                  <Check className="size-3.5 text-green-600" />
-                                ) : (
-                                  <Copy className="size-3.5" />
-                                )}
-                              </Button>
-                            </div>
-                            {copied && (
-                              <p className="text-xs text-green-600">Numéro copié dans le presse-papiers</p>
-                            )}
-                          </div>
-
-                          {/* Bénéficiaire */}
-                          <div>
-                            <label className="font-medium text-foreground text-xs uppercase tracking-wider text-muted-foreground">Bénéficiaire</label>
-                            <p className="font-bold text-lg text-foreground">
-                              {config.beneficiaryName || "—"}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Rappel de vérification */}
-                      <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 flex items-start gap-2">
-                        <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
-                        <div className="text-xs text-amber-800">
-                          <p className="font-medium">Vérification importante :</p>
-                          <p className="mt-1">Avant de confirmer votre dépôt, assurez-vous que le nom du bénéficiaire affiché sur votre application Mobile Money correspond exactement à <strong>{config.beneficiaryName || "le nom indiqué"}</strong>.</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Button
-                onClick={() => setStep(2)}
-                className="w-full h-11 gap-2"
-                size="lg"
-              >
-                <ArrowRight className="size-5" />
-                <span className="font-medium">Continuer vers la validation</span>
-              </Button>
-
-              <p className="text-xs text-center text-muted-foreground">
-                Après avoir effectué le dépôt, cliquez ci-dessus pour passer à l'étape de validation.
-              </p>
-            </div>
-          )}
-
-          {/* ÉTAPE 2 : Formulaire de confirmation via WhatsApp */}
-          {(step === 2 || step === "submitting") && (
-            <div className="space-y-5" data-step="2">
-              <Card className="bg-green-50 border-green-200">
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-3 mb-3">
-                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-green-100 text-green-700">
-                      <MessageSquare className="size-5" />
-                    </div>
-                    <div>
-                      <p className="font-medium text-foreground">ÉTAPE 2</p>
-                      <p className="text-sm text-muted-foreground">Confirmer le dépôt via WhatsApp</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 text-sm">
-                    <p className="text-muted-foreground">
-                      Remplissez les informations ci-dessous pour générer le message WhatsApp de validation.
+                      Renseignez toutes les informations de votre dépôt Mobile Money. Ces données seront
+                      enregistrées et transmises à l'administrateur pour validation.
                     </p>
 
                     {error && (
@@ -431,93 +431,170 @@ export function ManualPaymentModal({
 
                     {/* Form Fields */}
                     <div className="space-y-3">
-                      {/* 1. Nom du vendeur */}
                       <div>
                         <Label htmlFor="vendorName" className="block text-xs font-medium text-muted-foreground mb-1">
                           Nom du vendeur <span className="text-destructive">*</span>
                         </Label>
-                        <div className="relative">
-                          <User className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                          <Input
-                            id="vendorName"
-                            type="text"
-                            value={formData.vendorName}
-                            onChange={(e) => handleFormChange("vendorName", e.target.value)}
-                            placeholder="Votre nom complet"
-                            className={cn("pl-10", formErrors.vendorName && "border-destructive")}
-                            disabled={submitting}
-                          />
-                        </div>
-                        {formErrors.vendorName && (
-                          <p className="text-xs text-destructive">{formErrors.vendorName}</p>
-                        )}
+                        <Input
+                          id="vendorName"
+                          type="text"
+                          value={formData.vendorName}
+                          onChange={(e) => handleFormChange("vendorName", e.target.value)}
+                          placeholder="Votre nom complet"
+                          className={cn("pl-10", formErrors.vendorName && "border-destructive")}
+                          disabled={submitting}
+                        />
+                        {formErrors.vendorName && <p className="text-xs text-destructive">{formErrors.vendorName}</p>}
                       </div>
 
-                      {/* 2. Numéro de téléphone */}
                       <div>
                         <Label htmlFor="phoneNumber" className="block text-xs font-medium text-muted-foreground mb-1">
-                          Numéro de téléphone <span className="text-destructive">*</span>
+                          Votre téléphone <span className="text-destructive">*</span>
                         </Label>
-                        <div className="relative">
-                          <Smartphone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                          <Input
-                            id="phoneNumber"
-                            type="tel"
-                            value={formData.phoneNumber}
-                            onChange={(e) => handleFormChange("phoneNumber", e.target.value)}
-                            placeholder="+237 6xx xxx xxx"
-                            className={cn("pl-10", formErrors.phoneNumber && "border-destructive")}
-                            disabled={submitting}
-                            inputMode="tel"
-                          />
-                        </div>
-                        {formErrors.phoneNumber && (
-                          <p className="text-xs text-destructive">{formErrors.phoneNumber}</p>
-                        )}
+                        <Input
+                          id="phoneNumber"
+                          type="tel"
+                          value={formData.phoneNumber}
+                          onChange={(e) => handleFormChange("phoneNumber", e.target.value)}
+                          placeholder="+237 6xx xxx xxx"
+                          className={cn("pl-10", formErrors.phoneNumber && "border-destructive")}
+                          disabled={submitting}
+                          inputMode="tel"
+                        />
+                        {formErrors.phoneNumber && <p className="text-xs text-destructive">{formErrors.phoneNumber}</p>}
                       </div>
 
-                      {/* 3. Date du dépôt */}
                       <div>
-                        <Label htmlFor="depositDate" className="block text-xs font-medium text-muted-foreground mb-1">
-                          Date du dépôt <span className="text-destructive">*</span>
+                        <Label htmlFor="businessName" className="block text-xs font-medium text-muted-foreground mb-1">
+                          Nom commercial <span className="text-destructive">*</span>
                         </Label>
-                        <div className="relative">
-                          <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                          <Input
-                            id="depositDate"
-                            type="date"
-                            value={formData.depositDate}
-                            onChange={(e) => handleFormChange("depositDate", e.target.value)}
-                            className={cn("pl-10", formErrors.depositDate && "border-destructive")}
-                            disabled={submitting}
-                            max={new Date().toISOString().split("T")[0]}
-                          />
-                        </div>
-                        {formErrors.depositDate && (
-                          <p className="text-xs text-destructive">{formErrors.depositDate}</p>
-                        )}
+                        <Input
+                          id="businessName"
+                          type="text"
+                          value={formData.businessName}
+                          onChange={(e) => handleFormChange("businessName", e.target.value)}
+                          placeholder="Nom de votre point de vente"
+                          className={cn("pl-10", formErrors.businessName && "border-destructive")}
+                          disabled={submitting}
+                        />
+                        {formErrors.businessName && <p className="text-xs text-destructive">{formErrors.businessName}</p>}
                       </div>
 
-                      {/* 4. ID de transaction */}
+                      <div>
+                        <Label htmlFor="subscriptionType" className="block text-xs font-medium text-muted-foreground mb-1">
+                          Type d'abonnement <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          id="subscriptionType"
+                          type="text"
+                          value={formData.subscriptionType}
+                          onChange={(e) => handleFormChange("subscriptionType", e.target.value)}
+                          placeholder="Ex: Abonnement mensuel 30 jours"
+                          className={cn("pl-10", formErrors.subscriptionType && "border-destructive")}
+                          disabled={submitting}
+                        />
+                        {formErrors.subscriptionType && <p className="text-xs text-destructive">{formErrors.subscriptionType}</p>}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="amountPaid" className="block text-xs font-medium text-muted-foreground mb-1">
+                          Montant payé (FCFA) <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          id="amountPaid"
+                          type="number"
+                          value={formData.amountPaid}
+                          onChange={(e) => handleFormChange("amountPaid", e.target.value)}
+                          placeholder="5000"
+                          className={cn("pl-10", formErrors.amountPaid && "border-destructive")}
+                          disabled={submitting}
+                          inputMode="numeric"
+                        />
+                        {formErrors.amountPaid && <p className="text-xs text-destructive">{formErrors.amountPaid}</p>}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="paymentOperator" className="block text-xs font-medium text-muted-foreground mb-1">
+                          Opérateur de paiement <span className="text-destructive">*</span>
+                        </Label>
+                        <select
+                          id="paymentOperator"
+                          value={formData.paymentOperator}
+                          onChange={(e) => handleFormChange("paymentOperator", e.target.value as "MTN" | "ORANGE")}
+                          className={cn("pl-10 w-full", formErrors.paymentOperator && "border-destructive")}
+                          disabled={submitting}
+                        >
+                          <option value="MTN">MTN Mobile Money</option>
+                          <option value="ORANGE">Orange Money</option>
+                        </select>
+                        {formErrors.paymentOperator && <p className="text-xs text-destructive">{formErrors.paymentOperator}</p>}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="senderPhone" className="block text-xs font-medium text-muted-foreground mb-1">
+                          Numéro expéditeur (qui a envoyé l'argent) <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          id="senderPhone"
+                          type="tel"
+                          value={formData.senderPhone}
+                          onChange={(e) => handleFormChange("senderPhone", e.target.value)}
+                          placeholder="+237 6xx xxx xxx"
+                          className={cn("pl-10", formErrors.senderPhone && "border-destructive")}
+                          disabled={submitting}
+                          inputMode="tel"
+                        />
+                        {formErrors.senderPhone && <p className="text-xs text-destructive">{formErrors.senderPhone}</p>}
+                      </div>
+
                       <div>
                         <Label htmlFor="transactionId" className="block text-xs font-medium text-muted-foreground mb-1">
-                          ID de transaction <span className="text-destructive">*</span>
+                          Référence de transaction <span className="text-destructive">*</span>
                         </Label>
-                        <div className="relative">
-                          <Hash className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                          <Input
-                            id="transactionId"
-                            type="text"
-                            value={formData.transactionId}
-                            onChange={(e) => handleFormChange("transactionId", e.target.value)}
-                            placeholder="Référence Mobile Money (ex: 19XXXXXXXXXX)"
-                            className={cn("pl-10", formErrors.transactionId && "border-destructive")}
-                            disabled={submitting}
-                          />
-                        </div>
-                        {formErrors.transactionId && (
-                          <p className="text-xs text-destructive">{formErrors.transactionId}</p>
-                        )}
+                        <Input
+                          id="transactionId"
+                          type="text"
+                          value={formData.transactionId}
+                          onChange={(e) => handleFormChange("transactionId", e.target.value)}
+                          placeholder="Référence Mobile Money (ex: 19XXXXXXXXXX)"
+                          className={cn("pl-10", formErrors.transactionId && "border-destructive")}
+                          disabled={submitting}
+                        />
+                        {formErrors.transactionId && <p className="text-xs text-destructive">{formErrors.transactionId}</p>}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="depositDate" className="block text-xs font-medium text-muted-foreground mb-1">
+                          Date et heure du dépôt <span className="text-destructive">*</span>
+                        </Label>
+                        <Input
+                          id="depositDate"
+                          type="datetime-local"
+                          value={formData.depositDate}
+                          onChange={(e) => handleFormChange("depositDate", e.target.value)}
+                          className={cn("pl-10", formErrors.depositDate && "border-destructive")}
+                          disabled={submitting}
+                        />
+                        {formErrors.depositDate && <p className="text-xs text-destructive">{formErrors.depositDate}</p>}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="proofOfPaymentUrl" className="block text-xs font-medium text-muted-foreground mb-1">
+                          URL du justificatif de paiement
+                        </Label>
+                        <Input
+                          id="proofOfPaymentUrl"
+                          type="url"
+                          value={formData.proofOfPaymentUrl}
+                          onChange={(e) => handleFormChange("proofOfPaymentUrl", e.target.value)}
+                          placeholder="https://..."
+                          className={cn("pl-10", formErrors.proofOfPaymentUrl && "border-destructive")}
+                          disabled={submitting}
+                        />
+                        {formErrors.proofOfPaymentUrl && <p className="text-xs text-destructive">{formErrors.proofOfPaymentUrl}</p>}
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Lien vers une photo ou capture du reçu Mobile Money (facultatif mais recommandé).
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -525,7 +602,7 @@ export function ManualPaymentModal({
               </Card>
 
               <Button
-                onClick={handleOpenWhatsApp}
+                onClick={handleCreateRequest}
                 disabled={submitting}
                 className="w-full h-11 gap-2"
                 size="lg"
@@ -533,30 +610,131 @@ export function ManualPaymentModal({
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Ouverture de WhatsApp…
+                    Enregistrement de la demande…
                   </>
                 ) : (
                   <>
-                    <MessageSquare className="size-5" />
-                    <span className="font-medium">Continuer vers WhatsApp</span>
-                    <ArrowRight className="size-4" />
+                    <FileText className="size-5" />
+                    <span className="font-medium">Enregistrer la demande</span>
                   </>
                 )}
               </Button>
 
               <p className="text-xs text-center text-muted-foreground">
-                Après validation, WhatsApp s'ouvrira avec le message prérempli contenant vos informations.
+                La demande doit être enregistrée avant de passer à la validation WhatsApp.
               </p>
+            </div>
+          )}
 
-              <Button
-                variant="outline"
-                onClick={handleBackToStep1}
-                disabled={submitting}
-                className="w-full h-11"
-              >
-                <ArrowRight className="size-4 mr-2" />
-                Retour au dépôt
-              </Button>
+          {/* ÉTAPE 2 : Redirection WhatsApp */}
+          {(step === 2 || step === 3) && (
+            <div className="space-y-5" data-step="2">
+              <Card className="bg-green-50 border-green-200">
+                <CardContent className="p-4">
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-green-100 text-green-700">
+                      <MessageSquare className="size-5" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-foreground">ÉTAPE 2</p>
+                      <p className="text-sm text-muted-foreground">
+                        {step === 2 ? "Ouvrir WhatsApp avec le message prérempli" : "Confirmer l'envoi WhatsApp"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 text-sm">
+                    <p className="text-muted-foreground">
+                      {step === 2
+                        ? "Le message WhatsApp contient toutes vos informations de paiement. Cliquez sur « Ouvrir WhatsApp » pour l'envoyer à l'administrateur GazPoints."
+                        : "WhatsApp a été ouvert. Une fois le message envoyé, déclarez l'envoi pour que l'administrateur puisse confirmer la réception."}
+                    </p>
+
+                    {step === 3 && (
+                      <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 flex items-start gap-2">
+                        <Info className="size-4 text-blue-600 shrink-0 mt-0.5" />
+                        <div className="text-xs text-blue-800">
+                          <p className="font-medium">Important :</p>
+                          <p className="mt-1">
+                            L'ouverture de WhatsApp n'est pas une preuve d'envoi. Déclarez l'envoi ci-dessous
+                            pour permettre à l'administrateur de confirmer la réception.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Phone className="size-3" />
+                        <span>Destination : {config.whatsappNumber}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <FileText className="size-3" />
+                        <span>Montant : {formatAmount(config.amount)} {config.currency}</span>
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {step === 2 && (
+                <Button
+                  onClick={handleOpenWhatsApp}
+                  disabled={submitting}
+                  className="w-full h-11 gap-2"
+                  size="lg"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Enregistrement de la redirection…
+                    </>
+                  ) : (
+                    <>
+                      <MessageSquare className="size-5" />
+                      <span className="font-medium">Ouvrir WhatsApp</span>
+                      <ArrowRight className="size-4" />
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {step === 3 && (
+                <>
+                  <Button
+                    onClick={handleDeclareSent}
+                    disabled={submitting}
+                    className="w-full h-11 gap-2 bg-green-600 text-green-50 hover:bg-green-700"
+                    size="lg"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Enregistrement…
+                      </>
+                    ) : (
+                      <>
+                        <Check className="size-5" />
+                        <span className="font-medium">J'ai envoyé le message WhatsApp</span>
+                      </>
+                    )}
+                  </Button>
+
+                  <p className="text-xs text-center text-muted-foreground">
+                    L'administrateur confirmera la réception du message avant de valider votre demande.
+                  </p>
+
+                  <Button
+                    variant="outline"
+                    onClick={handleBackToStep2}
+                    disabled={submitting}
+                    className="w-full h-11"
+                  >
+                    <ArrowRight className="size-4 mr-2" />
+                    Retour à WhatsApp
+                  </Button>
+                </>
+              )}
             </div>
           )}
 
