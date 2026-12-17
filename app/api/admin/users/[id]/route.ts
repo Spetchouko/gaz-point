@@ -2,13 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import {
   user,
-  pointDeVente,
-  disponibilite,
-  reservation,
   adminAction,
   collaborateurPermission,
 } from "@/db/schema"
-import { eq, count, and, or } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import {
   requireModuleApi,
   canModifyUserRole,
@@ -249,9 +246,12 @@ export async function PATCH(
 
 /**
  * DELETE /api/admin/users/[id]
- * Supprime un compte avec protection des données métier associées.
- * Refusé si l'utilisateur a des réservations, points de vente, disponibilités
- * ou recharges liées (on ne supprime pas les données métier).
+ * Supprime un compte utilisateur (client, vendeur ou collaborateur).
+ * Protégé côté serveur : seul un administrateur avec le module "utilisateurs"
+ * peut supprimer. L'auto-suppression et la suppression de l'administrateur
+ * principal sont interdites. Aucun verrou métier (abonnement, points de vente,
+ * disponibilités, réservations) ne bloque la suppression. Les dépendances sont
+ * gérées par les contraintes de clé étrangère (CASCADE / SET NULL).
  */
 export async function DELETE(
   _req: NextRequest,
@@ -314,48 +314,13 @@ export async function DELETE(
       }
     }
 
-    // Protection des données métier : vérifier les liens avant suppression
-    const [reservationsAsClient] = await db
-      .select({ count: count() })
-      .from(reservation)
-      .where(eq(reservation.userId, id))
-    const [reservationsAsVendor] = await db
-      .select({ count: count() })
-      .from(reservation)
-      .where(eq(reservation.vendorId, id))
-    const [points] = await db
-      .select({ count: count() })
-      .from(pointDeVente)
-      .where(eq(pointDeVente.vendorId, id))
-    const [dispos] = await db
-      .select({ count: count() })
-      .from(disponibilite)
-      .where(eq(disponibilite.vendorId, id))
-
-    const hasBusinessData =
-      Number(reservationsAsClient.count) > 0 ||
-      Number(reservationsAsVendor.count) > 0 ||
-      Number(points.count) > 0 ||
-      Number(dispos.count) > 0
-
-    if (hasBusinessData) {
-      return NextResponse.json(
-        {
-          error: "Ce compte ne peut pas être supprimé : il est lié à des données métier (réservations, points de vente ou disponibilités).",
-          details: {
-            reservationsAsClient: Number(reservationsAsClient.count),
-            reservationsAsVendor: Number(reservationsAsVendor.count),
-            pointsDeVente: Number(points.count),
-            disponibilites: Number(dispos.count),
-          },
-        },
-        { status: 400 }
-      )
-    }
-
+    // Suppression effective en base. Les dépendances sont gérées par les
+    // contraintes de clé étrangère du schéma (CASCADE / SET NULL) afin de
+    // ne jamais laisser de données orphelines. Aucun verrou métier (abonnement,
+    // points de vente, disponibilités, réservations) ne bloque la suppression.
     await db.delete(user).where(eq(user.id, id))
 
-    // Traçabilité
+    // Traçabilité de l'opération
     try {
       await db.insert(adminAction).values({
         id: crypto.randomUUID(),
@@ -368,7 +333,7 @@ export async function DELETE(
         userAgent: null,
       })
     } catch {
-      // ignore
+      // Ne fait pas échouer la suppression si la traçabilité échoue
     }
 
     return NextResponse.json({

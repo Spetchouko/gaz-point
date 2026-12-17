@@ -10,9 +10,7 @@ const benefits = [
   "Évitez les déplacements inutiles",
 ]
 
-export function Hero({
-}: {
-}) {
+export function Hero() {
   return (
     <section id="accueil" className="relative w-full overflow-hidden">
       {/* Image de fond avec aspect-ratio réservé pour éviter CLS */}

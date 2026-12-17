@@ -36,6 +36,7 @@ import {
   ClientRequestError,
   requestJson,
 } from "@/lib/client-request";
+import { DeleteAccountCard } from "@/app/_components/profile/delete-account-card";
 
 type UserProfile = {
   id: string;
@@ -558,7 +559,7 @@ export default function ProfilPage() {
                   className="bg-muted cursor-not-allowed"
                 />
                 <p className="text-xs text-muted-foreground">
-                  L'adresse e-mail ne peut pas être modifiée depuis ici.
+                  L&apos;adresse e-mail ne peut pas être modifiée depuis ici.
                 </p>
               </div>
               <div className="space-y-1.5 sm:col-span-2">
@@ -854,6 +855,8 @@ export default function ProfilPage() {
           </dl>
         </CardContent>
       </Card>
+
+      <DeleteAccountCard email={userProfile.email} />
     </div>
   );
 }

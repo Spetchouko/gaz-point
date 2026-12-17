@@ -194,7 +194,7 @@ export function DashboardShell({
     : [];
 
   return (
-    <div className="min-h-screen bg-background flex">
+    <div className={cn("min-h-screen bg-background flex", sidebarOpen && "overflow-hidden")}>
       <aside
         className={cn(
           "fixed inset-y-0 z-40 flex h-full flex-col bg-card transition-all duration-300 ease-in-out",
@@ -439,7 +439,14 @@ export function DashboardShell({
         </div>
       </aside>
 
-
+      {/* Backdrop overlay mobile : ferme la sidebar au clic et verrouille le scroll */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-39 bg-black/50 backdrop-blur-sm lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
       <div
         className={cn(

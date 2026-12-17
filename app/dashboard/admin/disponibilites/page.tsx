@@ -5,13 +5,20 @@ export const dynamic = "force-dynamic";
 import { useEffect, useState } from "react"
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import Link from "next/link";
-import { Search, Package, AlertCircle, ArrowLeft, Clock, User, Truck } from "lucide-react";
+import { Search, Package, AlertCircle, ArrowLeft, Clock, User, Truck, Trash2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Spinner } from "@/app/_components/spinner";
 import { toast } from "sonner";
 import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
@@ -65,6 +72,8 @@ export default function AdminDisponibilitesPage() {
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
+  const [deleteDialog, setDeleteDialog] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AdminDisponibilite | null>(null);
 
 
   useEffect(() => {
@@ -116,6 +125,34 @@ export default function AdminDisponibilitesPage() {
       toast.success("Disponibilité mise à jour avec succès");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur lors de la modification");
+    } finally {
+      setSaving((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!deleteTarget) return;
+    setSaving((prev) => new Set([...prev, id]));
+    try {
+      const res = await fetch(`/api/admin/disponibilites/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Échec de la suppression");
+      }
+      setDisponibilites((prev) => prev.filter((d) => d.id !== id));
+      setPagination((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+      setDeleteDialog(false);
+      setDeleteTarget(null);
+      toast.success("Disponibilité supprimée avec succès");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erreur lors de la suppression");
     } finally {
       setSaving((prev) => {
         const next = new Set(prev);
@@ -212,20 +249,33 @@ export default function AdminDisponibilitesPage() {
       className: "text-right",
       headerClassName: "text-right",
       render: (d: AdminDisponibilite) => (
-        <Select
-          value={d.status}
-          onValueChange={(value) => updateStatus(d.id, value ?? d.status)}
-          disabled={saving.has(d.id)}
-        >
-          <SelectTrigger className="w-[140px]">
-            <SelectValue placeholder={statusLabel(d.status)} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="disponible">Disponible</SelectItem>
-            <SelectItem value="indisponible">Indisponible</SelectItem>
-            <SelectItem value="a_confirmer">À confirmer</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex items-center justify-end gap-2">
+          <Select
+            value={d.status}
+            onValueChange={(value) => updateStatus(d.id, value ?? d.status)}
+            disabled={saving.has(d.id)}
+          >
+            <SelectTrigger className="w-[140px]">
+              <SelectValue placeholder={statusLabel(d.status)} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="disponible">Disponible</SelectItem>
+              <SelectItem value="indisponible">Indisponible</SelectItem>
+              <SelectItem value="a_confirmer">À confirmer</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              setDeleteTarget(d);
+              setDeleteDialog(true);
+            }}
+            disabled={saving.has(d.id)}
+          >
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
       ),
     },
   ];
@@ -289,6 +339,48 @@ export default function AdminDisponibilitesPage() {
           onPageChange={setPage}
         />
       </AdminCard>
+
+      {/* Dialog suppression */}
+      <Dialog open={deleteDialog} onOpenChange={setDeleteDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Supprimer la disponibilité</DialogTitle>
+            <DialogDescription>
+              {deleteTarget ? (
+                <>
+                  <p className="mb-3">
+                    Êtes-vous sûr de vouloir supprimer la disponibilité
+                    <strong>{deleteTarget.brand} {deleteTarget.format}</strong>
+                    pour le dépôt <strong>{deleteTarget.pointName}</strong> ?
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Cette action est irréversible. La disponibilité sera
+                    définitivement supprimée de la base de données.
+                  </p>
+                </>
+              ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteDialog(false)}>
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                if (deleteTarget) void handleDelete(deleteTarget.id);
+              }}
+              disabled={!deleteTarget || saving.has(deleteTarget.id)}
+            >
+              {saving.has(deleteTarget?.id ?? "") ? (
+                <Loader2 className="size-4 mr-2 animate-spin" />
+              ) : null}
+              Supprimer définitivement
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

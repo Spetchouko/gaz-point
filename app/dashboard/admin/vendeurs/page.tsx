@@ -142,9 +142,10 @@ export default function AdminVendeursPage() {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
 
-  // Modal state for promo access management
+  // Modal state for access management (promo or paid)
   const [promoModalOpen, setPromoModalOpen] = useState(false)
   const [promoAction, setPromoAction] = useState<"reactivate" | "extend" | "grant">("grant")
+  const [accessType, setAccessType] = useState<"promo" | "paid">("promo")
   const [promoAccessId, setPromoAccessId] = useState<string>("")
   const [promoVendorId, setPromoVendorId] = useState<string>("")
   const [promoVendorName, setPromoVendorName] = useState<string>("")
@@ -153,14 +154,19 @@ export default function AdminVendeursPage() {
   const [promoReason, setPromoReason] = useState<string>("")
   const [promoLoading, setPromoLoading] = useState(false)
 
-  const handleOpenPromoAction = useCallback((action: "reactivate" | "extend" | "grant", vendorId: string, vendorName: string, promoAccessId?: string) => {
+  const handleOpenPromoAction = useCallback((action: "reactivate" | "extend" | "grant", vendorId: string, vendorName: string, promoAccessId?: string, initialType: "promo" | "paid" = "promo") => {
     setPromoAction(action)
+    setAccessType(initialType)
     setPromoVendorId(vendorId)
     setPromoVendorName(vendorName)
     setPromoAccessId(promoAccessId || "")
     setPromoDuration(30)
     setPromoPeriodStart("")
-    setPromoReason(action === "grant" ? "Nouvel accès promotionnel" : "Réactivation / prolongation de l'accès promotionnel")
+    setPromoReason(
+      action === "grant"
+        ? (initialType === "paid" ? "Activation manuelle de l'abonnement paye" : "Nouvel acces promotionnel")
+        : "Reactivation / prolongation de l'acces promotionnel"
+    )
     setPromoModalOpen(true)
   }, [])
 
@@ -174,17 +180,30 @@ export default function AdminVendeursPage() {
     try {
       let res: Response
       if (promoAction === "grant") {
-        // Create new promo access
-        res = await fetch("/api/admin/vendors/promo-access", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            vendorId: promoVendorId,
-            durationDays: promoDuration,
-            periodStart: promoPeriodStart || undefined,
-            reason: promoReason || undefined,
-          }),
-        })
+        if (accessType === "paid") {
+          res = await fetch(`/api/admin/vendors/${promoVendorId}/subscription`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              type: "payment",
+              months: Math.max(1, Math.round(promoDuration / 30)),
+              durationDays: promoDuration,
+              reason: promoReason || undefined,
+            }),
+          })
+        } else {
+          // Create new promo access
+          res = await fetch("/api/admin/vendors/promo-access", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              vendorId: promoVendorId,
+              durationDays: promoDuration,
+              periodStart: promoPeriodStart || undefined,
+              reason: promoReason || undefined,
+            }),
+          })
+        }
       } else {
         // Reactivate or extend existing promo access
         if (!promoAccessId) {
@@ -203,19 +222,21 @@ export default function AdminVendeursPage() {
       }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        throw new Error(err.error || `Échec de l'action: ${promoAction}`)
+        throw new Error(err.error || `Echec de l'action: ${promoAction}`)
       }
-      const actionLabels = { grant: "accordé", reactivate: "réactivé", extend: "prolongé" }
-      toast.success(`Accès promotionnel ${actionLabels[promoAction]}`)
+      const actionLabels = { grant: "accorde", reactivate: "reactive", extend: "prolonge" }
+      const typeLabel = accessType === "paid" && promoAction === "grant" ? "Abonnement paye" : "Acces promotionnel"
+      toast.success(`${typeLabel} ${actionLabels[promoAction]}`)
       setPromoModalOpen(false)
       setPromoAction("grant")
+      setAccessType("promo")
       setPromoAccessId("")
       setPromoVendorId("")
       setPromoVendorName("")
       setPromoDuration(30)
       setPromoPeriodStart("")
       setPromoReason("")
-      // Reload vendors to update promo status
+      // Reload vendors to update status
       const params = new URLSearchParams()
       params.set("page", String(page))
       params.set("pageSize", "50")
@@ -388,7 +409,7 @@ export default function AdminVendeursPage() {
         <CardHeader>
           <CardTitle>Vendeurs inscrits</CardTitle>
           <CardDescription>
-            Consultez et gérez les demandes d'approbation des vendeurs et leurs dépôts
+            Consultez et gérez les demandes d&apos;approbation des vendeurs et leurs dépôts
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -434,7 +455,7 @@ export default function AdminVendeursPage() {
                   <th className="text-left py-3 px-4">Vendeur</th>
                   <th className="text-left py-3 px-4">Email</th>
                   <th className="text-left py-3 px-4">Statut approbation</th>
-                  <th className="text-left py-3 px-4">Origine d'activation</th>
+                  <th className="text-left py-3 px-4">Origine d&apos;activation</th>
                   <th className="text-left py-3 px-4">Accès promo</th>
                   <th className="text-left py-3 px-4">Demandé le</th>
                   <th className="text-left py-3 px-4">Points de vente</th>
@@ -480,7 +501,7 @@ export default function AdminVendeursPage() {
                           {(() => {
                             const sub = v.subscription
                             const promo = v.promoAccess
-                            // Déterminer l'origine d'activation
+                            // Déterminer l'origine d&apos;activation
                             if (sub?.status === "active" && sub.activationSource === "payment") {
                               return (
                                 <Badge variant="default" className="text-xs">
@@ -563,40 +584,54 @@ export default function AdminVendeursPage() {
                                 Déjà traité
                               </Button>
                             )}
-                            {/* Promo access actions */}
+                            {/* Access actions */}
                             {isAdminBlocked ? (
                               <Badge variant="destructive" className="text-xs">
-                                Bloqué admin
+                                Bloque admin
                               </Badge>
-                            ) : showReactivate ? (
-                              <Button
-                                variant="default"
-                                size="sm"
-                                onClick={() => handleOpenPromoAction("reactivate", v.id, v.name, promo.id || undefined)}
-                                disabled={saving.has(v.id) || promoLoading}
-                              >
-                                {promoLoading && promoAccessId === promo.id ? <Loader2 className="size-4" /> : <RotateCw className="size-3.5 mr-1" />}
-                                {promo.effectiveStatus === "expired" ? "Réactiver promo" : "Activer promo"}
-                              </Button>
-                            ) : showExtend ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenPromoAction("extend", v.id, v.name, promo.id || undefined)}
-                                disabled={saving.has(v.id) || promoLoading}
-                              >
-                                <Zap className="size-3.5 mr-1" /> Prolonger
-                              </Button>
-                            ) : showGrant ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleOpenPromoAction("grant", v.id, v.name)}
-                                disabled={saving.has(v.id) || promoLoading}
-                              >
-                                <Shield className="size-3.5 mr-1" /> Accorder promo
-                              </Button>
-                            ) : null}
+                            ) : (
+                              <>
+                                {showReactivate ? (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenPromoAction("reactivate", v.id, v.name, promo.id || undefined, "promo")}
+                                    disabled={saving.has(v.id) || promoLoading}
+                                  >
+                                    {promoLoading && promoAccessId === promo.id ? <Loader2 className="size-4" /> : <RotateCw className="size-3.5 mr-1" />}
+                                    {promo.effectiveStatus === "expired" ? "Reactiver promo" : "Activer promo"}
+                                  </Button>
+                                ) : showExtend ? (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenPromoAction("extend", v.id, v.name, promo.id || undefined, "promo")}
+                                    disabled={saving.has(v.id) || promoLoading}
+                                  >
+                                    <Zap className="size-3.5 mr-1" /> Prolonger promo
+                                  </Button>
+                                ) : showGrant ? (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleOpenPromoAction("grant", v.id, v.name, undefined, "promo")}
+                                    disabled={saving.has(v.id) || promoLoading}
+                                  >
+                                    <Shield className="size-3.5 mr-1" /> Accorder promo
+                                  </Button>
+                                ) : null}
+                                {(!v.subscription || v.subscription.status !== "active" || v.subscription.activationSource !== "payment") && (
+                                  <Button
+                                    variant="default"
+                                    size="sm"
+                                    onClick={() => handleOpenPromoAction("grant", v.id, v.name, undefined, "paid")}
+                                    disabled={saving.has(v.id) || promoLoading}
+                                  >
+                                    <CheckCircle2 className="size-3.5 mr-1" /> Activer paye
+                                  </Button>
+                                )}
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -671,31 +706,51 @@ export default function AdminVendeursPage() {
         </div>
       </section>
 
-      {/* Modal de gestion d'accès promotionnel */}
+      {/* Modal de gestion des acces (promo ou paye) */}
       <Dialog open={promoModalOpen} onOpenChange={setPromoModalOpen}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>
               {promoVendorName
                 ? promoAction === "grant"
-                  ? `Accorder accès promo - ${promoVendorName}`
+                  ? (accessType === "paid" ? `Activer abonnement paye - ${promoVendorName}` : `Accorder acces promo - ${promoVendorName}`)
                   : promoAction === "reactivate"
-                    ? `Réactiver accès promo - ${promoVendorName}`
-                    : `Prolonger accès promo - ${promoVendorName}`
-                : "Accès promotionnel"}
+                    ? `Reactiver acces promo - ${promoVendorName}`
+                    : `Prolonger acces promo - ${promoVendorName}`
+                : "Gestion des acces"}
             </DialogTitle>
             <DialogDescription>
               {promoAction === "grant"
-                ? `Accorder un nouvel accès promotionnel à ${promoVendorName}.`
+                ? (accessType === "paid"
+                  ? `Activer manuellement l'abonnement paye pour ${promoVendorName}. Le vendeur verra le message d'abonnement paye actif.`
+                  : `Accorder un nouvel acces promotionnel a ${promoVendorName}. Le vendeur verra le message d'acces promotionnel.`)
                 : promoAction === "reactivate"
-                  ? `Réactiver l'accès promotionnel pour ${promoVendorName}.`
-                  : `Prolonger l'accès promotionnel actif pour ${promoVendorName}.`}
+                  ? `Reactiver l'acces promotionnel pour ${promoVendorName}.`
+                  : `Prolonger l'acces promotionnel actif pour ${promoVendorName}.`}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handlePromoAction}>
             <div className="grid gap-4 py-4">
+              {promoAction === "grant" && (
+                <div>
+                  <Label htmlFor="accessType">Type d'acces *</Label>
+                  <Select value={accessType} onValueChange={(value) => {
+                    const next = (value === "paid" ? "paid" : "promo") as "promo" | "paid"
+                    setAccessType(next)
+                    setPromoReason(next === "paid" ? "Activation manuelle abonnement paye" : "Nouvel acces promotionnel")
+                  }}>
+                    <SelectTrigger id="accessType">
+                      <SelectValue placeholder="Choisir le type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="promo">Acces promo (offert)</SelectItem>
+                      <SelectItem value="paid">Abonnement paye (valide manuellement)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div>
-                <Label htmlFor="promoDuration">Durée (jours) *</Label>
+                <Label htmlFor="promoDuration">Duree (jours) *</Label>
                 <Input
                   id="promoDuration"
                   type="number"
@@ -732,7 +787,11 @@ export default function AdminVendeursPage() {
               </Button>
               <Button type="submit" disabled={promoLoading}>
                 {promoLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
-                {promoAction === "grant" ? "Accorder l'accès" : promoAction === "reactivate" ? "Réactiver l'accès" : "Prolonger l'accès"}
+                {promoAction === "grant"
+                  ? (accessType === "paid" ? "Activer l'abonnement paye" : "Accorder l'acces promo")
+                  : promoAction === "reactivate"
+                    ? "Reactiver l'acces promo"
+                    : "Prolonger l'acces promo"}
               </Button>
             </DialogFooter>
           </form>

@@ -84,7 +84,7 @@ export function DepotDeleteDialog({
         // API vendeur par défaut
         const apiResponse = await requestJson<{ success: boolean; message: string; deleted: unknown } | { error: string }>(
           `/api/depot/${depot.id}`,
-          { method: "DELETE" }
+          { method: "DELETE", credentials: "include" }
         )
         response = "success" in apiResponse
           ? { success: apiResponse.success, message: apiResponse.message }

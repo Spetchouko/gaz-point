@@ -141,7 +141,7 @@ export default function AdminPubliciteModifierPage() {
               <AlertCircle className="size-5 text-destructive" />
               <div>
                 <p className="font-medium text-destructive">{error || "Annonce introuvable"}</p>
-                <p className="text-sm text-muted-foreground mt-1">L'annonce a peut-être été supprimée ou n'existe pas.</p>
+                <p className="text-sm text-muted-foreground mt-1">L&apos;annonce a peut-étre étre supprimée ou n&apos;existe pas.</p>
               </div>
             </div>
           </CardContent>

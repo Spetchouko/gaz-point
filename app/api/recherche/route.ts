@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 import { and, desc, ilike, inArray, or, eq, sql, count, isNotNull, isNull, gt } from "drizzle-orm"
+import type { SQL } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
 import { gasBrandMatches } from "@/lib/gas-brands"
-import { getCurrentUser } from "@/lib/session"
+import { auth } from "@/lib/auth"
 import {
   AD_ATTRIBUTION_COOKIE,
   recordConversionFromRequest,
 } from "@/lib/publicite-attribution"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
 import { RateLimiter } from "@/lib/rate-limit"
-import type { SQL } from "drizzle-orm"
 
 /** Rate limiter recherche : 30 requêtes par minute par IP. */
 const searchRateLimiter = RateLimiter.ipOnly(30, 60_000)
@@ -61,6 +61,7 @@ function isBroadSearch(brand: string | null, format: string | null, zone: string
 /**
  * Récupère les points de vente avec fallback sur les services (échange/vente)
  * quand aucune disponibilité n'est trouvée.
+ * NOTE: LIMIT appliqué pour éviter de charger tous les points en mémoire (C-01 fix).
  */
 async function fetchPointsWithFallback(
   pointConditions: SQL[],
@@ -74,8 +75,8 @@ async function fetchPointsWithFallback(
   userLat: number | null,
   userLng: number | null
 ) {
-  // 1. D'abord, récupérer TOUS les points actifs correspondants (sans limite pour le comptage)
-  const allPoints = await db
+  // 1. D'abord, récupérer les points actifs avec LIMIT (pagination côté SQL)
+  const allPoints = (await db
     .select({
       id: pointDeVente.id,
       name: pointDeVente.name,
@@ -91,7 +92,7 @@ async function fetchPointsWithFallback(
       // Rating fields
       ratingAverage: pointDeVente.ratingAverage,
       ratingCount: pointDeVente.ratingCount,
-      badge: pointDeVente.badge as unknown as PointDeVenteBadge,
+      badge: pointDeVente.badge,
     })
     .from(pointDeVente)
     .where(
@@ -100,6 +101,22 @@ async function fetchPointsWithFallback(
         eq(pointDeVente.isActive, true)
       )
     )
+    .limit(pageSize)) as unknown as Array<{
+    id: string
+    name: string
+    district: string | null
+    address: string | null
+    phone: string | null
+    brands: string[] | null
+    formats: string[] | null
+    deliveryEnabled: boolean
+    deliveryFee: number | null
+    exchangeEnabled: boolean
+    gasSaleEnabled: boolean
+    ratingAverage: number | null
+    ratingCount: number
+    badge: PointDeVenteBadge
+  }>
 
   if (allPoints.length === 0) {
     return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
@@ -109,7 +126,7 @@ async function fetchPointsWithFallback(
   const pointById = new Map(allPoints.map((p) => [p.id, p]))
 
   // 2. Construire les conditions pour les disponibilités
-  const dispoConditions = [inArray(disponibilite.pointId, pointIds)]
+  const dispoConditions: SQL[] = [inArray(disponibilite.pointId, pointIds)]
 
   if (brand) {
     dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
@@ -135,7 +152,7 @@ async function fetchPointsWithFallback(
   const totalCount = Number(totalCountResult[0]?.count ?? 0)
 
   // 4. Récupérer les disponibilités paginées (filtres brand/format déjà en SQL)
-  const reports = await db
+  const reports = (await db
     .select({
       id: disponibilite.id,
       pointId: disponibilite.pointId,
@@ -157,7 +174,23 @@ async function fetchPointsWithFallback(
     .where(dispoWhere!)
     .orderBy(desc(disponibilite.createdAt))
     .limit(pageSize)
-    .offset(offset)
+    .offset(offset)) as unknown as Array<{
+    id: string
+    pointId: string
+    status: string
+    note: string | null
+    quantity: number | null
+    price: number | null
+    format: string | null
+    brand: string | null
+    expiresAt: Date | null
+    createdAt: Date
+    reportedByName: string | null
+    source: string | null
+    delivery: boolean
+    exchange: boolean
+    gasSale: boolean
+  }>
 
   const now = new Date()
   const resultsWithDispo: SearchResult[] = []
@@ -323,8 +356,8 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  const currentUser = await getCurrentUser()
-  if (!currentUser) {
+  const session = await auth.api.getSession({ headers: request.headers })
+  if (!session?.user) {
     return NextResponse.json({ error: "Authentification requise" }, { status: 401 })
   }
 
@@ -353,7 +386,7 @@ export async function GET(request: NextRequest) {
     //   id: randomUUID(),
     //   eventType: "search",
     //   path: "/dashboard/recherches",
-    //   userId: currentUser.id,
+    //   userId: session?.user?.id,
     //   consented: false,
     //   metadata: {
     //     brand: brand?.slice(0, 100) ?? null,
@@ -372,10 +405,10 @@ export async function GET(request: NextRequest) {
   const cacheKey = cacheKeys.search({ scope: "auth", brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
 
   // Try cache (short TTL for availability data)
-  const cached = serverCache.get<any>(cacheKey)
+  const cached = serverCache.get<Record<string, unknown>>(cacheKey)
   if (cached) {
     // Still record history for analytics
-    await recordSearchHistory(cached.totalCount)
+    await recordSearchHistory(Number(cached?.totalCount ?? 0))
     return NextResponse.json({ ...cached, cached: true })
   }
 
@@ -405,7 +438,7 @@ export async function GET(request: NextRequest) {
     )
 
     if (request.cookies.get(AD_ATTRIBUTION_COOKIE)) {
-      await recordConversionFromRequest(request, "search", { userId: currentUser.id })
+      await recordConversionFromRequest(request, "search", { userId: session?.user?.id })
     }
 
     await recordSearchHistory(results.length)

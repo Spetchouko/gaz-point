@@ -252,7 +252,7 @@ export async function PATCH(
     if (body.phone !== undefined) updates.phone = body.phone
     if (body.linkUrl !== undefined) updates.linkUrl = body.linkUrl || null
     if (body.slot !== undefined) updates.slot = slot
-    if (body.status !== undefined && PUBLICITE_STATUSES.includes(body.status as any)) {
+    if (body.status !== undefined && PUBLICITE_STATUSES.includes(body.status)) {
       updates.status = body.status
     }
     if (body.startAt !== undefined) updates.startAt = body.startAt ? new Date(body.startAt) : null

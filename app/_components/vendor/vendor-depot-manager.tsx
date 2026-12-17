@@ -117,12 +117,8 @@ export function VendorDepotManager({
         if (form.deliveryEnabled && isNaN(Number(form.deliveryFee))) {
           return "Les frais de livraison doivent être un nombre valide."
         }
-        if (form.exchangeEnabled && form.exchangeFee.trim() && (!Number.isInteger(Number(form.exchangeFee)) || Number(form.exchangeFee) < 0)) {
-          return "Le prix du service d'échange doit être un nombre entier valide."
-        }
-        if (form.gasSaleEnabled && form.gasSaleFee.trim() && (!Number.isInteger(Number(form.gasSaleFee)) || Number(form.gasSaleFee) < 0)) {
-          return "Le prix du service de vente de gaz doit être un nombre entier valide."
-        }
+        return null
+      default:
         return null
     }
   }
@@ -298,7 +294,7 @@ export function VendorDepotManager({
     } finally {
       setSaving(false)
     }
-  })
+  }, [currentStep, form, validateStep, isCreation, depotId, router])
 
 
   // ---------- En-tête de navigation ----------
@@ -391,11 +387,10 @@ export function VendorDepotManager({
                       className="flex items-center gap-1.5 rounded-lg border p-1 bg-card hover:bg-primary/5 transition-colors"
                     >
                       <Select
-                        className="min-w-[140px]"
                         value={brand}
                         onValueChange={(value) => updateBrand(index, typeof value === "string" ? value : "")}
                       >
-                        <SelectTrigger className="h-9 text-sm w-full">
+                        <SelectTrigger className="min-w-[140px] h-9 text-sm w-full">
                           <SelectValue placeholder="Marque" />
                         </SelectTrigger>
                         <SelectContent>
@@ -441,11 +436,10 @@ export function VendorDepotManager({
                       className="flex items-center gap-1.5 rounded-lg border p-1 bg-card hover:bg-primary/5 transition-colors"
                     >
                       <Select
-                        className="min-w-[140px]"
                         value={fmt}
                         onValueChange={(value) => updateFormat(index, typeof value === "string" ? value : "")}
                       >
-                        <SelectTrigger className="h-9 text-sm w-full">
+                        <SelectTrigger className="min-w-[140px] h-9 text-sm w-full">
                           <SelectValue placeholder="Grammage" />
                         </SelectTrigger>
                         <SelectContent>
@@ -535,7 +529,7 @@ export function VendorDepotManager({
                     <Label className="text-xs">Activer la livraison</Label>
                     <Switch
                       checked={form.deliveryEnabled}
-                      onValueChange={(value) => setForm(prev => ({ ...prev, deliveryEnabled: value }))}
+                      onCheckedChange={(value) => setForm(prev => ({ ...prev, deliveryEnabled: value }))}
                     />
                   </div>
                   <div>

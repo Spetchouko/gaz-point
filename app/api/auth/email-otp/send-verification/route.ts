@@ -36,9 +36,9 @@ function generateLinkToken(): string {
  * Log de diagnostic structuré pour tracer l'envoi OTP.
  * Ne journalise jamais le code OTP, le mot de passe ou les identifiants secrets.
  */
-function logDiag(step: string, details: Record<string, unknown> = {}) {
+function logDiag(step: string) {
   const timestamp = new Date().toISOString()
-  console.log(`[OTP-DIAG] ${timestamp} | ${step}`, JSON.stringify(details))
+  console.log(`[OTP-DIAG] ${timestamp} | ${step}`)
 }
 
 /**
@@ -85,14 +85,14 @@ export async function POST(req: NextRequest) {
     // Anti-enumeration : on repond « ok » sans rien envoyer si le compte est
     // inconnu ou deja verifie (aucune fuite d'information sur les comptes).
     if (!account || account.emailVerified) {
-      logDiag("SKIP_SEND", { email, reason: !account ? "unknown_account" : "already_verified" })
+      logDiag("SKIP_SEND")
       const response = getOtpSendPublicResponse(
         account ? "already_verified" : "unknown"
       )
       return NextResponse.json(response.body, { status: response.status })
     }
 
-    logDiag("ACCOUNT_FOUND", { email, userId: account.id, emailVerified: account.emailVerified })
+    logDiag("ACCOUNT_FOUND")
 
     // 2) Limitation serveur : un seul envoi toutes les 60 s, aligne sur l'UI.
     const now = new Date()
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
         (now.getTime() - new Date(recent.createdAt).getTime()) / 1000
       )
       const remaining = Math.max(1, RESEND_COOLDOWN_SECONDS - elapsed)
-      logDiag("RATE_LIMITED", { email, elapsed, remaining })
+      logDiag("RATE_LIMITED")
 
       // Le cooldown ne doit pas devenir un oracle permettant de distinguer
       // un compte existant d'une adresse inconnue.
@@ -127,14 +127,14 @@ export async function POST(req: NextRequest) {
 
     // 3) Invalide les eventuels anciens codes et anciens jetons de lien.
     await db.delete(verification).where(eq(verification.identifier, identifier))
-    logDiag("CLEANED_OLD_OTP", { email })
+    logDiag("CLEANED_OLD_OTP")
 
     // 4) Genere + stocke un nouveau code a 6 chiffres (stockage hache).
-    logDiag("GENERATING_OTP", { email })
+    logDiag("GENERATING_OTP")
     const code = await auth.api.createVerificationOTP({
       body: { email, type: "email-verification" },
     })
-    logDiag("OTP_GENERATED", { email, codeLength: code?.length ?? 0 })
+    logDiag("OTP_GENERATED")
 
     // 5) Genere et stocke un jeton de verification par lien direct (methode B).
     const linkToken = generateLinkToken()
@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
       createdAt: now,
       updatedAt: now,
     })
-    logDiag("LINK_TOKEN_STORED", { email, tokenPrefix: linkToken.slice(0, 8) })
+    logDiag("LINK_TOKEN_STORED")
 
     // 6) Construit le lien de verification directe.
     const verificationLink = buildVerificationLink(
@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
 
     // 7) Envoi effectif. On confirme le succès QUE si l'envoi a reussi.
     try {
-      logDiag("SENDING_EMAIL", { email, isResend })
+      logDiag("SENDING_EMAIL")
       if (isResend) {
         await sendVerificationEmailResend({
           email,
@@ -173,10 +173,10 @@ export async function POST(req: NextRequest) {
           verificationLink,
         })
       }
-      logDiag("EMAIL_SENT_OK", { email, isResend })
+      logDiag("EMAIL_SENT_OK")
     } catch (emailError) {
       const errMsg = emailError instanceof Error ? emailError.message : String(emailError)
-      logDiag("EMAIL_SEND_FAILED", { email, error: errMsg })
+      logDiag("EMAIL_SEND_FAILED")
       // Nettoie le code et le jeton non delivres : l'utilisateur peut reessayer immediatement.
       await db
         .delete(verification)
@@ -200,7 +200,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(response.body, { status: response.status })
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err)
-    logDiag("UNEXPECTED_ERROR", { error: errMsg })
+    logDiag("UNEXPECTED_ERROR")
     console.error("[send-verification] error:", err)
     return NextResponse.json(
       { error: { message: "Une erreur inattendue est survenue." } },

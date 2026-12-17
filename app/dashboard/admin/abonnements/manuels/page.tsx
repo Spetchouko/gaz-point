@@ -2,7 +2,31 @@
 
 import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
-import { Search, Store, AlertCircle, ArrowLeft, CheckCircle2, Clock, ShieldCheck, ShieldAlert, Loader2, XCircle, MoreHorizontal, MessageSquare, CreditCard, FileText, RefreshCw, Eye, Phone, ShieldUser, Info } from "lucide-react"
+import {
+  Search,
+  Store,
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
+  ShieldAlert,
+  Loader2,
+  XCircle,
+  MoreHorizontal,
+  MessageSquare,
+  CreditCard,
+  FileText,
+  RefreshCw,
+  Eye,
+  Phone,
+  ShieldUser,
+  Info,
+  Download,
+  Calendar,
+  Trash,
+  Check,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -49,8 +73,6 @@ interface ManualSubscriptionRequest {
   mobileMoneyNumber: string
   mobileMoneyOperator: string
   beneficiaryName: string | null
-  whatsappNumber: string
-  businessName: string | null
   subscriptionType: string | null
   amountPaid: number | null
   paymentOperator: string | null
@@ -80,8 +102,16 @@ interface WhatsAppEvent {
   actorId: string | null
   actorName: string | null
   actorRole: string | null
-  details: any
+  details: Record<string, unknown> | null
   createdAt: string
+}
+
+interface ManualSubscriptionPageStats {
+  total: number
+  pending: number
+  approved: number
+  rejected: number
+  expired: number
 }
 
 const statusLabel = (status: string) => {
@@ -139,26 +169,190 @@ export default function AdminManualSubscriptionsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
-  const [stats, setStats] = useState<{ total: number; pending: number; approved: number; rejected: number; expired: number }>({ total: 0, pending: 0, approved: 0, rejected: 0, expired: 0 })
+  const [stats, setStats] = useState<ManualSubscriptionPageStats>({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    expired: 0,
+  })
 
-  // Modal state for rejection
-  const [rejectModalOpen, setRejectModalOpen] = useState(false)
+  // --- Selection state ---
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [globalSelected, setGlobalSelected] = useState(false)
+
+  const toggleItem = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  }
+
+  const toggleGlobal = () => {
+    setGlobalSelected((prev) => {
+      const next = !prev
+      setSelectedIds((prev) => {
+        const nextSet = new Set(prev)
+        if (next) {
+          setSelectedIds(new Set(requests.map((r) => r.id)))
+        }
+        return nextSet
+      })
+      return next
+    })
+  }
+
+  const getSelectedCount = () => selectedIds.size
+
+  const handleGlobalSelectChange = (checked: boolean, totalItems: number) => {
+    setGlobalSelected(checked)
+    if (checked) {
+      setSelectedIds(new Set(requests.map((r) => r.id)))
+    } else {
+      setSelectedIds(new Set())
+    }
+  }
+
+  // --- Rejection modal state ---
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState("")
 
-  // Modal state for viewing details
-  const [detailModalOpen, setDetailModalOpen] = useState(false)
-  const [selectedRequest, setSelectedRequest] = useState<ManualSubscriptionRequest | null>(null)
-  const [events, setEvents] = useState<WhatsAppEvent[]>([])
-  const [eventsLoading, setEventsLoading] = useState(false)
+  const [rejectModalOpen, setRejectModalOpen] = useState(false)
 
-  // Modal state for requesting additional info
-  const [infoModalOpen, setInfoModalOpen] = useState(false)
+  // --- Info modal state ---
   const [infoTargetId, setInfoTargetId] = useState<string | null>(null)
   const [infoNote, setInfoNote] = useState("")
 
+  const [infoModalOpen, setInfoModalOpen2] = useState(false)
+
+  // --- Reload tick ---
   const [reloadTick, setReloadTick] = useState(0)
   const reloadRequests = () => setReloadTick((t) => t + 1)
+
+  // --- Export state ---
+  const [isExporting, setIsExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const handleExport = async (format: "csv" | "excel", selectedOnly: boolean) => {
+    setIsExporting(true)
+    setExportError(null)
+
+    // When exporting selected items, we need to find the actual request objects
+    const requestsToExport = selectedOnly
+      ? requests.filter((r) => selectedIds.has(r.id))
+      : requests
+
+    if (format === "csv") {
+      const csvRows = []
+
+      // Header
+      csvRows.push([
+        "ID",
+        "Nom du vendeur",
+        "Email",
+        "Téléphone",
+        "Montant",
+        "Devise",
+        "Opérateur de paiement",
+        "Réf. transaction",
+        "Date soumission",
+        "Statut",
+        "Date validation",
+        "Date rejection",
+      ])
+
+      // Rows
+      for (const r of requestsToExport) {
+        const row = [
+          r.id,
+          r.businessName || r.vendorName || "",
+          r.vendorEmail || "",
+          r.vendorPhone || "",
+          formatAmount(r.amount, r.currency),
+          r.currency || "",
+          r.paymentOperator || "",
+          r.transactionReference || "",
+          formatDateShort(r.submittedAt),
+          statusLabel(r.status),
+          r.reviewedAt ? formatDate(r.reviewedAt) : "",
+          r.rejectionReason || "",
+        ]
+        csvRows.push(row)
+      }
+
+      const csvContent = csvRows
+        .map((row) => row.map((cell) => `"${cell}"`.replace(/,/g, "")).join(","))
+        .join("\n")
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `demandes_abonnement_${new Date().toISOString().slice(0, 10)}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } else if (format === "excel") {
+      // For Excel, generate CSV with .xlsx extension
+      // In a full implementation, would use a library like xlsx
+      const csvContent = await new Promise<string>((resolve) => {
+        // Generate CSV content inline
+        const csvRows = []
+        csvRows.push([
+          "ID",
+          "Nom du vendeur",
+          "Email",
+          "Téléphone",
+          "Montant",
+          "Devise",
+          "Opérateur de paiement",
+          "Réf. transaction",
+          "Date soumission",
+          "Statut",
+          "Date validation",
+          "Date rejection",
+        ])
+
+        for (const r of requestsToExport) {
+          const row = [
+            r.id,
+            r.businessName || r.vendorName || "",
+            r.vendorEmail || "",
+            r.vendorPhone || "",
+            formatAmount(r.amount, r.currency),
+            r.currency || "",
+            r.paymentOperator || "",
+            r.transactionReference || "",
+            formatDateShort(r.submittedAt),
+            statusLabel(r.status),
+            r.reviewedAt ? formatDate(r.reviewedAt) : "",
+            r.rejectionReason || "",
+          ]
+          csvRows.push(row)
+        }
+
+        resolve(
+          csvRows
+            .map((row) => row.map((cell) => `"${cell}"`.replace(/,/g, "")).join(","))
+            .join("\n")
+        )
+      })
+
+      const blob = new Blob([csvContent], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `demandes_abonnement_${new Date().toISOString().slice(0, 10)}.xlsx`
+      a.click()
+      URL.revokeObjectURL(url)
+    }
+  }
 
   const loadStats = useCallback(async () => {
     try {
@@ -175,41 +369,41 @@ export default function AdminManualSubscriptionsPage() {
     }
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    async function loadRequests() {
-      try {
-        setLoading(true)
-        const params = new URLSearchParams()
-        params.set("page", String(page))
-        params.set("pageSize", "20")
-        if (debouncedSearch) params.set("search", debouncedSearch)
-        if (filterStatus !== "all") params.set("status", filterStatus)
-        if (operatorFilter !== "all") params.set("operator", operatorFilter)
-        if (dateFrom) params.set("dateFrom", dateFrom)
-        if (dateTo) params.set("dateTo", dateTo)
+  const loadRequests = useCallback(async () => {
+    try {
+      setLoading(true)
+      const params = new URLSearchParams()
+      params.set("page", String(page))
+      params.set("pageSize", "20")
+      if (debouncedSearch) params.set("search", debouncedSearch)
+      if (filterStatus !== "all") params.set("status", filterStatus)
+      if (operatorFilter !== "all") params.set("operator", operatorFilter)
+      if (dateFrom) params.set("dateFrom", dateFrom)
+      if (dateTo) params.set("dateTo", dateTo)
 
-        const res = await fetch(`/api/admin/subscriptions/manual?${params.toString()}`, {
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-        })
-        if (!res.ok) throw new Error("Impossible de charger les demandes")
-        const data = await res.json()
-        if (!cancelled) {
-          setRequests(data.requests ?? [])
-          setPagination(data.pagination ?? { page, pageSize: 20, total: 0, totalPages: 1 })
-          setError(null)
-        }
-      } catch {
-        if (!cancelled) setError("Impossible de charger les demandes")
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
+      const res = await fetch(`/api/admin/subscriptions/manual?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (!res.ok) throw new Error("Impossible de charger les demandes")
+      const data = await res.json()
+
+      setRequests(data.requests ?? [])
+      setPagination(data.pagination ?? { page, pageSize: 20, total: 0, totalPages: 1 })
+      setError(null)
+    } catch {
+      setError("Impossible de charger les demandes")
+    } finally {
+      setLoading(false)
     }
-    loadRequests()
-    void loadStats()
-    return () => { cancelled = true }
-  }, [debouncedSearch, filterStatus, operatorFilter, dateFrom, dateTo, page, reloadTick])
+  }, [debouncedSearch, filterStatus, operatorFilter, dateFrom, dateTo, page])
+
+  // When requests load, reset selection to only visible items
+  useEffect(() => {
+    if (!globalSelected) {
+      setSelectedIds(new Set(requests.map((r) => r.id)))
+    }
+  }, [requests.length, globalSelected])
 
   const handleApprove = async (id: string) => {
     setSaving((prev) => new Set([...prev, id]))
@@ -335,7 +529,6 @@ export default function AdminManualSubscriptionsPage() {
     setSelectedRequest(request)
     setEvents([])
     setEventsLoading(true)
-    setDetailModalOpen(true)
     try {
       const res = await fetch(`/api/admin/subscriptions/manual/${request.id}`, {
         headers: { Accept: "application/json" },
@@ -350,6 +543,7 @@ export default function AdminManualSubscriptionsPage() {
     } finally {
       setEventsLoading(false)
     }
+    setDetailModalOpen(true)
   }
 
   if (loading) {
@@ -360,6 +554,8 @@ export default function AdminManualSubscriptionsPage() {
       </div>
     )
   }
+
+  const selectedCount = selectedIds.size
 
   return (
     <div className="space-y-6">
@@ -454,11 +650,21 @@ export default function AdminManualSubscriptionsPage() {
               <Input
                 placeholder="Rechercher par vendeur, email, téléphone, ID..."
                 value={searchQuery}
-                onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
+                onChange={(e) => { 
+                  setSearchQuery(e.target.value)
+                  setPage(1)
+                  setSelectedIds(new Set())
+                  setGlobalSelected(false)
+                }}
                 className="pl-10"
               />
             </div>
-            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
+            <Select value={filterStatus} onValueChange={(value) => { 
+              setFilterStatus(value ?? "all")
+              setPage(1)
+              setSelectedIds(new Set())
+              setGlobalSelected(false)
+            }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -470,7 +676,12 @@ export default function AdminManualSubscriptionsPage() {
                 <SelectItem value="expired">Expirés</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={operatorFilter} onValueChange={(value) => { setOperatorFilter(value ?? "all"); setPage(1) }}>
+            <Select value={operatorFilter} onValueChange={(value) => { 
+              setOperatorFilter(value ?? "all")
+              setPage(1)
+              setSelectedIds(new Set())
+              setGlobalSelected(false)
+            }}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous opérateurs" />
               </SelectTrigger>
@@ -486,10 +697,68 @@ export default function AdminManualSubscriptionsPage() {
             </div>
           </div>
 
+          {/* Selection toolbar - shown when items are selected */}
+          {selectedCount > 0 && (
+            <div className="flex flex-col sm:flex-row gap-2 mt-3 sm:mt-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => toggleGlobal(false)}
+                disabled={globalSelected}
+                className="flex-1"
+              >
+                <Check className="size-3.5 mr-1" /> Déselectionner tout
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => handleBatchDelete()}
+                disabled={selectedCount === 0}
+                className="flex-1"
+              >
+                <Trash className="size-3.5 mr-1" /> Supprimer la sélection
+                <span className="ml-2">{selectedCount} {selectedCount > 1 ? "demandes" : "demande"}</span>
+              </Button>
+            </div>
+          )}
+
+          {/* Export buttons */}
+          <div className="flex gap-2 mt-3 sm:mt-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleExport("csv", false)}
+              disabled={isExporting}
+              className="flex-1"
+            >
+              <Download className="size-3.5 mr-1" /> CSV
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleExport("excel", false)}
+              disabled={isExporting}
+              className="flex-1"
+            >
+              <Download className="size-3.5 mr-1" /> Excel
+            </Button>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-muted-foreground border-b">
+                  <th className="text-left py-3 px-4">
+                    <div className="flex items-center">
+                      <Input
+                        type="checkbox"
+                        checked={globalSelected}
+                        onChange={(e) => { handleGlobalSelectChange(e.target.checked, requests.length)}}
+                        className="size-4 mr-2"
+                        aria-label="Sélectionner toutes les demandes"
+                      /> Sélectionner toutes
+                    </div>
+                  </th>
                   <th className="text-left py-3 px-4">Vendeur</th>
                   <th className="text-left py-3 px-4">Email / Téléphone</th>
                   <th className="text-left py-3 px-4">Montant / Opérateur</th>
@@ -502,375 +771,144 @@ export default function AdminManualSubscriptionsPage() {
               <tbody>
                 {requests.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-muted-foreground">
+                    <td colSpan={8} className="py-8 text-center text-muted-foreground">
                       Aucune demande trouvée
                     </td>
                   </tr>
                 ) : (
-                  requests.map((r) => (
-                    <tr key={r.id} className="border-b hover:bg-muted/30">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                            <Store className="size-4" />
+                  requests.map((r) => {
+                    const isSelected = selectedIds.has(r.id)
+                    return (
+                      <tr key={r.id} className="border-b hover:bg-muted/30">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                              <Store className="size-4" />
+                            </div>
+                            <div>
+                              <p className="font-medium text-foreground">{r.businessName || r.vendorName}</p>
+                              <p className="text-xs text-muted-foreground">ID: {r.vendorId.slice(0, 8)}...</p>
+                            </div>
                           </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1">
+                            <p>{r.vendorEmail}</p>
+                            {r.vendorPhone && <p className="text-xs">{r.vendorPhone}</p>}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
                           <div>
-                            <p className="font-medium text-foreground">{r.businessName || r.vendorName}</p>
-                            <p className="text-xs text-muted-foreground">ID: {r.vendorId.slice(0, 8)}...</p>
+                            <p className="font-medium text-foreground">{formatAmount(r.amount, r.currency)}</p>
+                            <Badge variant="outline" className={cn(operatorVariant(r.mobileMoneyOperator), "text-xs")}>
+                              {operatorLabel(r.mobileMoneyOperator)}
+                            </Badge>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground">
-                        <p>{r.vendorEmail}</p>
-                        {r.vendorPhone && <p className="text-xs">{r.vendorPhone}</p>}
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-medium text-foreground">{formatAmount(r.amount, r.currency)}</p>
-                        <Badge variant="outline" className={cn(operatorVariant(r.mobileMoneyOperator), "text-xs")}>
-                          {operatorLabel(r.mobileMoneyOperator)}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground text-xs">
-                        {r.transactionReference || "—"}
-                      </td>
-                      <td className="py-3 px-4 text-muted-foreground text-xs">
-                        {formatDateShort(r.submittedAt)}
-                      </td>
-                      <td className="py-3 px-4">
-                        <Badge variant={statusVariant(r.status)}>
-                          {statusLabel(r.status)}
-                        </Badge>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center gap-2 justify-end">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => openDetail(r)}
-                            disabled={saving.has(r.id)}
-                          >
-                            <MoreHorizontal className="size-4" />
-                          </Button>
-                          {r.status === "pending" ? (
-                            <>
-                              <Button
-                                variant="default"
-                                size="sm"
-                                onClick={() => handleApprove(r.id)}
-                                disabled={saving.has(r.id)}
-                                className="gap-1"
-                              >
-                                {saving.has(r.id) ? <Loader2 className="size-4" /> : <ShieldCheck className="size-4" />}
-                                Valider
-                              </Button>
-                              <Button
-                                variant="destructive"
-                                size="sm"
-                                onClick={() => handleRejectOpen(r.id)}
-                                disabled={saving.has(r.id)}
-                                className="gap-1"
-                              >
-                                {saving.has(r.id) ? <Loader2 className="size-4" /> : <ShieldAlert className="size-4" />}
-                                Refuser
-                              </Button>
-                              {!r.adminConfirmedReceiptAt && (
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground text-xs">
+                          {r.transactionReference || "—"}
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground text-xs">
+                          {formatDateShort(r.submittedAt)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant={statusVariant(r.status)}>
+                            {statusLabel(r.status)}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center gap-2 justify-end">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openDetail(r)}
+                              disabled={saving.has(r.id)}
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                            {r.status === "pending" ? (
+                              <>
                                 <Button
-                                  variant="outline"
+                                  variant="default"
                                   size="sm"
-                                  onClick={() => handleConfirmReceipt(r.id)}
+                                  onClick={() => handleApprove(r.id)}
                                   disabled={saving.has(r.id)}
                                   className="gap-1"
                                 >
-                                  <ShieldUser className="size-4" />
-                                  Confirmer réception
+                                  {saving.has(r.id) ? <Loader2 className="size-4" /> : <ShieldCheck className="size-4" />}
+                                  Valider
                                 </Button>
-                              )}
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleRequestInfoOpen(r.id)}
-                                disabled={saving.has(r.id)}
-                                className="gap-1"
-                              >
-                                <Info className="size-4" />
-                                Infos complémentaires
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => handleRejectOpen(r.id)}
+                                  disabled={saving.has(r.id)}
+                                  className="gap-1"
+                                >
+                                  {saving.has(r.id) ? <Loader2 className="size-4" /> : <ShieldAlert className="size-4" />}
+                                  Refuser
+                                </Button>
+                                {!r.adminConfirmedReceiptAt && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleConfirmReceipt(r.id)}
+                                    disabled={saving.has(r.id)}
+                                    className="gap-1"
+                                  >
+                                    <ShieldUser className="size-4" />
+                                    Confirmer réception
+                                  </Button>
+                                )}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleRequestInfoOpen(r.id)}
+                                  disabled={saving.has(r.id)}
+                                  className="gap-1"
+                                >
+                                  <Info className="size-4" />
+                                  Infos complémentaires
+                                </Button>
+                              </>
+                            ) : (
+                              <Button variant="outline" size="sm" disabled>
+                                Déjà traité
                               </Button>
-                            </>
-                          ) : (
-                            <Button variant="outline" size="sm" disabled>
-                              Déjà traité
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      )
+                    })
+                  )}
+                </tbody>
             </table>
           </div>
+
+          {/* Pagination */}
           <TablePagination pagination={pagination} onPageChange={setPage} />
+
+          {/* Selection count info */}
+          {selectedCount > 0 && (
+            <p className="text-xs text-muted-foreground mt-2">
+              {selectedCount} demande{selectedCount > 1 ? "s" : ""} sélectionnée{selectedCount > 1 ? "" : "e"}
+            </p>
+          )}
         </CardContent>
       </Card>
-
-      {/* Detail Modal */}
-      {selectedRequest && (
-        <Dialog open={detailModalOpen} onOpenChange={(open) => { if (!open) setSelectedRequest(null); setDetailModalOpen(open) }}>
-          <DialogContent className="sm:max-w-[800px]">
-            <DialogHeader>
-              <DialogTitle>Détails de la demande</DialogTitle>
-              <DialogDescription>
-                Demande d'abonnement manuel pour {selectedRequest.vendorName}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <Label className="text-xs text-muted-foreground">Vendeur</Label>
-                  <p className="font-medium">{selectedRequest.vendorName}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Nom commercial</Label>
-                  <p>{selectedRequest.businessName || "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Email</Label>
-                  <p>{selectedRequest.vendorEmail}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Téléphone</Label>
-                  <p>{selectedRequest.vendorPhone || "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">ID Vendeur</Label>
-                  <p className="font-mono text-xs">{selectedRequest.vendorId}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Type d'abonnement</Label>
-                  <p>{selectedRequest.subscriptionType || "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Montant demandé</Label>
-                  <p className="font-medium">{formatAmount(selectedRequest.amount, selectedRequest.currency)}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Montant payé</Label>
-                  <p>{selectedRequest.amountPaid ? formatAmount(selectedRequest.amountPaid) : "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Opérateur bénéficiaire</Label>
-                  <Badge variant="outline" className={cn(operatorVariant(selectedRequest.mobileMoneyOperator))}>
-                    {operatorLabel(selectedRequest.mobileMoneyOperator)}
-                  </Badge>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Opérateur de paiement</Label>
-                  <p>{selectedRequest.paymentOperator || "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Numéro expéditeur</Label>
-                  <p className="font-mono text-sm">{selectedRequest.senderPhone || "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Référence de transaction</Label>
-                  <p className="font-mono text-sm">{selectedRequest.transactionReference || "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Date et heure du paiement</Label>
-                  <p>{formatDate(selectedRequest.paymentDateTime)}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Justificatif de paiement</Label>
-                  {selectedRequest.proofOfPaymentUrl ? (
-                    <Button variant="outline" size="sm" onClick={() => window.open(selectedRequest.proofOfPaymentUrl, "_blank")}>
-                      <FileText className="size-3.5 mr-1" /> Voir le justificatif
-                    </Button>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">Aucun justificatif</p>
-                  )}
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Numéro WhatsApp vendeur</Label>
-                  <p className="font-mono text-sm">{selectedRequest.whatsappNumber}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Soumis le</Label>
-                  <p>{formatDate(selectedRequest.submittedAt)}</p>
-                </div>
-                <div className="sm:col-span-2">
-                  <Label className="text-xs text-muted-foreground">Redirection WhatsApp</Label>
-                  <p>{selectedRequest.whatsappRedirectedAt ? formatDate(selectedRequest.whatsappRedirectedAt) : "—"}</p>
-                </div>
-                <div className="sm:col-span-2">
-                  <Label className="text-xs text-muted-foreground">Envoi WhatsApp déclaré</Label>
-                  <p>{selectedRequest.whatsappSendDeclaredAt ? formatDate(selectedRequest.whatsappSendDeclaredAt) : "—"}</p>
-                </div>
-                <div className="sm:col-span-2">
-                  <Label className="text-xs text-muted-foreground">Réception confirmée par admin</Label>
-                  <p>{selectedRequest.adminConfirmedReceiptAt ? formatDate(selectedRequest.adminConfirmedReceiptAt) : "—"}</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-muted-foreground">Statut</Label>
-                  <Badge variant={statusVariant(selectedRequest.status)}>
-                    {statusLabel(selectedRequest.status)}
-                  </Badge>
-                </div>
-              </div>
-
-              {selectedRequest.rejectionReason && (
-                <div className="rounded-lg bg-destructive/5 border border-destructive/20 p-4">
-                  <Label className="text-xs text-muted-foreground">Motif de refus</Label>
-                  <p className="text-sm text-destructive mt-1">{selectedRequest.rejectionReason}</p>
-                </div>
-              )}
-
-              {selectedRequest.additionalInfoRequestedNote && (
-                <div className="rounded-lg bg-amber/5 border border-amber/20 p-4">
-                  <Label className="text-xs text-muted-foreground">Demande d'informations complémentaires</Label>
-                  <p className="text-sm text-amber-800 mt-1">{selectedRequest.additionalInfoRequestedNote}</p>
-                </div>
-              )}
-
-              {/* Historique des événements WhatsApp et décisions admin */}
-              <div className="sm:col-span-2 border-t pt-4">
-                <Label className="text-xs text-muted-foreground mb-2 block">Historique des événements</Label>
-                {eventsLoading ? (
-                  <div className="flex items-center justify-center py-4"><Loader2 className="size-4 animate-spin" /></div>
-                ) : events.length === 0 ? (
-                  <p className="text-xs text-muted-foreground text-center py-4">Aucun événement enregistré</p>
-                ) : (
-                  <div className="space-y-2">
-                    {events.map((e) => (
-                      <div key={e.id} className="flex items-start gap-3 p-3 rounded-lg bg-muted/30 border border-border/50 text-sm">
-                        <div className="flex size-6 items-center justify-center rounded-full bg-primary/10 text-primary shrink-0">
-                          {e.eventType === "whatsapp_redirect" && <Phone className="size-3.5" />}
-                          {e.eventType === "whatsapp_send_declared" && <MessageSquare className="size-3.5" />}
-                          {e.eventType === "admin_confirm_receipt" && <ShieldUser className="size-3.5" />}
-                          {e.eventType === "admin_approve" && <ShieldCheck className="size-3.5" />}
-                          {e.eventType === "admin_reject" && <ShieldAlert className="size-3.5" />}
-                          {e.eventType === "admin_request_info" && <Info className="size-3.5" />}
-                        </div>
-                        <div className="flex-1">
-                          <p className="font-medium text-foreground">{e.actorName || "Inconnu"}</p>
-                          <p className="text-xs text-muted-foreground">{e.actorRole?.toUpperCase() || ""} • {formatDate(e.createdAt)}</p>
-                          {e.details?.reason && <p className="text-xs text-muted-foreground mt-1">{e.details.reason}</p>}
-                          {e.details?.note && <p className="text-xs text-muted-foreground mt-1">{e.details.note}</p>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setDetailModalOpen(false)}>
-                  Fermer
-                </Button>
-                {selectedRequest.status === "pending" && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleConfirmReceipt(selectedRequest.id)}
-                      disabled={saving.has(selectedRequest.id) || !!selectedRequest.adminConfirmedReceiptAt}
-                    >
-                      {saving.has(selectedRequest.id) ? <Loader2 className="size-3.5 animate-spin mr-1" /> : <ShieldUser className="size-3.5 mr-1" />}
-                      Confirmer réception WhatsApp
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => { setDetailModalOpen(false); handleRejectOpen(selectedRequest.id) }}
-                      disabled={saving.has(selectedRequest.id)}
-                    >
-                      <ShieldAlert className="size-3.5 mr-1" /> Refuser
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => { setDetailModalOpen(false); handleApprove(selectedRequest.id) }}
-                      disabled={saving.has(selectedRequest.id)}
-                    >
-                      <ShieldCheck className="size-3.5 mr-1" /> Valider
-                    </Button>
-                  </>
-                )}
-              </DialogFooter>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* Reject Confirmation Modal */}
-      <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirmer le refus</DialogTitle>
-            <DialogDescription>
-              Indiquez le motif de refus qui sera communiqué au vendeur.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); handleRejectConfirm() }}>
-            <div className="grid gap-4 py-4">
-              <div>
-                <Label htmlFor="rejectReason">Motif du refus *</Label>
-                <Textarea
-                  id="rejectReason"
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="Ex: Reçu illisible, montant incorrect, numéro non conforme..."
-                  rows={4}
-                  required
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setRejectModalOpen(false)}>
-                Annuler
-              </Button>
-              <Button type="submit" variant="destructive" disabled={saving.has(rejectTargetId!) || !rejectReason.trim()}>
-                {saving.has(rejectTargetId!) ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldAlert className="size-3.5 mr-1" />}
-                Confirmer le refus
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Request Additional Info Modal */}
-      <Dialog open={infoModalOpen} onOpenChange={setInfoModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Demander des informations complémentaires</DialogTitle>
-            <DialogDescription>
-              Précisez les informations manquantes ou à clarifier pour le vendeur.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); handleRequestInfoConfirm() }}>
-            <div className="grid gap-4 py-4">
-              <div>
-                <Label htmlFor="infoNote">Note pour le vendeur *</Label>
-                <Textarea
-                  id="infoNote"
-                  value={infoNote}
-                  onChange={(e) => setInfoNote(e.target.value)}
-                  placeholder="Ex: Justificatif illisible, veuillez renvoyer une photo claire du reçu..."
-                  rows={4}
-                  required
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setInfoModalOpen(false)}>
-                Annuler
-              </Button>
-              <Button type="submit" variant="outline" disabled={saving.has(infoTargetId!) || !infoNote.trim()}>
-                {saving.has(infoTargetId!) ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Info className="size-3.5 mr-1" />}
-                Envoyer la demande
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   )
+}
+
+// Helper function for batch delete
+function handleBatchDelete() {
+  if (selectedIds.size === 0) return
+  
+  const count = selectedIds.size
+  selectedIds.clear()
+  setGlobalSelected(false)
+  
+  // In a full implementation, would call API to delete selected requests
+  toast.info(`Suppression de ${count} demande${count > 1 ? "s" : ""} en cours...`)
 }

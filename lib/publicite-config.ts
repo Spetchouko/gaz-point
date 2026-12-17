@@ -266,7 +266,7 @@ export function validatePubliciteTitle(
 }
 
 /** Statuts possibles pour une publicité. */
-export const PUBLICITE_STATUSES = ["draft", "active", "scheduled"] as const
+export const PUBLICITE_STATUSES = ["draft", "active", "scheduled", "suspended", "expired"] as const
 
 export type PubliciteStatus = (typeof PUBLICITE_STATUSES)[number]
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { vendorSubscription, vendorPromoAccess, user } from "@/db/schema"
-import { eq, and, desc } from "drizzle-orm"
+import { eq, and } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 import { randomUUID } from "node:crypto"
 import { createNotification, buildNotificationLink } from "@/lib/notifications"
@@ -31,6 +31,7 @@ export async function POST(
 
     const activationSource: ActivationSource = body?.type ?? "payment"
     const months = body?.months ?? 1
+    const durationDaysRaw = typeof body?.durationDays === "number" ? body.durationDays : undefined
     if (months < 1 || months > 24) {
       return NextResponse.json({ error: "Durée invalide (1-24 mois)" }, { status: 400 })
     }
@@ -137,7 +138,8 @@ export async function POST(
       .where(eq(vendorSubscription.vendorId, vendorId))
       .limit(1)
 
-    const periodEnd = new Date(now.getTime() + months * 30 * 24 * 60 * 60 * 1000)
+    const paidDurationDays = durationDaysRaw && durationDaysRaw > 0 ? durationDaysRaw : months * 30
+    const periodEnd = new Date(now.getTime() + paidDurationDays * 24 * 60 * 60 * 1000)
 
     if (!existingSub) {
       await db.insert(vendorSubscription).values({
@@ -157,7 +159,7 @@ export async function POST(
     } else {
       const currentEnd = existingSub.currentPeriodEnd ? new Date(existingSub.currentPeriodEnd) : now
       const startFrom = currentEnd > now ? currentEnd : now
-      const newEnd = new Date(startFrom.getTime() + months * 30 * 24 * 60 * 60 * 1000)
+      const newEnd = new Date(startFrom.getTime() + paidDurationDays * 24 * 60 * 60 * 1000)
 
       await db
         .update(vendorSubscription)
@@ -178,7 +180,7 @@ export async function POST(
     return NextResponse.json({
       ok: true,
       activationSource: "payment",
-      message: `Abonnement payé activé pour ${months} mois`,
+      message: `Abonnement payé activé pour ${paidDurationDays} jour${paidDurationDays > 1 ? "s" : ""}`,
       vendor: { id: vendor.id, name: vendor.name },
     })
   } catch (err) {

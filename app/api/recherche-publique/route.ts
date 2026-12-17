@@ -66,8 +66,8 @@ async function fetchPointsWithFallback(
   userLat: number | null,
   userLng: number | null
 ) {
-  // 1. D'abord, récupérer TOUS les points actifs correspondants (sans limite pour le comptage)
-  const allPoints = await db
+  // 1. D'abord, récupérer les points actifs avec LIMIT (pagination côté SQL, C-01 fix)
+  const allPoints = (await db
     .select({
       id: pointDeVente.id,
       name: pointDeVente.name,
@@ -83,10 +83,26 @@ async function fetchPointsWithFallback(
       // Rating fields
       ratingAverage: pointDeVente.ratingAverage,
       ratingCount: pointDeVente.ratingCount,
-      badge: pointDeVente.badge as unknown as PointDeVenteBadge,
+      badge: pointDeVente.badge,
     })
     .from(pointDeVente)
     .where(and(...pointConditions))
+    .limit(pageSize)) as unknown as Array<{
+    id: string
+    name: string
+    district: string | null
+    address: string | null
+    phone: string | null
+    brands: string[] | null
+    formats: string[] | null
+    deliveryEnabled: boolean
+    deliveryFee: number | null
+    exchangeEnabled: boolean
+    gasSaleEnabled: boolean
+    ratingAverage: number | null
+    ratingCount: number
+    badge: PointDeVenteBadge
+  }>
 
   if (allPoints.length === 0) {
     return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
@@ -96,7 +112,7 @@ async function fetchPointsWithFallback(
   const pointById = new Map(allPoints.map((p) => [p.id, p]))
 
   // 2. Construire les conditions pour les disponibilités
-  const dispoConditions = [inArray(disponibilite.pointId, pointIds)]
+  const dispoConditions: SQL[] = [inArray(disponibilite.pointId, pointIds)]
 
   if (brand) {
     dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
@@ -118,7 +134,7 @@ async function fetchPointsWithFallback(
   const totalCount = Number(totalCountResult[0]?.count ?? 0)
 
   // 4. Récupérer les disponibilités paginées
-  const reports = await db
+  const reports = (await db
     .select({
       id: disponibilite.id,
       pointId: disponibilite.pointId,
@@ -140,7 +156,23 @@ async function fetchPointsWithFallback(
     .where(and(...dispoConditions))
     .orderBy(desc(disponibilite.createdAt))
     .limit(pageSize)
-    .offset(offset)
+    .offset(offset)) as unknown as Array<{
+    id: string
+    pointId: string
+    status: string
+    note: string | null
+    quantity: number | null
+    price: number | null
+    format: string | null
+    brand: string | null
+    expiresAt: Date | null
+    createdAt: Date
+    reportedByName: string | null
+    source: string | null
+    delivery: boolean
+    exchange: boolean
+    gasSale: boolean
+  }>
 
   const now = new Date()
   const resultsWithDispo: SearchResult[] = []
@@ -346,7 +378,7 @@ export async function GET(request: NextRequest) {
 
   // Try cache (short TTL for availability data) unless bypass requested
   if (!bypassCache) {
-    const cached = serverCache.get<any>(cacheKey)
+    const cached = serverCache.get<Record<string, unknown>>(cacheKey)
     if (cached) {
       // Still record history for analytics
       await recordSearchHistory(cached.totalCount)
@@ -356,14 +388,14 @@ export async function GET(request: NextRequest) {
 
   try {
     // Build conditions for pointDeVente query - only active points
-    const pointConditions: SQL[] = [eq(pointDeVente.isActive, true)]
+    const pointConditions = [eq(pointDeVente.isActive, true)]
     if (zone) {
       const zoneCondition = or(
         ilike(pointDeVente.district, `%${zone}%`),
         ilike(pointDeVente.address, `%${zone}%`),
         ilike(pointDeVente.name, `%${zone}%`)
       )
-      if (zoneCondition) pointConditions.push(zoneCondition)
+      if (zoneCondition) pointConditions.push(zoneCondition as any)
     }
 
     const { results, totalCount, totalPages, usedFallback } = await fetchPointsWithFallback(

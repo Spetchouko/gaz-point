@@ -408,6 +408,7 @@ export function VendorReservationsPage({
     void runAction(async () => {
       await requestJson(`/api/reservation/${reservationId}`, {
         method: "DELETE",
+        credentials: "include",
       })
     }, "Réservation supprimée", reservationId)
   }
@@ -640,7 +641,6 @@ export function VendorReservationsPage({
                   <VendorStatusBadge
                     status={verified.status}
                     label={STATUS_LABELS[verified.status] ?? verified.status}
-                    variant={STATUS_COLORS[verified.status] || "default"}
                   />
                 </div>
 
@@ -985,7 +985,6 @@ export function VendorReservationsPage({
                       <VendorStatusBadge
                         status={item.status}
                         label={STATUS_LABELS[item.status] ?? item.status}
-                        variant={STATUS_COLORS[item.status] || "default"}
                       />
                       <Button
                         size="sm"
@@ -1020,7 +1019,6 @@ export function VendorReservationsPage({
                     <VendorStatusBadge
                       status={detailReservation.status}
                       label={STATUS_LABELS[detailReservation.status] ?? detailReservation.status}
-                      variant={STATUS_COLORS[detailReservation.status] || "default"}
                     />
                   </div>
 

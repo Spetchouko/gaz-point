@@ -58,7 +58,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    if (!AVATAR_ACCEPTED_MIME.includes(info.mime as any)) {
+    if (!AVATAR_ACCEPTED_MIME.includes(info.mime)) {
       return NextResponse.json(
         { error: "Format d'image non pris en charge. Utilisez JPG, JPEG, PNG ou WebP." },
         { status: 400 }

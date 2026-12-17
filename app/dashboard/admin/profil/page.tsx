@@ -36,6 +36,7 @@ import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
 import { optimizeImageFile } from "@/lib/image-utils"
+import { DeleteAccountCard } from "@/app/_components/profile/delete-account-card"
 
 type UserProfile = {
   id: string
@@ -469,7 +470,7 @@ export default function AdminProfilPage() {
                   disabled
                   className="bg-muted cursor-not-allowed"
                 />
-                <p className="text-xs text-muted-foreground">L'adresse e-mail ne peut pas être modifiée depuis ici.</p>
+                <p className="text-xs text-muted-foreground">L&apos;adresse e-mail ne peut pas être modifiée depuis ici.</p>
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="phone">Numéro de téléphone</Label>
@@ -682,6 +683,8 @@ export default function AdminProfilPage() {
           </dl>
         </CardContent>
       </Card>
+
+      <DeleteAccountCard email={userProfile.email} />
     </div>
   )
 }

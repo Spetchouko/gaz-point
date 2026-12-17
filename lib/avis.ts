@@ -36,7 +36,16 @@ export async function getApprovedAvis(): Promise<AvisPublic[]> {
   try {
     const rows = await withTransientRetry(async () => {
       const result = await db
-        .select()
+        .select({
+          id: avis.id,
+          authorName: avis.authorName,
+          authorRole: avis.authorRole,
+          authorImage: avis.authorImage,
+          city: avis.city,
+          quote: avis.quote,
+          rating: avis.rating,
+          createdAt: avis.createdAt,
+        })
         .from(avis)
         .where(eq(avis.status, "approved"))
         .orderBy(desc(avis.createdAt))

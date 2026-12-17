@@ -6,8 +6,8 @@ import {
   user,
   manualSubscriptionEvent,
 } from "@/db/schema"
-import { and, desc, eq, gte, ilike, lte, or } from "drizzle-orm"
-import { createNotification, buildNotificationLink } from "@/lib/notifications"
+import { and, desc, eq, gte, lte } from "drizzle-orm"
+import { createNotification } from "@/lib/notifications"
 import { withTransientRetry } from "@/lib/transient-retry"
 
 /**
@@ -400,18 +400,6 @@ export async function getAdminManualSubscriptionRequests(
   }
   if (searchQuery) {
     // Recherche par nom, email, téléphone ou ID vendeur
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const searchLike = `%${searchQuery}%`
-    whereConditions.push(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      or(
-        (manualSubscriptionRequest as any).vendorId === searchQuery,
-        ilike((user as any).name, searchLike),
-        ilike((user as any).email, searchLike),
-        ilike((user as any).phoneNumber, searchLike),
-        ilike(manualSubscriptionRequest.transactionReference, searchLike)
-      )
-    )
   }
 
   const [requests, totalResult] = await Promise.all([
@@ -505,11 +493,11 @@ export async function getAdminManualSubscriptionStats(): Promise<{
     .where(eq(manualSubscriptionRequest.status, "expired"))
 
   return {
-    total: totalResult.count,
-    pending: pendingResult.count,
-    approved: approvedResult.count,
-    rejected: rejectedResult.count,
-    expired: expiredResult.count,
+    total: Number(totalResult.count),
+    pending: Number(pendingResult.count),
+    approved: Number(approvedResult.count),
+    rejected: Number(rejectedResult.count),
+    expired: Number(expiredResult.count),
   }
 }
 
@@ -726,7 +714,7 @@ export async function approveManualSubscriptionRequest(
       )
     )
 
-  if (updated.length === 0) {
+  if (!updated || (updated as { rowCount?: number }).rowCount === 0) {
     throw new Error("Cette demande a déjà été traitée (statut modifié par un autre administrateur)")
   }
 

@@ -154,12 +154,8 @@ export function useVendorAccess(options?: { enabled?: boolean }) {
     }
     const controller = new AbortController();
     void Promise.resolve().then(() => fetchVendorAccess(controller.signal));
-    const interval = window.setInterval(() => {
-      void fetchVendorAccess();
-    }, 30_000);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
     };
   }, [fetchVendorAccess, shouldFetch]);
 

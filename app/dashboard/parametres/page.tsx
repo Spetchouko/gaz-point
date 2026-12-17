@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import { useState } from "react";
-import { Bell, Shield, Palette, Trash2, Save, AlertCircle, CheckCircle2, Moon, Sun, Key } from "lucide-react";
+import { Bell, Shield, Palette, Trash2, Save, AlertCircle, CheckCircle2, Moon, Sun, Key, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -17,11 +17,14 @@ import { useTheme } from "@/app/_components/theme-provider";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Spinner, PageLoading, ButtonSpinner } from "@/app/_components/spinner";
+import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine";
 
 export default function ParametresPage() {
   const { data: session } = useSafeSession()
   const user = session?.user;
   const { theme, setTheme } = useTheme();
+  const { start } = useOnboarding();
+  const userRole = (user as { role?: string } | undefined)?.role;
 
   const [notifications, setNotifications] = useState({
     email: true,
@@ -143,7 +146,7 @@ export default function ParametresPage() {
             Apparence
           </CardTitle>
           <CardDescription>
-            Personnalisez l'affichage de l'application
+            Personnalisez l&apos;affichage de l&apos;application
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -263,6 +266,35 @@ export default function ParametresPage() {
               <Trash2 className="size-4 mr-2" /> Supprimer mon compte
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Aide et tutoriel */}
+      <Card className="border border-border shadow-sm rounded-lg">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Play className="size-5 text-primary" />
+            Aide et tutoriel
+          </CardTitle>
+          <CardDescription>
+            Relancez le guide de prise en main adapté à votre espace
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="outline"
+            onClick={() => {
+              const roleKey = userRole === "admin" ? "admin" : userRole === "vendor" ? "vendor" : "client";
+              start(roleKey as "public" | "client" | "vendor" | "admin");
+            }}
+            className="w-full sm:w-auto"
+          >
+            {userRole === "admin"
+              ? "Guide administrateur"
+              : userRole === "vendor"
+                ? "Guide vendeur"
+                : "Guide de prise en main"}
+          </Button>
         </CardContent>
       </Card>
     </div>

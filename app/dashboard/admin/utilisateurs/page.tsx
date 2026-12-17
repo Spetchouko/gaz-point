@@ -453,7 +453,7 @@ export default function AdminUsersPage() {
                                 name: u.name,
                                 email: u.email,
                                 phoneNumber: u.phoneNumber,
-                                role: u.role as any,
+                                role: u.role as string,
                                 isActive: u.isActive,
                               })
                               setEditDialog(true)
@@ -497,7 +497,7 @@ export default function AdminUsersPage() {
       <Dialog open={editDialog} onOpenChange={setEditDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Modifier l'utilisateur</DialogTitle>
+            <DialogTitle>Modifier l&apos;utilisateur</DialogTitle>
             <DialogDescription>
               Modifiez les informations du compte. Les changements sont enregistrés en base.
             </DialogDescription>
@@ -611,17 +611,33 @@ export default function AdminUsersPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Supprimer le compte</DialogTitle>
-            <DialogDescription>
-              {deleteUser ? (
-                <>
-                  Êtes-vous sûr de vouloir supprimer le compte <strong>{deleteUser.name}</strong> ({deleteUser.email}) ?
-                  <br />
-                  <span className="text-sm text-muted-foreground mt-2 block">
-                    Cette action est irréversible. Si le compte est lié à des données métier (réservations, points de vente, disponibilités), la suppression sera refusée pour protéger ces données.
-                  </span>
-                </>
-              ) : null}
-            </DialogDescription>
+            {deleteUser ? (
+              <div className="space-y-3 mt-3">
+                <p className="mb-3">
+                  Êtes-vous sûr de vouloir supprimer le compte{" "}
+                  <strong>{deleteUser.name}</strong>{" "}
+                  ({deleteUser.email}) ?
+                </p>
+                <div className="bg-muted/50 rounded-lg p-3 mb-3">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">
+                    Détails du compte
+                  </p>
+                  <p className="text-sm text-foreground">
+                    <span className="font-medium">Rôle :</span>{" "}
+                    {roleLabel(deleteUser.role)}
+                  </p>
+                  <p className="text-sm text-foreground">
+                    <span className="font-medium">Statut :</span>{" "}
+                    {deleteUser.isActive ? "Actif" : "Suspendu"}
+                  </p>
+                </div>
+                <p className="text-sm text-destructive/80">
+                  Cette action est irréversible. Le compte et toutes ses
+                  données associées seront définitivement supprimés de la
+                  base de données. Cette opération ne peut pas être annulée.
+                </p>
+              </div>
+            ) : null}
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setDeleteDialog(false)}>
@@ -638,7 +654,7 @@ export default function AdminUsersPage() {
               {deleteUser && saving.has(deleteUser.id) ? (
                 <Loader2 className="size-4 mr-2 animate-spin" />
               ) : null}
-              Supprimer
+              Supprimer définitivement
             </Button>
           </DialogFooter>
         </DialogContent>

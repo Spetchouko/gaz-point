@@ -41,6 +41,8 @@ import { Spinner } from "@/app/_components/spinner";
 import { toast } from "sonner";
 import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import { AdminPageHeader, AdminCard, AdminTable, AdminBadge } from "@/app/_components/dashboard/admin";
+import { DepotDeleteDialog } from "@/app/_components/vendor/depot-delete-dialog";
+import type { VendorDepotDto } from "@/lib/vendor-dashboard";
 
 const pointSchema = z.object({
   name: z.string().min(1, "Le nom est requis"),
@@ -93,6 +95,8 @@ export default function AdminPointsDeVentePage() {
 
   const [editDialog, setEditDialog] = useState(false);
   const [editItem, setEditItem] = useState<PointDeVente | null>(null);
+  const [deleteDialog, setDeleteDialog] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PointDeVente | null>(null);
 
   const form = useForm<PointFormValues>({
     resolver: zodResolver(pointSchema),
@@ -131,6 +135,7 @@ export default function AdminPointsDeVentePage() {
 
   useEffect(() => {
     let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadPoints();
     return () => { cancelled = true; };
   }, [debouncedSearch, filterStatus, page]);
@@ -195,6 +200,35 @@ export default function AdminPointsDeVentePage() {
       setSaving((prev) => {
         const next = new Set(prev);
         next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const handleAdminDelete = async (depotId: string) => {
+    if (!deleteTarget) return { success: false, error: "Point de vente non trouvé" };
+    setSaving((prev) => new Set([...prev, depotId]));
+    try {
+      const res = await fetch(`/api/admin/points-de-vente/${depotId}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Échec de la suppression");
+      }
+      setPoints((prev) => prev.filter((p) => p.id !== depotId));
+      setPagination((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+      setDeleteDialog(false);
+      setDeleteTarget(null);
+      toast.success("Point de vente supprimé avec succès");
+      return { success: true, message: "Point de vente supprimé avec succès" };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : "Erreur lors de la suppression" };
+    } finally {
+      setSaving((prev) => {
+        const next = new Set(prev);
+        next.delete(depotId);
         return next;
       });
     }
@@ -303,6 +337,17 @@ export default function AdminPointsDeVentePage() {
             disabled={saving.has(p.id)}
           >
             {p.isActive ? "Suspendre" : "Réactiver"}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              setDeleteTarget(p);
+              setDeleteDialog(true);
+            }}
+            disabled={saving.has(p.id)}
+          >
+            <Trash2 className="size-4" />
           </Button>
         </div>
       ),
@@ -618,6 +663,22 @@ export default function AdminPointsDeVentePage() {
           </Form>
         </DialogContent>
       </Dialog>
+
+      {/* Dialog suppression */}
+      <DepotDeleteDialog
+        depot={deleteTarget as unknown as VendorDepotDto}
+        open={deleteDialog}
+        onOpenChange={setDeleteDialog}
+        onSuccess={() => {
+          setDeleteDialog(false);
+          setDeleteTarget(null);
+          loadPoints();
+        }}
+        onDelete={handleAdminDelete}
+        deleteButtonText="Supprimer définitivement"
+        confirmText='Tapez "{name}" pour confirmer'
+        requireNameConfirmation={true}
+      />
     </div>
   );
 }

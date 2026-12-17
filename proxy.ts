@@ -13,6 +13,7 @@ import {
   resolveClientResultsAccess,
 } from "@/lib/auth-routing"
 import { withTransientRetry } from "@/lib/transient-retry"
+import { optionalEnv } from "@/lib/env"
 
 /** Résultat de vérification d'accès vendeur. */
 type VendorAccessResult = {
@@ -133,6 +134,93 @@ async function withTimeoutPerAttempt<T>(
   ])
 }
 
+// ============================================================================
+// CSRF protection — validation d'origine pour les routes API mutatives
+// ============================================================================
+
+/**
+ * Origines autorisées pour les requêtes mutatives sur l'API.
+ * Liste cohérente avec `trustedOrigins` de Better Auth (lib/auth.ts).
+ * L'origine de la requête courante (req.nextUrl.origin) est toujours
+ * implicitement autorisée.
+ */
+const CSRF_TRUSTED_ORIGINS = [
+  "https://gazpoints.com",
+  "https://www.gazpoints.com",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+].filter(Boolean)
+
+const configuredAuthUrl =
+  optionalEnv("BETTER_AUTH_URL") ?? optionalEnv("NEXT_PUBLIC_SITE_URL")
+if (
+  configuredAuthUrl &&
+  !CSRF_TRUSTED_ORIGINS.includes(configuredAuthUrl.replace(/\/+$/, ""))
+) {
+  CSRF_TRUSTED_ORIGINS.push(configuredAuthUrl.replace(/\/+$/, ""))
+}
+
+/**
+ * Routes API exemptées de la protection CSRF : les routes Better Auth
+ * gèrent leur propre sécurité via trustedOrigins.
+ */
+function isCsrfExemptApi(pathname: string): boolean {
+  return pathname.startsWith("/api/auth/")
+}
+
+/**
+ * Vrai si la méthode HTTP est une mutation.
+ */
+function isMutatingMethod(method: string): boolean {
+  return ["POST", "PATCH", "PUT", "DELETE"].includes(method)
+}
+
+/**
+ * Vrai si une origine est dans la liste des origines de confiance.
+ * Une origine absente (null) est autorisée : cela correspond à une
+ * requête serveur-à-serveur ou à un client sans navigateur.
+ */
+function isOriginTrusted(origin: string | null): boolean {
+  if (!origin) return true
+  try {
+    const url = new URL(origin)
+    return CSRF_TRUSTED_ORIGINS.includes(url.origin)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Vérifie le token CSRF par validation d'origine pour une requête
+ * mutative sur une route API métier.
+ * Retourne une réponse 403 si l'origine est non autorisée, null sinon.
+ */
+function checkOriginCsrf(req: NextRequest): NextResponse | null {
+  if (!isMutatingMethod(req.method)) return null
+  if (!req.nextUrl.pathname.startsWith("/api/")) return null
+  if (isCsrfExemptApi(req.nextUrl.pathname)) return null
+
+  const origin = req.headers.get("origin")
+  const referer = req.headers.get("referer")
+
+  // Si une origine est explicite et non autorisée → rejeter.
+  if (origin && !isOriginTrusted(origin)) {
+    return NextResponse.json(
+      { error: "Origin non autorisée" },
+      { status: 403 }
+    )
+  }
+  // Si pas d'origine mais un référent non autorisé → rejeter.
+  if (!origin && referer && !isOriginTrusted(referer)) {
+    return NextResponse.json(
+      { error: "Référent non autorisé" },
+      { status: 403 }
+    )
+  }
+
+  return null
+}
+
 /**
  * Vérifie l'accès vendeur (abonnement payant OU accès promotionnel) avec
  * retry transitoire, sans cache.
@@ -237,6 +325,15 @@ export async function proxy(req: NextRequest) {
   // Laisser passer les chemins de paiement publics sans authentification
   if (isPublicPaymentPath(pathname)) {
     return NextResponse.next()
+  }
+
+  // Protection CSRF pour les requêtes mutatives sur les routes API métier.
+  // Les routes /api/auth/* sont exemptées (gérées par Better Auth).
+  if (pathname.startsWith("/api/")) {
+    const csrfError = checkOriginCsrf(req)
+    if (csrfError) {
+      return csrfError
+    }
   }
 
   const isAuthPage =
@@ -386,5 +483,6 @@ export const config = {
     "/paiement/abonnement",
     "/paiement/succes",
     "/paiement/echec",
+    "/api/:path*",
   ],
 }

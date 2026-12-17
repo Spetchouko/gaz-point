@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, Palette, Save, CheckCircle2, AlertCircle, Loader2, Trash2 } from "lucide-react";
+import { Bell, Palette, Save, CheckCircle2, AlertCircle, Loader2, Trash2, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { useTheme } from "@/app/_components/theme-provider";
+import { useSafeSession } from "@/lib/auth-session";
+import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine";
 
 type Prefs = {
   notifyReservations: boolean;
@@ -57,6 +59,9 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const { setTheme } = useTheme();
+  const { data: session } = useSafeSession();
+  const { start } = useOnboarding();
+  const userRole = (session?.user as { role?: string } | undefined)?.role;
 
   useEffect(() => {
     let cancelled = false;
@@ -259,6 +264,35 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
                 Cette action ne peut pas être annulée.
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Aide et tutoriel */}
+        <Card className="shadow-sm border-border/50">
+          <CardHeader className="pb-4">
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Play className="size-5 text-primary" />
+              Aide et tutoriel
+            </CardTitle>
+            <CardDescription>
+              Relancez le guide de prise en main adapté à votre espace
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <Button
+              variant="outline"
+              onClick={() => {
+                const roleKey = userRole === "admin" ? "admin" : userRole === "vendor" ? "vendor" : "client";
+                start(roleKey as "public" | "client" | "vendor" | "admin");
+              }}
+              className="w-full sm:w-auto"
+            >
+              {userRole === "admin"
+                ? "Guide administrateur"
+                : userRole === "vendor"
+                  ? "Guide vendeur"
+                  : "Guide de prise en main"}
+            </Button>
           </CardContent>
         </Card>
       </div>

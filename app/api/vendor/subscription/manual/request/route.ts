@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getProUser } from "@/lib/session"
 import { createManualSubscriptionRequest } from "@/lib/manual-subscription"
+import { sendNewManualSubscriptionPaymentEmail } from "@/lib/email"
 import { z } from "zod"
 
 export const dynamic = "force-dynamic"
@@ -62,6 +63,28 @@ export async function POST(request: Request) {
       paymentDateTime: data.paymentDateTime ? new Date(data.paymentDateTime) : undefined,
       proofOfPaymentUrl: data.proofOfPaymentUrl || undefined,
     })
+
+    // Notifier l'équipe GazPoints par email (non bloquant).
+    try {
+      const adminDashboardUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://gazpoints.com"}/dashboard/admin/abonnements/manuels`
+      await sendNewManualSubscriptionPaymentEmail({
+        vendorName: currentUser.name,
+        vendorEmail: currentUser.email,
+        vendorPhone: currentUser.phoneNumber ?? null,
+        requestId: result.id,
+        amount: result.config.amount,
+        currency: result.config.currency,
+        durationDays: result.config.durationDays,
+        paymentOperator: data.paymentOperator ?? null,
+        senderPhone: data.senderPhone ?? null,
+        transactionReference: data.transactionReference ?? null,
+        paymentDateTime: data.paymentDateTime ? new Date(data.paymentDateTime) : null,
+        businessName: data.businessName ?? null,
+        adminDashboardUrl,
+      })
+    } catch {
+      // Ignorer les erreurs d'envoi d'email : la demande est déjà enregistrée en base
+    }
 
     return NextResponse.json({
       id: result.id,

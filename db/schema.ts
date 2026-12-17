@@ -852,6 +852,30 @@ export const notification = pgTable("notification", {
   index("notification_user_created_idx").on(table.userId, table.createdAt),
 ]);
 
+export const userOnboardingProgress = pgTable("user_onboarding_progress", {
+  id: text("id").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  path: text("path").notNull(), // 'public' | 'client' | 'vendor' | 'admin'
+  currentStep: integer("current_step").default(0).notNull(),
+  completedSteps: jsonb("completed_steps")
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  status: text("status").default("in_progress").notNull(), // 'in_progress' | 'completed' | 'dismissed'
+  lastStepAt: timestamp("last_step_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => /* @__PURE */ new Date())
+    .notNull(),
+}, (table) => [
+  index("user_onboarding_progress_user_id_idx").on(table.userId),
+  index("user_onboarding_progress_path_idx").on(table.path),
+  uniqueIndex("user_onboarding_progress_user_path_unique_idx").on(table.userId, table.path),
+]);
+
 export const userPreference = pgTable("user_preference", {
   userId: text("user_id")
     .primaryKey()
@@ -915,11 +939,15 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, vendorPromoOffer, pointDeVenteRating, manualSubscriptionRequest, manualSubscriptionEvent },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, vendorPromoOffer, pointDeVenteRating, manualSubscriptionRequest, manualSubscriptionEvent, userOnboardingProgress },
   (r) => ({
     user: {
       sessions: r.many.session(),
       accounts: r.many.account(),
+      onboardingProgress: r.many.userOnboardingProgress({
+        from: r.user.id,
+        to: r.userOnboardingProgress.userId,
+      }),
       recharges: r.many.recharge(),
       adminActions: r.many.adminAction(),
       avis: r.many.avis(),

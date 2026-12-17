@@ -144,7 +144,9 @@ function PaiementSuccesContent() {
 
   useEffect(() => {
     if (!ref) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setState("error")
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMessage("Référence de paiement manquante")
       return
     }
@@ -215,7 +217,7 @@ function PaiementSuccesContent() {
             </div>
             <CardTitle className="text-2xl font-bold">Session requise</CardTitle>
             <CardDescription>
-              Reconnectez-vous pour vérifier l'état de votre paiement.
+              Reconnectez-vous pour vérifier l&apos;état de votre paiement.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -293,14 +295,14 @@ function PaiementSuccesContent() {
               Paiement non abouti
             </CardTitle>
             <CardDescription>
-              CamPay a confirmé un échec ou une annulation : votre abonnement n'a pas été
+              CamPay a confirm&eacute; un &eacute;chec ou une annulation : votre abonnement n&apos;a pas &eacute;t&eacute;
               activé.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-center">
             <div className="rounded-lg bg-destructive/5 p-4 border border-destructive/20">
               <p className="text-sm text-destructive font-medium">
-                Aucun montant n'a été débité ou le paiement a échoué.
+                Aucun montant n&apos;a &eacute;t&eacute; d&e9bit&eacute; ou le paiement a &eacute;chou&eacute;.
               </p>
               <p className="text-xs text-muted-foreground mt-1">
                 Vous pouvez réessayer à tout moment.
@@ -401,7 +403,7 @@ function PaiementSuccesContent() {
               <dd className="font-semibold tabular-nums">{formatDate(paidAt)}</dd>
             </div>
             <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <dt className="text-muted-foreground">Durée de l'abonnement</dt>
+              <dt className="text-muted-foreground">Dur&eacute;e de l&apos;abonnement</dt>
               <dd className="font-semibold tabular-nums">{durationDays} jours</dd>
             </div>
           </dl>

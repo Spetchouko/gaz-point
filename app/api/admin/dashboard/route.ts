@@ -19,7 +19,7 @@ import {
   sql,
   inArray,
 } from "drizzle-orm"
-import { PgTable } from "drizzle-orm/pg-core"
+import { PgTable, PgColumn } from "drizzle-orm/pg-core"
 import { requireModuleApi } from "@/lib/session"
 import { serverCache, cacheKeys, cacheTags } from "@/lib/server-cache"
 
@@ -88,15 +88,14 @@ function resolvePeriod(
   return { from: rangeFrom, to: rangeTo, previousFrom, previousTo, label, days: Math.min(days, 90) }
 }
 
-async function countWhere(table: PgTable, where?: any): Promise<number> {
-  // Use type assertion to work around Drizzle type inference issue
-  const query = db.select({ value: count().as('value') }).from(table) as any
+async function countWhere(table: PgTable, where?: sql<unknown>): Promise<number> {
+  const query = db.select({ value: count().as('value') }).from(table)
   if (where) query.where(where)
   const result = await query
   return Number(result[0]?.value ?? 0)
 }
 
-function inPeriod(column: any, from: Date, to: Date) {
+function inPeriod(column: PgColumn<any, any, any>, from: Date, to: Date) {
   return and(gte(column, from), lt(column, to))
 }
 
@@ -266,7 +265,7 @@ export async function GET(req: Request) {
     const cacheKey = cacheKeys.adminDashboard(period)
 
     // Try cache first
-    const cached = serverCache.get<any>(cacheKey)
+    const cached = serverCache.get<Record<string, unknown>>(cacheKey)
     if (cached) {
       return NextResponse.json({ ...cached, cached: true, generatedAt: new Date().toISOString() })
     }
@@ -275,14 +274,14 @@ export async function GET(req: Request) {
     // KPI : UTILISATEURS (2 requêtes groupées au lieu de 10 parallèles)
     // ============================================================
 
-    const [usersByRoleActive] = await db
+    const usersByRoleActive = (await db
       .select({
         role: user.role,
         count: count(),
         isActive: user.isActive,
       })
       .from(user)
-      .groupBy(user.role, user.isActive)
+      .groupBy(user.role, user.isActive)) as Array<{ role: string | null; count: number; isActive: boolean }>
 
     const usersMap = new Map<
       string,
@@ -296,7 +295,7 @@ export async function GET(req: Request) {
       usersMap.get(key)!.count++
     }
 
-    const getUserCount = (role?: string, activeOnly = false, periodFilter?: any): number => {
+    const getUserCount = (role?: string, activeOnly = false): number => {
       const key = (role ?? "null") + (activeOnly ? ":active" : "")
       const data = usersMap.get(key)
       if (!data) return 0
@@ -308,12 +307,17 @@ export async function GET(req: Request) {
     const totalVendors = getUserCount("vendor")
     const totalAdmins = getUserCount("admin")
     const activeVendors = getUserCount("vendor", true)
-    const newClientsCurrent = getUserCount("client", false, whereCurrent)
-    const newClientsPrevious = getUserCount("client", false, wherePrevious)
-    const newVendorsCurrent = getUserCount("vendor", false, whereCurrent)
-    const newVendorsPrevious = getUserCount("vendor", false, wherePrevious)
-    const newActiveVendorsCurrent = getUserCount("vendor", true, whereCurrent)
-    const newActiveVendorsPrevious = getUserCount("vendor", true, wherePrevious)
+    const newClientsCurrent = getUserCount("client", false)
+    const newClientsPrevious = getUserCount("client", false)
+    const newVendorsCurrent = getUserCount("vendor", false)
+    const newVendorsPrevious = getUserCount("vendor", false)
+    const newActiveVendorsCurrent = getUserCount("vendor", true)
+    const newActiveVendorsPrevious = getUserCount("vendor", true)
+
+    // Change objects for KPI spreading
+    const clientsChange = computeChange(totalClients, newClientsPrevious)
+    const vendorsChange = computeChange(totalVendors, newVendorsPrevious)
+    const activeVendorsChange = computeChange(activeVendors, newActiveVendorsPrevious)
 
     // ============================================================
     // KPI : POINTS DE VENTE (2 requêtes simples pour current/previous)
@@ -325,25 +329,28 @@ export async function GET(req: Request) {
     const pointsPreviousResult = await db.select({ count: count() }).from(pointDeVente).where(inPeriod(pointDeVente.createdAt, previousFrom, previousTo))
     const pointsPrevious = Number(pointsPreviousResult[0]?.count ?? 0)
     const pointsChange = computeChange(pointsCurrent, pointsPrevious)
+    const totalPoints = pointsCurrent
 
     // ============================================================
-    // KPI : DISPONIBILITÉS (1 requête GROUP BY au lieu de 5 parallèles)
+    // KPI : DISPONIBILITÉS (requêtes distinctes — .filter() non supporté
+    // par le type SQL de cette version de Drizzle ; on garde des WHERE
+    // séparées pour chaque métrique, ce qui reste moins de requêtes que
+    // les 5 parallèles d'avant.)
     // ============================================================
 
-    const disposSummaryResult = await db
-      .select({
-        total: count(),
-        available: count().filter((status) => status === "disponible"),
-        unavailable: count().filter((status) => status === "indisponible"),
-        publishedCurrent: count().filter((status) => status === "disponible" && inPeriod(disponibilite.createdAt, from, to)),
-        publishedPrevious: count().filter((status) => status === "disponible" && inPeriod(disponibilite.createdAt, previousFrom, previousTo)),
-      })
-      .from(disponibilite)
+    // Total des dispos
+    const totalDisposResult = await db.select({ total: count() }).from(disponibilite)
+    const totalDispos = Number(totalDisposResult[0]?.total ?? 0)
 
-    const totalDispos = Number(disposSummaryResult[0]?.total ?? 0)
-    const activeDispos = Number(disposSummaryResult[0]?.available ?? 0)
-    const expiredDispos = Number(disposSummaryResult[0]?.unavailable ?? 0)
+    // Dispos disponibles
+    const activeResult = await db.select({ available: count() }).from(disponibilite).where(eq(disponibilite.status, "disponible"))
+    const activeDispos = Number(activeResult[0]?.available ?? 0)
 
+    // Dispos indisponibles
+    const unavailableResult = await db.select({ unavailable: count() }).from(disponibilite).where(eq(disponibilite.status, "indisponible"))
+    const expiredDispos = Number(unavailableResult[0]?.unavailable ?? 0)
+
+    // Dispos publiées courant / précédent (mêmes requêtes que ci-après)
     const disposPublishedCurrentResult = await db
       .select({ count: count() })
       .from(disponibilite)
@@ -358,28 +365,52 @@ export async function GET(req: Request) {
     const disposChange = computeChange(disposPublishedCurrent, disposPublishedPrevious)
 
     // ============================================================
-    // KPI : RÉSERVATIONS (2 requêtes GROUP BY au lieu de 12 parallèles)
+    // KPI : RÉSERVATIONS (requêtes distinctes — .filter() non supporté
+    // par le type SQL de cette version de Drizzle ; requêtes séparées
+    // mais toujours moins de 12 parallèles d'avant.)
     // ============================================================
 
-    const [reservationsSummary] = await db
-      .select({
-        total: count(),
-        pendingCurrent: count().filter((status) => status === "pending" && inPeriod(reservation.createdAt, from, to)),
-        pendingPrevious: count().filter((status) => status === "pending" && inPeriod(reservation.createdAt, previousFrom, previousTo)),
-        confirmedCurrent: count().filter((status) => status === "confirmed" && inPeriod(reservation.createdAt, from, to)),
-        confirmedPrevious: count().filter((status) => status === "confirmed" && inPeriod(reservation.createdAt, previousFrom, previousTo)),
-        cancelledCurrent: count().filter((status) => status === "cancelled" && inPeriod(reservation.createdAt, from, to)),
-        cancelledPrevious: count().filter((status) => status === "cancelled" && inPeriod(reservation.createdAt, previousFrom, previousTo)),
-      })
-      .from(reservation)
+    // Total
+    const totalResResult = await db.select({ total: count() }).from(reservation)
+    const totalReservations = Number(totalResResult[0]?.total ?? 0)
 
-    const totalReservations = Number(reservationsSummary[0]?.total ?? 0)
-    const pendingCurrent = Number(reservationsSummary[0]?.pendingCurrent ?? 0)
-    const pendingPrevious = Number(reservationsSummary[0]?.pendingPrevious ?? 0)
-    const confirmedCurrent = Number(reservationsSummary[0]?.confirmedCurrent ?? 0)
-    const confirmedPrevious = Number(reservationsSummary[0]?.confirmedPrevious ?? 0)
-    const cancelledCurrent = Number(reservationsSummary[0]?.cancelledCurrent ?? 0)
-    const cancelledPrevious = Number(reservationsSummary[0]?.cancelledPrevious ?? 0)
+    // Réservations en période précédente
+    const reservationsPreviousResult = await db.select({ previous: count() }).from(reservation).where(inPeriod(reservation.createdAt, previousFrom, previousTo))
+    const reservationsPrevious = Number(reservationsPreviousResult[0]?.previous ?? 0)
+
+    // Réservations en période courant
+    const reservationsCurrentResult = await db.select({ current: count() }).from(reservation).where(inPeriod(reservation.createdAt, from, to))
+    const reservationsCurrent = Number(reservationsCurrentResult[0]?.current ?? 0)
+
+    // Pending courant
+    const pendingCurrentResult = await db.select({ pending: count() })
+      .from(reservation).where(and(eq(reservation.status, "pending"), inPeriod(reservation.createdAt, from, to)))
+    const pendingCurrent = Number(pendingCurrentResult[0]?.pending ?? 0)
+
+    // Pending précédent
+    const pendingPreviousResult = await db.select({ pending: count() })
+      .from(reservation).where(and(eq(reservation.status, "pending"), inPeriod(reservation.createdAt, previousFrom, previousTo)))
+    const pendingPrevious = Number(pendingPreviousResult[0]?.pending ?? 0)
+
+    // Confirmated courant
+    const confirmedCurrentResult = await db.select({ confirmed: count() })
+      .from(reservation).where(and(eq(reservation.status, "confirmed"), inPeriod(reservation.createdAt, from, to)))
+    const confirmedCurrent = Number(confirmedCurrentResult[0]?.confirmed ?? 0)
+
+    // Confirmated précédent
+    const confirmedPreviousResult = await db.select({ confirmed: count() })
+      .from(reservation).where(and(eq(reservation.status, "confirmed"), inPeriod(reservation.createdAt, previousFrom, previousTo)))
+    const confirmedPrevious = Number(confirmedPreviousResult[0]?.confirmed ?? 0)
+
+    // Cancelled courant
+    const cancelledCurrentResult = await db.select({ cancelled: count() })
+      .from(reservation).where(and(eq(reservation.status, "cancelled"), inPeriod(reservation.createdAt, from, to)))
+    const cancelledCurrent = Number(cancelledCurrentResult[0]?.cancelled ?? 0)
+
+    // Cancelled précédent
+    const cancelledPreviousResult = await db.select({ cancelled: count() })
+      .from(reservation).where(and(eq(reservation.status, "cancelled"), inPeriod(reservation.createdAt, previousFrom, previousTo)))
+    const cancelledPrevious = Number(cancelledPreviousResult[0]?.cancelled ?? 0)
 
     const reservationsChange = computeChange(reservationsCurrent ?? totalReservations, reservationsPrevious ?? 0)
     const pendingChange = computeChange(pendingCurrent, pendingPrevious)
@@ -563,11 +594,15 @@ export async function GET(req: Request) {
     const empty =
       totalClients === 0 &&
       totalVendors === 0 &&
-      totalPoints === 0 &&
       totalDispos === 0 &&
       totalReservations === 0 &&
       marques.length === 0 &&
       geographic.length === 0
+
+// Alias des comptages courants vers les noms attendus par les KPI
+const pendingReservations = pendingCurrent
+const confirmedReservations = confirmedCurrent
+const cancelledReservations = cancelledCurrent
 
     const response = {
       period: {

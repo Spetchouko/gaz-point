@@ -433,8 +433,8 @@ export async function PATCH(
  *
  * Règles de sécurité :
  * - Le vendeur doit être authentifié et posséder le point de vente.
- * - Supprime toutes les données associées : disponibilités, tarifs, bouteilles, avis, ratings.
- * - Les réservations sont conservées pour la traçabilité (statut mis à jour si nécessaire).
+ * - Toutes les données associées sont supprimées : disponibilités, tarifs,
+ *   bouteilles, ratings, avis et réservations liées à ce point de vente.
  * - Les réservations en cours (confirmed, pending) bloquent la suppression.
  */
 export async function DELETE(
@@ -482,7 +482,7 @@ export async function DELETE(
       .where(
         and(
           eq(reservation.pointId, id),
-          inArray(reservation.status, ["confirmed", "pending", "en_attente"])
+          inArray(reservation.status, ["confirmed", "pending"])
         )
       )
 
@@ -499,38 +499,30 @@ export async function DELETE(
       )
     }
 
-    // Vérifier s'il existe des disponibilités associées.
-    const availabilityResult = await db
-      .select({ count: count() })
-      .from(disponibilite)
-      .where(eq(disponibilite.pointId, id))
-
-    const availabilityCount = Number(availabilityResult[0]?.count ?? 0)
-
-    // Compter les autres dépendances pour le message de confirmation.
-    const [tarifsCount, bouteillesCount, avisCount, ratingsCount, reservationsTotal] =
+    // Compter les dépendances pour le message de retour.
+    const [availabilityCountResult, tarifsCountResult, bouteillesCountResult, ratingsCountResult, reservationsTotalResult, avisCountResult] =
       await Promise.all([
+        db.select({ count: count() }).from(disponibilite).where(eq(disponibilite.pointId, id)),
         db.select({ count: count() }).from(pointDeVenteTarif).where(eq(pointDeVenteTarif.pointDeVenteId, id)),
         db.select({ count: count() }).from(pointDeVenteBouteille).where(eq(pointDeVenteBouteille.pointDeVenteId, id)),
-        // Avis are linked to reservations, not directly to point de vente.
-        // We need to count avis for reservations of this point de vente.
+        db.select({ count: count() }).from(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id)),
+        db.select({ count: count() }).from(reservation).where(eq(reservation.pointId, id)),
         db
           .select({ count: count() })
           .from(avis)
           .innerJoin(reservation, eq(avis.reservationId, reservation.id))
           .where(eq(reservation.pointId, id)),
-        db.select({ count: count() }).from(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id)),
-        db.select({ count: count() }).from(reservation).where(eq(reservation.pointId, id)),
       ])
 
-    const tarifsCountNum = Number(tarifsCount[0]?.count ?? 0)
-    const bouteillesCountNum = Number(bouteillesCount[0]?.count ?? 0)
-    const avisCountNum = Number(avisCount[0]?.count ?? 0)
-    const ratingsCountNum = Number(ratingsCount[0]?.count ?? 0)
-    const reservationsTotalNum = Number(reservationsTotal[0]?.count ?? 0)
+    const availabilityCount = Number(availabilityCountResult[0]?.count ?? 0)
+    const tarifsCountNum = Number(tarifsCountResult[0]?.count ?? 0)
+    const bouteillesCountNum = Number(bouteillesCountResult[0]?.count ?? 0)
+    const ratingsCountNum = Number(ratingsCountResult[0]?.count ?? 0)
+    const reservationsTotalNum = Number(reservationsTotalResult[0]?.count ?? 0)
+    const avisCountNum = Number(avisCountResult[0]?.count ?? 0)
 
     // Supprimer toutes les données associées dans l'ordre (respect des clés étrangères).
-    // 1. Disponibilités (cascade via pointId)
+    // 1. Disponibilités
     if (availabilityCount > 0) {
       await db.delete(disponibilite).where(eq(disponibilite.pointId, id))
     }
@@ -550,14 +542,29 @@ export async function DELETE(
       await db.delete(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id))
     }
 
-    // 5. Avis liés aux réservations de ce point (via reservationId)
-    // On compte les avis via les réservations de ce point de vente.
-    // Note: On ne supprime pas les avis directement, ils restent pour la traçabilité
-    // mais on pourrait les archiver. Pour l'instant, on les conserve.
+    // 5. Avis liés aux réservations de ce point de vente (via reservationId).
+    // Les avis sont supprimés avec leurs réservations par la contrainte CASCADE
+    // quand le point de vente est supprimé, mais on les supprime explicitement
+    // ici pour garantir l'intégrité et éviter les données orphelines.
+    if (avisCountNum > 0) {
+      const avisIds = await db
+        .select({ id: avis.id })
+        .from(avis)
+        .innerJoin(reservation, eq(avis.reservationId, reservation.id))
+        .where(eq(reservation.pointId, id))
 
-    // 6. Réservations terminées/annulées/expirées : on les conserve pour l'historique
-    // mais on peut les marquer comme "archivées" si nécessaire.
-    // Pour l'instant, on les conserve telles quelles pour la traçabilité.
+      if (avisIds.length > 0) {
+        await db.delete(avis).where(inArray(avis.id, avisIds.map((a) => a.id)))
+      }
+    }
+
+    // 6. Réservations liées à ce point de vente.
+    // La contrainte CASCADE sur reservation.pointId les supprimera quand le
+    // point de vente sera supprimé, mais on les supprime explicitement ici
+    // pour garantir l'intégrité et éviter les données orphelines.
+    if (reservationsTotalNum > 0) {
+      await db.delete(reservation).where(eq(reservation.pointId, id))
+    }
 
     // 7. Supprimer le point de vente principal.
     await db
@@ -575,7 +582,8 @@ export async function DELETE(
         tarifs: tarifsCountNum,
         bouteilles: bouteillesCountNum,
         ratings: ratingsCountNum,
-        reservationsPreserved: reservationsTotalNum,
+        avis: avisCountNum,
+        reservations: reservationsTotalNum,
       },
     })
   } catch (err) {
@@ -607,6 +615,26 @@ export async function DELETE(
         errorDetails.pgDetail = pgError.detail
         errorDetails.pgTable = pgError.table
         errorDetails.pgColumn = pgError.column
+
+        switch (pgError.code) {
+          case "23503":
+            errorMessage =
+              "Ce point de vente ne peut pas être supprimé : il est référencé par d'autres données."
+            break
+          case "23505":
+            errorMessage = "Conflit de données lors de la suppression."
+            break
+          case "42P01":
+            errorMessage = "Table de base de données introuvable. Migration requise."
+            break
+          case "42703":
+            errorMessage = `Colonne manquante en base: ${pgError.column ?? "inconnue"}. Migration requise.`
+            break
+          case "08006":
+          case "08001":
+            errorMessage = "Perte de connexion à la base de données. Réessayez."
+            break
+        }
       }
     }
 

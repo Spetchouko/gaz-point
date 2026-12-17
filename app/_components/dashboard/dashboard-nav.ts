@@ -112,7 +112,6 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/vendeur/resultats-recherche",
     label: "Rechercher du gaz",
     icon: Search,
-    subscriptionRequired: true,
   },
   {
     href: "/dashboard/depot/reservations",
@@ -136,7 +135,6 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/vendeur/notifications",
     label: "Notifications",
     icon: Bell,
-    subscriptionRequired: true,
   },
   {
     href: "/dashboard/vendeur/abonnement",

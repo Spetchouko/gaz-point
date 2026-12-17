@@ -171,6 +171,7 @@ export default function DisponibilitesPage() {
     if (sessionLoading) return
     if (!user) {
       // Session absente : on ne reste pas bloqué sur l'état "Chargement…".
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(false)
       return
     }

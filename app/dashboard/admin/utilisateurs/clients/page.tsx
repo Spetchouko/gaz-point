@@ -604,7 +604,7 @@ export default function AdminUsersPage() {
               </Badge>
             </DialogTitle>
             <DialogDescription>
-              Informations complètes de l'utilisateur
+              Informations complètes de l&apos;utilisateur
             </DialogDescription>
           </DialogHeader>
           {viewUser && (
@@ -769,7 +769,7 @@ export default function AdminUsersPage() {
       <Dialog open={editDialog} onOpenChange={setEditDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Modifier l'utilisateur</DialogTitle>
+            <DialogTitle>Modifier l&apos;utilisateur</DialogTitle>
             <DialogDescription>
               Modifiez les informations du compte. Les changements sont enregistrés en base.
             </DialogDescription>

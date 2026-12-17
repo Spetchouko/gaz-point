@@ -102,7 +102,7 @@ export const FormMessage = React.forwardRef<
   const methods = useFormContext()
   const currentField = React.useContext(CurrentFieldContext)
   const error = currentField
-    ? (methods.getFieldState(currentField)?.error as any)
+    ? methods.getFieldState(currentField)?.error
     : undefined
   const message = children ?? (error?.message ?? null)
 

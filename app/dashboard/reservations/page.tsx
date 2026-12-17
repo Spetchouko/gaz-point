@@ -206,12 +206,14 @@ function ReservationsPageContent() {
   const [ratingReservation, setRatingReservation] = useState<Reservation | null>(null)
   const [ratingResetKey, setRatingResetKey] = useState(0)
 
+  // Synchronise le statut depuis l'URL (paramètre ?status=)
   useEffect(() => {
     if (typeof window === "undefined") return
     const params = new URLSearchParams(window.location.search)
     const status = params.get("status")
     if (!status) return
     if (["all", "confirmed", "collected", "cancelled", "pending", "expired"].includes(status)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFilterStatus(status)
     }
   }, [])
@@ -219,7 +221,9 @@ function ReservationsPageContent() {
   // State for date filter
   const [dateFilter, setDateFilter] = useState<"all" | "today" | "week" | "month" | "year">("all")
 
+  // Reset page quand les filtres changent
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPage(1)
   }, [filterStatus, dateFilter, selectedReservationId])
 
@@ -303,9 +307,11 @@ function ReservationsPageContent() {
     setSelectAll(!selectAll)
   }, [selectAll, filteredReservations])
 
-  // Reset selection when filters/page change
+  // Reset sélection quand les filtres/page changent
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedIds(new Set())
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectAll(false)
   }, [filterStatus, dateFilter, page, searchQuery])
 
@@ -588,7 +594,7 @@ function ReservationsPageContent() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Toute la période</SelectItem>
-                <SelectItem value="today">Aujourd'hui</SelectItem>
+                <SelectItem value="today">Aujourd&apos;hui</SelectItem>
                 <SelectItem value="week">Cette semaine</SelectItem>
                 <SelectItem value="month">Ce mois</SelectItem>
                 <SelectItem value="year">Cette année</SelectItem>

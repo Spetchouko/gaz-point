@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
-import { LogIn, Menu, Sun, X, UserPlus, UserRoundPlus } from "lucide-react"
+import { LogIn, Menu, Sun, X, UserPlus, UserRoundPlus, Play } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import {
@@ -24,6 +24,7 @@ import { UserMenu } from "@/app/_components/user-menu"
 import { useTheme } from "@/app/_components/theme-provider"
 import { useTranslation } from "@/lib/i18n"
 import { Shield } from "lucide-react"
+import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine"
 
 const navLinks = [
   { href: "/", labelKey: "nav_home" },
@@ -41,6 +42,7 @@ export function Header() {
   const { data: session } = useSafeSession()
   const isAuthenticated = !!session?.user
   const { theme, setTheme } = useTheme()
+  const { start } = useOnboarding()
 
   // Green brand background for the header
   const headerClassName =
@@ -120,7 +122,7 @@ export function Header() {
                     <DropdownMenuItem asChild>
                       <Link href="/inscription" className="flex items-center gap-2 text-foreground">
                         <UserPlus className="size-4" />
-                        S'inscrire
+                        S&apos;inscrire
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
@@ -144,6 +146,19 @@ export function Header() {
               >
                 <Sun className="size-4" />
               </Button>
+
+              {!isAuthenticated && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => start("public")}
+                  aria-label="Découvrir GazPoints"
+                  className="size-9 cursor-pointer rounded-lg bg-transparent text-primary hover:bg-primary hover:text-white transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-0"
+                >
+                  <Play className="size-4" />
+                  <span className="sr-only">Découvrir GazPoints</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -203,7 +218,7 @@ export function Header() {
                         className="flex items-center gap-2 rounded-lg px-3 py-3 text-base font-medium transition-colors text-foreground hover:bg-primary hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground"
                       >
                         <UserPlus className="size-4" />
-                        S'inscrire
+                        S&apos;inscrire
                       </Link>
                       <Link
                         href="/connexion"
@@ -213,6 +228,14 @@ export function Header() {
                         <LogIn className="size-4" />
                         Se connecter
                       </Link>
+                      <button
+                        onClick={() => start("public")}
+                        onClickCapture={closeMenu}
+                        className="flex items-center gap-2 rounded-lg px-3 py-3 text-base font-medium transition-colors text-foreground hover:bg-primary hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground cursor-pointer"
+                      >
+                        <Play className="size-4" />
+                        Découvrir GazPoints
+                      </button>
                       <div className="border-t border-border my-1" />
                 </div>
               )}

@@ -264,7 +264,7 @@ export default function DisponibiliteDetailPage({
             {dispo.expiresAt && (
               <div className="space-y-1">
                 <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Valable jusqu'à
+                  Valable jusqu&apos;à
                 </p>
                 <p className="font-medium text-foreground">
                   {new Date(dispo.expiresAt).toLocaleString("fr-FR", {
@@ -411,7 +411,7 @@ export default function DisponibiliteDetailPage({
       {!isDisponible && (
         <div className="flex justify-center">
           <p className="text-sm text-muted-foreground text-center">
-            Cette disponibilité n'est plus actuellement réservable.
+            Cette disponibilité n&apos;est plus actuellement réservable.
           </p>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { db } from "@/db"
+import { db, getNeonSql } from "@/db"
 import {
   disponibilite,
   pointDeVente,
@@ -313,7 +313,7 @@ export async function POST(req: NextRequest) {
       .where(eq(pointDeVente.id, targetPointId))
       .limit(1)
 
-if (!point || !point.vendorId) {
+    if (!point || !point.vendorId) {
       return NextResponse.json(
         { error: "Point de vente introuvable" },
         { status: 404 }
@@ -393,109 +393,47 @@ if (!point || !point.vendorId) {
     // Date limite d'annulation : jusqu'à l'expiration de la réservation (24h)
     const cancellationDeadline = expiresAt
 
-    // Le driver neon-http ne supporte pas db.transaction(). L'atomicité est
-    // obtenue par un UPDATE conditionnel : l'incrément du stock réservé ne
-    // s'applique que si le stock restant est suffisant. Deux requêtes
-    // concurrentes ne peuvent donc pas réserver la même bouteille.
-    const reserved = await db
-      .update(disponibilite)
-      .set({
-        reservedQuantity: sql`${disponibilite.reservedQuantity} + ${quantity}`,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(disponibilite.id, targetDisponibiliteId),
-          sql`(${disponibilite.quantity} IS NULL) OR (COALESCE(${disponibilite.quantity}, 0) - ${disponibilite.reservedQuantity} >= ${quantity})`
-        )
-      )
-      .returning({ id: disponibilite.id })
-
-    if (reserved.length === 0) {
+    // Transaction atomique : réservation de stock + insertion de réservation
+    // dans une seule opération tout ou rien. Le driver Neon HTTP expose
+    // sql.transaction() pour cela, contrairement à db.transaction() qui n'est
+    // pas supporté par drizzle-orm/neon-http.
+    const sql = getNeonSql()
+    try {
+      await sql.transaction([
+        sql`
+          UPDATE disponibilite
+          SET reserved_quantity = reserved_quantity + ${quantity},
+              updated_at = NOW()
+          WHERE id = ${targetDisponibiliteId}
+            AND (quantity IS NULL OR COALESCE(quantity, 0) - reserved_quantity >= ${quantity})
+        `,
+        sql`
+          INSERT INTO reservation (
+            id, user_id, client_name, client_phone, vendor_id, point_id,
+            disponibilite_id, brand, format, quantity, reservation_code,
+            amount, depot_amount, reservation_fee, delivery_fee, gas_price,
+            exchange_fee, gas_sale_fee, delivery_mode,
+            cancellation_deadline, amount_type, status, reserved_at, expires_at,
+            updated_at
+          )
+          VALUES (
+            ${reservationId}, ${currentUser.id}, ${currentUser.name},
+            ${currentUser.phoneNumber ?? null}, ${point.vendorId},
+            ${targetPointId}, ${targetDisponibiliteId}, ${brand}, ${format},
+            ${quantity}, ${reservationCode}, ${reservationFee},
+            ${depotTotal ?? null}, ${reservationFee}, ${deliveryFee ?? null},
+            ${gasPrice ?? null}, ${exchangeFee ?? null}, ${gasSaleFee ?? null},
+            ${deliveryMode}, ${cancellationDeadline}, ${amountType},
+            'confirmed', ${new Date()}, ${expiresAt}, NOW()
+          )
+        `,
+      ])
+    } catch (txError) {
+      // La transaction a échoué (stock insuffisant ou autre erreur)
+      console.error("[reservation/create] transaction failed:", txError)
       return NextResponse.json(
         { error: "Stock insuffisant pour cette réservation" },
         { status: 409 }
-      )
-    }
-
-    // La réservation est enregistrée et confirmée immédiatement : le règlement
-    // se fait au dépôt, aucun paiement en ligne n'est initié.
-    try {
-      await db.insert(reservation).values({
-        id: reservationId,
-        userId: currentUser.id,
-        clientName: currentUser.name,
-        clientPhone: currentUser.phoneNumber ?? null,
-        vendorId: point.vendorId,
-        pointId: targetPointId,
-        disponibiliteId: targetDisponibiliteId,
-        brand,
-        format,
-        quantity,
-        reservationCode,
-        amount: reservationFee,
-        depotAmount: depotTotal ?? null,
-        reservationFee,
-        deliveryFee,
-        gasPrice,
-        exchangeFee,
-        gasSaleFee,
-        deliveryMode,
-        cancellationDeadline,
-        amountType,
-        status: "confirmed",
-        expiresAt,
-        reservedAt: new Date(),
-      })
-    } catch (insertError) {
-      // Compensation : on relâche le stock réservé si la réservation n'a pas
-      // pu être créée, afin de ne pas bloquer une bouteille inutilement.
-      await db
-        .update(disponibilite)
-        .set({
-          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${quantity})`,
-          updatedAt: new Date(),
-        })
-        .where(eq(disponibilite.id, targetDisponibiliteId))
-        .catch(() => undefined)
-      throw insertError
-    }
-
-    // Vérification post-insertion : confirmer que la réservation existe et
-    // que le stock réservé est cohérent (garantit l'atomicité effective sans
-    // transaction DB, le driver Neon HTTP ne supportant pas db.transaction()).
-    const [verifyReservation] = await db
-      .select({
-        id: reservation.id,
-        reservationCode: reservation.reservationCode,
-        quantity: reservation.quantity,
-      })
-      .from(reservation)
-      .where(eq(reservation.id, reservationId))
-      .limit(1)
-
-    const [verifyDispo] = await db
-      .select({
-        id: disponibilite.id,
-        reservedQuantity: disponibilite.reservedQuantity,
-      })
-      .from(disponibilite)
-      .where(eq(disponibilite.id, targetDisponibiliteId))
-      .limit(1)
-
-    if (!verifyReservation || verifyReservation.quantity !== quantity) {
-      // Incohérence détectée : libération du stock et échec
-      await db
-        .update(disponibilite)
-        .set({
-          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${quantity})`,
-          updatedAt: new Date(),
-        })
-        .where(eq(disponibilite.id, targetDisponibiliteId))
-        .catch(() => undefined)
-      return NextResponse.json(
-        { error: "La réservation n'a pas pu être enregistrée. Veuillez réessayer." },
-        { status: 500 }
       )
     }
 

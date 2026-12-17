@@ -54,7 +54,7 @@ const DropdownMenuItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Item>,
   DropdownMenuItemProps
 >(({ className, inactive, asChild, ...props }, ref) => {
-  const Comp = asChild ? ("div" as any) : DropdownMenuPrimitive.Item
+  const Comp: React.ElementType = asChild ? "div" : DropdownMenuPrimitive.Item
   return (
     <Comp
       ref={ref}

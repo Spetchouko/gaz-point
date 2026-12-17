@@ -146,7 +146,7 @@ export function VendorReviewManager({
       setError(null)
       setLastAction("delete")
       try {
-        await requestJson(`/api/avis/${review.id}`, { method: "DELETE" })
+        await requestJson(`/api/avis/${review.id}`, { method: "DELETE", credentials: "include" })
         setReview(null)
         setRating(0)
         setQuote("")

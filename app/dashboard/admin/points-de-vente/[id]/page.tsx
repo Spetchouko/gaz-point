@@ -214,6 +214,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
     try {
       const res = await fetch(`/api/admin/points-de-vente/${depotId}`, {
         method: "DELETE",
+        credentials: "include",
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -266,7 +267,7 @@ export default function PointDeVenteDetailPage({ params }: { params: Promise<{ i
             <div>
               <h2 className="text-lg font-semibold text-destructive">Point de vente introuvable</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Ce point de vente n'existe plus ou a été supprimé.
+                Ce point de vente n&apos;existe plus ou a été supprimé.
               </p>
             </div>
           </div>

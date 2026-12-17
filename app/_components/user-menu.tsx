@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { LayoutDashboard, LogOut, User } from "lucide-react"
+import { LayoutDashboard, LogOut, Play, User } from "lucide-react"
 import { authClient } from "@/lib/auth-client"
 import { useSafeSession } from "@/lib/auth-session"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import { Avatar } from "@/components/ui/avatar"
 import { UserRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useTranslation } from "@/lib/i18n"
+import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine"
 
 interface UserMenuProps {
   isMobile?: boolean
@@ -29,6 +30,7 @@ export function UserMenu({ isMobile = false, iconOnly = false }: UserMenuProps) 
   const { data: session } = useSafeSession()
   const user = session?.user
   const role = (user as { role?: string } | undefined)?.role
+  const { start } = useOnboarding()
   const espaceHref =
     role === "admin"
       ? "/dashboard/admin"
@@ -93,6 +95,20 @@ export function UserMenu({ isMobile = false, iconOnly = false }: UserMenuProps) 
             <LayoutDashboard className="size-4" />
             {espaceLabel}
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            const roleKey = role === "admin" ? "admin" : role === "vendor" ? "vendor" : "client"
+            start(roleKey as "public" | "client" | "vendor" | "admin")
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground hover:bg-muted transition-colors"
+        >
+          <Play className="size-4" />
+          {role === "admin"
+            ? "Guide administrateur"
+            : role === "vendor"
+              ? "Guide vendeur"
+              : "Guide de prise en main"}
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link

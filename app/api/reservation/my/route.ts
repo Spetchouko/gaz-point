@@ -95,9 +95,9 @@ export async function GET(req: NextRequest) {
     const cacheKey = `${CACHE_VERSION}:${cacheKeys.userReservations(currentUser.id, page, pageSize, searchParams.toString())}`
 
     // Try cache (short TTL for user data freshness)
-    let cached: any = null
+    let cached: Record<string, unknown> | null = null
     try {
-      cached = serverCache.get<any>(cacheKey)
+      cached = serverCache.get<Record<string, unknown>>(cacheKey)
     } catch {
       // Cache non critique : on ignore l'erreur et on requête la DB
     }
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
 
     const now = new Date()
 
-    let totalResult: any
+    let totalResult: Array<{ count: number }>
     try {
       totalResult = await db
         .select({ count: count() })
@@ -125,7 +125,7 @@ export async function GET(req: NextRequest) {
 
     const total = totalResult[0]?.count ?? 0
 
-    let reservations: any[] = []
+    let reservations: Array<Record<string, unknown>> = []
     try {
       reservations = await db
         .select({

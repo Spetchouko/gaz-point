@@ -82,7 +82,7 @@ export function AdminTable<T>({
   return (
     <div className={cn("admin-table", className)}>
       {caption && <TableCaption className="px-4 py-3 text-sm font-medium text-foreground">{caption}</TableCaption>}
-      <div className="admin-table__wrap">
+      <div className="admin-table__wrap overflow-x-auto">
         <Table>
           <TableHeader className={stickyHeader ? "sticky top-0 z-10" : ""}>
             <TableRow className="admin-table__thead">

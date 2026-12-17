@@ -182,8 +182,10 @@ export async function POST(req: NextRequest) {
     const values = result.data
 
     // Déduire le statut effectif si non fourni
-    let status: string = values.status ?? "active"
-    if (!status) {
+    let status: string
+    if (values.status) {
+      status = values.status
+    } else {
       const now = new Date()
       const startMs = values.startAt ? new Date(values.startAt).getTime() : 0
       const endMs = values.endAt ? new Date(values.endAt).getTime() : 0
@@ -372,7 +374,7 @@ export async function PATCH(
     if (updates.image !== undefined) updateData.image = updates.image
     if (updates.linkUrl !== undefined) updateData.linkUrl = updates.linkUrl ?? null
     if (updates.slot !== undefined) updateData.slot = updates.slot
-    if (updates.status !== undefined && PUBLICITE_STATUSES.includes(updates.status as any)) {
+    if (updates.status !== undefined && PUBLICITE_STATUSES.includes(updates.status)) {
       updateData.status = updates.status
     }
     if (updates.startAt !== undefined) updateData.startAt = updates.startAt ? new Date(updates.startAt) : null

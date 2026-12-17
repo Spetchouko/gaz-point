@@ -336,9 +336,15 @@ export default function AdminPublicitePage() {
     })
   }
 
-  const imageUrl = (img: string | null) => {
+  const imageUrl = (img: string | null, adId?: string) => {
     if (!img) return undefined
-    return img.startsWith("data:") || img.startsWith("http") ? img : undefined
+    // Data URL : utilisable directement comme src d'img
+    if (img.startsWith("data:")) return img
+    // URL http/https : utilisable directement
+    if (img.startsWith("http")) return img
+    // Sinon, c'est une référence stockée : servir via la route dédiée
+    if (adId) return `/api/publicite/${adId}/image`
+    return undefined
   }
 
   type DialogVariant = "destructive" | "default" | "outline"
@@ -474,7 +480,7 @@ export default function AdminPublicitePage() {
                 <option value="home_hero">Accueil — sous la bannière</option>
                 <option value="home_search">Accueil — au-dessus de « Trouver mon Gaz »</option>
                 <option value="PUBLIC_ABOVE_BENEFITS">Au-dessus de « Ce que cela vous apporte »</option>
-                <option value="PUBLIC_ABOVE_SUBSCRIPTION_PLANS">Au-dessus de « Nos profils d'abonnement »</option>
+                <option value="PUBLIC_ABOVE_SUBSCRIPTION_PLANS">Au-dessus de « Nos profils d&apos;abonnement »</option>
               </select>
               <ChevronDown className="pointer-events-none absolute right-3 bottom-3.5 size-4 text-muted-foreground" />
             </div>
@@ -511,8 +517,8 @@ export default function AdminPublicitePage() {
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="size-10 rounded-lg overflow-hidden border border-border flex items-center justify-center bg-muted">
-                            {imageUrl(p.image) ? (
-                              <img src={imageUrl(p.image)} alt="Aperçu" className="size-10 object-cover" />
+                            {imageUrl(p.image, p.id) ? (
+                              <img src={imageUrl(p.image, p.id)} alt="Aperçu" className="size-10 object-cover" />
                             ) : (
                               <Image className="size-5 text-muted-foreground" />
                             )}

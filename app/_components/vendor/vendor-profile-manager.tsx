@@ -24,6 +24,7 @@ import {
   VendorPageHeader,
   VendorSectionCard,
 } from "@/app/_components/vendor/vendor-ui"
+import { DeleteAccountCard } from "@/app/_components/profile/delete-account-card"
 import { requestJson } from "@/lib/client-request"
 import { formatDateTime } from "@/lib/gaz"
 import { optimizeImageFile } from "@/lib/image-utils"
@@ -456,6 +457,8 @@ export function VendorProfileManager({
               </div>
             </form>
           </VendorSectionCard>
+
+          <DeleteAccountCard email={profile.email} />
         </div>
       </div>
 

@@ -385,6 +385,7 @@ export function VendorReservationsDashboard({
       void runAction(async () => {
         await requestJson(`/api/reservation/${reservationId}`, {
           method: "DELETE",
+          credentials: "include",
         })
       }, "Réservation supprimée", reservationId)
       setConfirmDelete(null)
@@ -602,6 +603,7 @@ export function VendorReservationsDashboard({
     try {
       await requestJson(`/api/reservation/${verifyState.result.id}`, {
         method: "DELETE",
+        credentials: "include",
       })
 
       setItems((current) => current.filter((item) => item.id !== verifyState.result!.id))

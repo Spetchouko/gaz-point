@@ -138,10 +138,10 @@ export default function AdminPromoAccessPage() {
   }>>([])
   const [beneficiariesLoading, setBeneficiariesLoading] = useState(false)
 
-  // Modal de configuration de l'offre globale
+  // Modal de configuration de l&apos;offre globale
   const [globalOfferModalOpen, setGlobalOfferModalOpen] = useState(false)
 
-  // Chargement de l'offre globale et de ses bénéficiaires
+  // Chargement de l&apos;offre globale et de ses bénéficiaires
   useEffect(() => {
     let cancelled = false
     async function loadGlobalOffer() {
@@ -151,7 +151,7 @@ export default function AdminPromoAccessPage() {
           headers: { Accept: "application/json" },
           cache: "no-store",
         })
-        if (!res.ok) throw new Error("Impossible de charger l'offre globale")
+        if (!res.ok) throw new Error("Impossible de charger l&apos;offre globale")
         const data = await res.json()
         if (!cancelled) {
           setGlobalOffer(data.currentOffer ?? null)
@@ -215,6 +215,11 @@ export default function AdminPromoAccessPage() {
   // Confirmation dialog for revocation
   const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false)
   const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null)
+
+  // Confirmation dialog for deletion
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const [deleteTargetName, setDeleteTargetName] = useState<string>("")
 
   // Reactivation modal state
   const [reactivateModalOpen, setReactivateModalOpen] = useState(false)
@@ -327,12 +332,35 @@ export default function AdminPromoAccessPage() {
     }
   }
 
+  const handleDelete = async (id: string) => {
+    setSaving((prev) => new Set([...prev, id]))
+    try {
+      const res = await fetch(`/api/admin/vendors/promo-access/${id}`, {
+        method: "DELETE",
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Échec de la suppression")
+      }
+      setPromoAccess((prev) => prev.filter((p) => p.id !== id))
+      toast.success("Accès promotionnel supprimé définitivement")
+      reloadPromoAccess()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la suppression")
+    } finally {
+      setDeleteConfirmOpen(false)
+      setDeleteTargetId(null)
+      setDeleteTargetName("")
+      setSaving((prev) => { const next = new Set(prev); next.delete(id); return next })
+    }
+  }
+
   const handleOpenReactivate = useCallback((accessId: string, vendorName: string) => {
     setReactivateAccessId(accessId)
     setReactivateVendorName(vendorName)
     setReactivateDuration(30)
     setReactivatePeriodStart("")
-    setReactivateReason("Réactivation de l'accès promotionnel")
+    setReactivateReason("Réactivation de l&apos;accès promotionnel")
     setReactivateModalOpen(true)
   }, [])
 
@@ -393,7 +421,7 @@ export default function AdminPromoAccessPage() {
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        throw new Error(err.error || "Impossible d'accorder l'accès")
+        throw new Error(err.error || "Impossible d&apos;accorder l&apos;accès")
       }
       toast.success("Accès promotionnel accordé")
       setModalOpen(false)
@@ -403,7 +431,7 @@ export default function AdminPromoAccessPage() {
       setEditingReason("")
       reloadPromoAccess()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Échec de l'opération")
+      toast.error(err instanceof Error ? err.message : "Échec de l&apos;opération")
     } finally {
       setGrantLoading(false)
     }
@@ -435,7 +463,7 @@ export default function AdminPromoAccessPage() {
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        throw new Error(err.error || "Impossible d'enregistrer l'offre globale")
+        throw new Error(err.error || "Impossible d&apos;enregistrer l&apos;offre globale")
       }
       const data = await res.json()
       toast.success(
@@ -449,7 +477,7 @@ export default function AdminPromoAccessPage() {
         durationDays: data.offer.durationDays,
         isActive: data.offer.isActive,
       }))
-      // Recharger l'état global
+      // Recharger l&apos;état global
       const res2 = await fetch("/api/admin/promo-offer?activeOnly=false", {
         headers: { Accept: "application/json" },
         cache: "no-store",
@@ -462,7 +490,7 @@ export default function AdminPromoAccessPage() {
         })
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Échec de l'opération")
+      toast.error(err instanceof Error ? err.message : "Échec de l&apos;opération")
     } finally {
       setGlobalOfferSaving(false)
     }
@@ -480,7 +508,7 @@ export default function AdminPromoAccessPage() {
           isActive: !globalOffer.isActive,
         }),
       })
-      if (!res.ok) throw new Error("Impossible de modifier l'offre globale")
+      if (!res.ok) throw new Error("Impossible de modifier l&apos;offre globale")
       setGlobalOffer((prev) =>
         prev ? { ...prev!, isActive: !prev.isActive } : null
       )
@@ -489,7 +517,7 @@ export default function AdminPromoAccessPage() {
         !globalOffer.isActive ? "Offre activée" : "Offre désactivée"
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Échec de l'opération")
+      toast.error(err instanceof Error ? err.message : "Échec de l&apos;opération")
     } finally {
       setGlobalOfferSaving(false)
     }
@@ -573,7 +601,7 @@ export default function AdminPromoAccessPage() {
             <DialogHeader>
               <DialogTitle>Accorder un accès promotionnel</DialogTitle>
               <DialogDescription>
-                Le vendeur bénéficiera d'un accès gratuit au dashboard pendant la durée définie.
+                Le vendeur bénéficiera d&apos;un accès gratuit au dashboard pendant la durée définie.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleGrant}>
@@ -631,7 +659,7 @@ export default function AdminPromoAccessPage() {
                     id="reason"
                     value={editingReason}
                     onChange={(e) => setEditingReason(e.target.value)}
-                    placeholder="Note interne pour l'administrateur..."
+                    placeholder="Note interne pour l&apos;administrateur..."
                     rows={3}
                   />
                 </div>
@@ -642,7 +670,7 @@ export default function AdminPromoAccessPage() {
                 </Button>
                 <Button type="submit" disabled={grantLoading}>
                   {grantLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
-                  Accorder l'accès
+                  Accorder l&apos;accès
                 </Button>
               </DialogFooter>
             </form>
@@ -662,7 +690,7 @@ export default function AdminPromoAccessPage() {
           {globalOfferLoading ? (
             <div className="flex items-center gap-2 py-4">
               <Loader2 className="size-4 animate-spin" />
-              <span className="text-sm">Chargement de l'offre globale...</span>
+              <span className="text-sm">Chargement de l&apos;offre globale...</span>
             </div>
           ) : globalOffer ? (
             <>
@@ -700,7 +728,7 @@ export default function AdminPromoAccessPage() {
                     {globalOfferSaving ? (
                       <Loader2 className="size-3 mr-2 animate-spin" />
                     ) : null}
-                    {globalOffer.isActive ? "Désactiver l'offre" : "Activer l'offre"}
+                    {globalOffer.isActive ? "Désactiver l&apos;offre" : "Activer l&apos;offre"}
                   </Button>
                 </div>
                 <div>
@@ -712,13 +740,13 @@ export default function AdminPromoAccessPage() {
 
               <div className="border-t pt-4">
                 <p className="text-xs text-muted-foreground font-semibold mb-2">
-                  Bénéficiaires de l'offre globale
+                  Bénéficiaires de l&apos;offre globale
                 </p>
                 {beneficiariesLoading ? (
                   <div className="py-4 text-center text-muted-foreground">Chargement...</div>
                 ) : beneficiaries.length === 0 ? (
                   <p className="text-center text-muted-foreground py-4">
-                    Aucun vendeur n'a encore reçu cet accès via l'offre globale.
+                    Aucun vendeur n&apos;a encore reçu cet accès via l&apos;offre globale.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -887,16 +915,45 @@ export default function AdminPromoAccessPage() {
                             {selectedAccess?.id === p.id ? "Gérer" : "Actions"}
                           </Button>
                           {p.status === "active" && !p.isExpired ? (
+                            <>
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => handleRevoke(p.id)}
+                                className="ml-2"
+                                disabled={saving.has(p.id) || revokeTargetId !== null}
+                              >
+                                Révoquer
+                              </Button>
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => {
+                                  setDeleteTargetId(p.id)
+                                  setDeleteTargetName(p.vendorName)
+                                  setDeleteConfirmOpen(true)
+                                }}
+                                className="ml-2"
+                                disabled={saving.has(p.id) || deleteTargetId !== null}
+                              >
+                                Supprimer
+                              </Button>
+                            </>
+                          ) : (
                             <Button
                               variant="destructive"
                               size="sm"
-                              onClick={() => handleRevoke(p.id)}
+                              onClick={() => {
+                                setDeleteTargetId(p.id)
+                                setDeleteTargetName(p.vendorName)
+                                setDeleteConfirmOpen(true)
+                              }}
                               className="ml-2"
-                              disabled={saving.has(p.id) || revokeTargetId !== null}
+                              disabled={saving.has(p.id) || deleteTargetId !== null}
                             >
                               Supprimer
                             </Button>
-                          ) : null}
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -917,12 +974,12 @@ export default function AdminPromoAccessPage() {
             <DialogHeader>
               <DialogTitle>
                 {selectedAccess.status === "active" && !selectedAccess.isExpired
-                  ? "Gérer l'accès promotionnel"
-                  : "Visualiser l'accès"
+                  ? "Gérer l&apos;accès promotionnel"
+                  : "Visualiser l&apos;accès"
                 }
               </DialogTitle>
               <DialogDescription>
-                Gestion de l'accès pour {selectedAccess.vendorName}
+                Gestion de l&apos;accès pour {selectedAccess.vendorName}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleEditSave}>
@@ -975,7 +1032,7 @@ export default function AdminPromoAccessPage() {
                     id="editReason"
                     value={editReason}
                     onChange={(e) => setEditReason(e.target.value)}
-                    placeholder="Note interne pour l'administrateur..."
+                    placeholder="Note interne pour l&apos;administrateur..."
                     rows={3}
                   />
                 </div>
@@ -1038,7 +1095,7 @@ export default function AdminPromoAccessPage() {
                       }}
                       disabled={saving.has(selectedAccess.id)}
                       className="text-xs w-full">
-                      <Minus className="size-3 mr-1" /> Suspendre l'accès
+                      <Minus className="size-3 mr-1" /> Suspendre l&apos;accès
                     </Button>
                     <Button
                       variant="destructive"
@@ -1057,7 +1114,7 @@ export default function AdminPromoAccessPage() {
                     disabled={saving.has(selectedAccess.id) || reactivateLoading}
                     className="text-xs w-full">
                     {reactivateLoading && reactivateAccessId === selectedAccess.id ? <Loader2 className="size-3 mr-1 animate-spin" /> : <RefreshCw className="size-3 mr-1" />}
-                    Réactiver l'accès
+                    Réactiver l&apos;accès
                   </Button>
                 )}
               </div>
@@ -1072,7 +1129,7 @@ export default function AdminPromoAccessPage() {
           <DialogHeader>
             <DialogTitle>Confirmer la révocation</DialogTitle>
             <DialogDescription>
-              Êtes-vous sûr de vouloir révoquer cet accès promotionnel ? Le vendeur perdra immédiatement l'accès aux fonctionnalités du dashboard s'il ne dispose pas d'un abonnement payé actif.
+              Êtes-vous sûr de vouloir révoquer cet accès promotionnel ? Le vendeur perdra immédiatement l&apos;accès aux fonctionnalités du dashboard s&apos;il ne dispose pas d&apos;un abonnement payé actif.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1095,12 +1152,42 @@ export default function AdminPromoAccessPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Modal de réactivation d'accès promotionnel */}
+      {/* Dialog de confirmation de suppression */}
+      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmer la suppression</DialogTitle>
+            <DialogDescription>
+              Êtes-vous sûr de vouloir supprimer définitivement l&apos;accès promotionnel
+              de <strong>{deleteTargetName}</strong> ? Cette action est irréversible.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteConfirmOpen(false)}>
+              Annuler
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                if (deleteTargetId) {
+                  handleDelete(deleteTargetId)
+                }
+              }}
+              disabled={saving.has(deleteTargetId!)}
+            >
+              Confirmer la suppression
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de réactivation d&apos;accès promotionnel */}
       <Dialog open={reactivateModalOpen} onOpenChange={setReactivateModalOpen}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>
-              {reactivateVendorName ? `Réactiver l'accès promo - ${reactivateVendorName}` : "Réactiver l'accès promotionnel"}
+              {reactivateVendorName ? `Réactiver l&apos;accès promo - ${reactivateVendorName}` : "Réactiver l&apos;accès promotionnel"}
             </DialogTitle>
             <DialogDescription>
               Définir la durée du nouvel accès promotionnel.
@@ -1135,7 +1222,7 @@ export default function AdminPromoAccessPage() {
                   id="reactivateReason"
                   value={reactivateReason}
                   onChange={(e) => setReactivateReason(e.target.value)}
-                  placeholder="Note interne pour l'administrateur..."
+                  placeholder="Note interne pour l&apos;administrateur..."
                   rows={3}
                 />
               </div>
@@ -1146,27 +1233,27 @@ export default function AdminPromoAccessPage() {
               </Button>
               <Button type="submit" disabled={reactivateLoading}>
                 {reactivateLoading ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ShieldCheck className="size-4 mr-2" />}
-                Réactiver l'accès
+                Réactiver l&apos;accès
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-      {/* Modal de configuration de l'offre promotionnelle globale */}
+      {/* Modal de configuration de l&apos;offre promotionnelle globale */}
       <Dialog open={globalOfferModalOpen} onOpenChange={setGlobalOfferModalOpen}>
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>
-              {globalOffer ? "Modifier l'offre globale" : "Créer l'offre globale"}
+              {globalOffer ? "Modifier l&apos;offre globale" : "Créer l&apos;offre globale"}
             </DialogTitle>
             <DialogDescription>
-              Configurez l'offre promotionnelle appliquée automatiquement aux nouveaux vendeurs.
+              Configurez l&apos;offre promotionnelle appliquée automatiquement aux nouveaux vendeurs.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveGlobalOffer}>
             <div className="grid gap-4 py-4">
               <div>
-                <Label htmlFor="globalOfferTitle">Libellé de l'offre *</Label>
+                <Label htmlFor="globalOfferTitle">Libellé de l&apos;offre *</Label>
                 <Input
                   id="globalOfferTitle"
                   value={globalOfferForm.title}
@@ -1237,7 +1324,7 @@ export default function AdminPromoAccessPage() {
                 ) : (
                   <ShieldCheck className="size-4 mr-2" />
                 )}
-                {globalOffer ? "Enregistrer" : "Créer l'offre"}
+                {globalOffer ? "Enregistrer" : "Créer l&apos;offre"}
               </Button>
             </DialogFooter>
           </form>

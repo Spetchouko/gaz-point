@@ -6,7 +6,7 @@ import { AlertCircle, RotateCcw } from "lucide-react"
 
 interface ErrorPageProps {
   error: unknown
-  retry: () => void
+  reset: () => void
 }
 
 function getErrorMessage(error: unknown): string {
@@ -14,7 +14,7 @@ function getErrorMessage(error: unknown): string {
   return "Une erreur inattendue est survenue."
 }
 
-export default function ErrorPage({ error, retry }: ErrorPageProps) {
+export default function ErrorPage({ error, reset }: ErrorPageProps) {
   useEffect(() => {
     console.error("Application error:", error)
   }, [error])
@@ -41,7 +41,7 @@ export default function ErrorPage({ error, retry }: ErrorPageProps) {
         <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <button
             type="button"
-            onClick={retry}
+            onClick={() => window.history.go(0)}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 sm:w-auto"
           >
             <RotateCcw className="size-4" aria-hidden />

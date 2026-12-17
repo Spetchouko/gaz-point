@@ -7,13 +7,13 @@ export const NOTIFICATIONS_UPDATED_EVENT = "notifications:updated";
 /**
  * Configuration pour le polling des notifications.
  */
-const POLLING_INTERVAL_MS = 120_000; // 2 minutes (au lieu de 60)
 const FOCUS_DEBOUNCE_MS = 5_000; // 5 secondes anti-rebond sur focus
 const VISIBILITY_DEBOUNCE_MS = 2_000; // 2 secondes sur changement visibilité
 
 /**
  * Source unique du nombre de notifications non lues de l'utilisateur connecté.
- * Optimisé : polling 60s, debounce sur focus/visibilité, annulation requêtes en cours.
+ * Optimisé : pas de polling permanent ; rafraîchissement au chargement,
+ * au focus, au changement de visibilité et sur événement inter-onglet.
  */
 export function useNotificationUnreadCount(enabled = true) {
   const [unreadCount, setUnreadCount] = useState(0);
@@ -66,6 +66,7 @@ export function useNotificationUnreadCount(enabled = true) {
 
   useEffect(() => {
     if (!enabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setUnreadCount(0);
       return;
     }
@@ -91,15 +92,10 @@ export function useNotificationUnreadCount(enabled = true) {
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
 
-    const interval = window.setInterval(() => {
-      void refresh();
-    }, POLLING_INTERVAL_MS);
-
     return () => {
       window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.clearInterval(interval);
       controllerRef.current?.abort();
     };
   }, [enabled, refresh, debouncedRefresh, debouncedVisibilityRefresh]);

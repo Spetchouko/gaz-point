@@ -21,9 +21,9 @@ export async function PATCH(
     }
 
     const { id } = await params
-    const body = (await req.json().catch(() => null)) as { status?: string } | null
+    const body = (await req.json().catch(() => null)) as { status?: (typeof VALID_STATUSES)[number] } | null
 
-    if (!body?.status || !VALID_STATUSES.includes(body.status as any)) {
+    if (!body?.status || !VALID_STATUSES.includes(body.status)) {
       return NextResponse.json(
         { error: "Statut invalide (disponible, indisponible, a_confirmer)" },
         { status: 400 }

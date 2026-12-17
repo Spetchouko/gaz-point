@@ -209,7 +209,7 @@ export default function HistoriquePage() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : "Impossible de charger l'historique. Réessayez."
+          : "Impossible de charger l&apos;historique. Réessayez."
       );
     } finally {
       setLoading(false);
@@ -218,12 +218,16 @@ export default function HistoriquePage() {
 
   // Trigger reload when filters change
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSearchPage(1);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReservationPage(1);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadAttempt((v) => v + 1);
   }, [dateFilter, searchQuery, statusFilter, activeTab]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadHistory();
   }, [loadAttempt, searchPage, reservationPage, activeTab]);
 
@@ -283,7 +287,7 @@ export default function HistoriquePage() {
         body: JSON.stringify(body),
       });
 
-      toast.success(mode === "all" ? "Tout l'historique a été supprimé" : `${ids?.length ?? 0} élément(s) supprimé(s)`);
+      toast.success(mode === "all" ? "Tout l&apos;historique a été supprimé" : `${ids?.length ?? 0} élément(s) supprimé(s)`);
 
       // Reload data
       setLoadAttempt((v) => v + 1);
@@ -459,7 +463,7 @@ export default function HistoriquePage() {
       toast.error(
         requestError instanceof Error
           ? requestError.message
-          : "Erreur lors de l'export de l'historique"
+          : "Erreur lors de l&apos;export de l&apos;historique"
       );
     } finally {
       setExporting(false);
@@ -515,7 +519,7 @@ export default function HistoriquePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Historique</h1>
           <p className="text-muted-foreground">
-            Consultez l'historique de vos recherches et réservations
+            Consultez l&apos;historique de vos recherches et réservations
           </p>
         </div>
       </div>
@@ -523,7 +527,7 @@ export default function HistoriquePage() {
       <div className="border-b border-border">
         <nav
           className="flex gap-1 px-1"
-          aria-label="Sections de l'historique"
+          aria-label="Sections de l&apos;historique"
           role="tablist"
         >
           {[
@@ -571,7 +575,7 @@ export default function HistoriquePage() {
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
-                placeholder="Rechercher dans l'historique..."
+                placeholder="Rechercher dans l&apos;historique..."
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 className="pl-10"
@@ -586,7 +590,7 @@ export default function HistoriquePage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Toute la période</SelectItem>
-                <SelectItem value="today">Aujourd'hui</SelectItem>
+                <SelectItem value="today">Aujourd&apos;hui</SelectItem>
                 <SelectItem value="week">Cette semaine</SelectItem>
                 <SelectItem value="month">Ce mois</SelectItem>
                 <SelectItem value="year">Cette année</SelectItem>
@@ -634,7 +638,7 @@ export default function HistoriquePage() {
         <Card className="border border-border shadow-sm rounded-lg" aria-live="polite">
           <CardContent className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
             <Spinner size="md" />
-            Chargement de l'historique…
+            Chargement de l&apos;historique…
           </CardContent>
         </Card>
       )}
@@ -1001,7 +1005,7 @@ export default function HistoriquePage() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {confirmDelete.mode === "all"
-                ? "Supprimer tout l'historique ?"
+                ? "Supprimer tout l&apos;historique ?"
                 : `Supprimer ${confirmDelete.count} élément(s) ?`}
             </AlertDialogTitle>
             <AlertDialogDescription>

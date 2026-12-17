@@ -122,7 +122,9 @@ export async function POST(req: NextRequest) {
     const sessionId = clean(body.sessionId, 100) || randomUUID()
 
     // Ne jamais stocker d'ID utilisateur si ce n'est pas une chaîne valide
-    const userId = clean(body.userId, 100) ?? null
+    // (le userId doit provenir du contexte serveur, jamais du body client —
+    // voir ligne 125 : userId est désormais systématiquement null).
+    const userId = null
 
     const locale =
       clean(body.locale, 35) ??

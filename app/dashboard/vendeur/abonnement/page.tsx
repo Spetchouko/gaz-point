@@ -97,7 +97,7 @@ export default function VendorSubscriptionPage() {
   const [manualConfig, setManualConfig] = useState<ManualSubscriptionConfig | null>(null)
   const [vendorInfo, setVendorInfo] = useState<VendorInfo | null>(null)
   const [retryCount, setRetryCount] = useState(0)
-  const hasEverLoaded = useRef(false)
+  const [hasLoaded, setHasLoaded] = useState(false)
   const [refreshErrorMessage, setRefreshErrorMessage] = useState<string | null>(null)
 
   const loadVendorInfo = useCallback(async () => {
@@ -115,7 +115,7 @@ export default function VendorSubscriptionPage() {
     }
   }, [])
 
-  const loadSubscription = useCallback(async (attempt = 1, isRefresh = false) => {
+  const loadSubscription = useCallback(async function loadSubscription(attempt = 1, isRefresh = false) {
     const maxAttempts = 3
     const backoffMs = [500, 1500, 3000]
 
@@ -148,8 +148,8 @@ export default function VendorSubscriptionPage() {
       // affiche le message du serveur. Ce n'est PAS une erreur de chargement
       // fatale, donc on ne définit pas loadError.
       setRetryCount(0)
+      setHasLoaded(true)
       setRefreshErrorMessage(null)
-      hasEverLoaded.current = true
     } catch (err) {
       // Retry côté client avec backoff exponentiel en cas d'erreur transitoire
       // (réseau, Neon, timeout).
@@ -168,7 +168,7 @@ export default function VendorSubscriptionPage() {
       }
       // Premier chargement échoué : on ne signale l'erreur que si nous n'avons
       // jamais pu afficher de statut.
-      if (!hasEverLoaded.current) {
+      if (!hasLoaded) {
         setLoadError(true)
       }
       console.error("[vendor-subscription] loadSubscription failed:", err instanceof Error ? err.message : err)
@@ -312,7 +312,7 @@ export default function VendorSubscriptionPage() {
           <div className="flex flex-col items-center justify-center gap-2">
             <div className="flex items-center gap-2 justify-center">
               <StatusIcon className={cn("size-5", statusConfig.color)} />
-              <CardTitle className="flex items-center gap-2 text-xl">Statut de l'abonnement</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-xl">Statut de l&apos;abonnement</CardTitle>
             </div>
             <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1 mx-auto")}>
               {hasKnownStatus ? display.title : "Statut indisponible"}
@@ -322,7 +322,7 @@ export default function VendorSubscriptionPage() {
         </CardHeader>
 
         <CardContent className="space-y-6">
-          {loadError && !hasEverLoaded.current && !refreshing ? (
+          {loadError && !hasLoaded && !refreshing ? (
             <div
               className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-start"
               role="alert"
@@ -331,8 +331,8 @@ export default function VendorSubscriptionPage() {
               <div className="flex-1 text-sm">
                 <p className="font-medium text-amber-800">Statut indisponible</p>
                 <p className="mt-1 text-amber-700">
-                  Nous n'avons pas pu récupérer votre statut réel pour le moment.
-                  Aucune situation n'est présumée : réessayez dans un instant pour
+                  Nous n&apos;avons pas pu récupérer votre statut réel pour le moment.
+                  Aucune situation n&apos;est présumée : réessayez dans un instant pour
                   afficher votre abonnement ou votre accès promotionnel.
                 </p>
               </div>
@@ -379,7 +379,7 @@ export default function VendorSubscriptionPage() {
                   <Shield className="mt-0.5 size-5 shrink-0 text-blue-600" />
                   <div className="flex-1 text-sm">
                     <p className="font-medium text-blue-800 mb-1 break-words">
-                      Félicitations ! Vous bénéficiez d'un accès promotionnel offert
+                      F&eacute;licitations ! Vous b&eacute;n&eacute;ficiez d&apos;un acc&egrave;s promotionnel offert
                       par GazPoints.
                     </p>
                     <p className="mt-1 text-blue-700 break-words">
@@ -490,7 +490,7 @@ export default function VendorSubscriptionPage() {
                   <div className="space-y-1 text-sm text-amber-700">
                     <p>Votre demande a été soumise et attend la validation de notre équipe.</p>
                     <p>Montant : {manualConfig.amount.toLocaleString("fr-FR")} {manualConfig.currency}</p>
-                    <p>Date de soumission : {formatDate(display?.subscriptionEndDate)}</p>
+                    <p>Date de soumission : {formatDate(display?.subscriptionEndDate ?? null)}</p>
                   </div>
                 </div>
               )}
@@ -503,7 +503,7 @@ export default function VendorSubscriptionPage() {
                     <span className="font-medium">Demande refusée</span>
                   </div>
                   <p className="text-sm text-destructive/80">
-                    Votre précédente demande d'abonnement a été refusée. Vous pouvez soumettre une nouvelle demande.
+                    Votre pr&eacute;c&eacute;dente demande d&apos;abonnement a &eacute;t&eacute; refus&eacute;e. Vous pouvez soumettre une nouvelle demande.
                   </p>
                 </div>
               )}
@@ -561,8 +561,8 @@ export default function VendorSubscriptionPage() {
                       </p>
                       <p className="text-sm text-muted-foreground mt-0.5">
                         {displayKind === "promo_active"
-                          ? "Vous bénéficiez d'un accès gratuit accordé par l'administrateur. Aucun prélèvement n'est effectué pendant cette période. Vous pourrez souscrire un abonnement payant à tout moment depuis cette page."
-                          : `L'accès promotionnel est terminé. Souscrivez un abonnement payant de ${(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour continuer à utiliser votre dashboard vendeur.`}
+                          ? "Vous b&eacute;n&eacute;ficiez d&apos;un acc&egrave;s gratuit accord&eacute; par l&apos;administrateur. Aucun pr&eacute;l&eacute;vement n&apos;est effectu&eacute; pendant cette p&eacute;riode. Vous pourrez souscrire un abonnement payant &agrave; tout moment depuis cette page."
+                          : `L&apos;acc&egrave;s promotionnel est termin&eacute;. Souscrivez un abonnement payant de ${(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour continuer &agrave; utiliser votre dashboard vendeur.`}
                       </p>
                     </>
                   ) : isManualRejected ? (
@@ -584,7 +584,7 @@ export default function VendorSubscriptionPage() {
                       <p className="font-medium text-foreground">Renouvellement automatique</p>
                       <p className="text-sm text-muted-foreground mt-0.5">
                         Votre abonnement se renouvelle automatiquement tous les 30 jours.
-                        Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s'effectue via Mobile Money (MTN MoMo ou Orange Money).
+                        Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s&apos;effectue via Mobile Money (MTN MoMo ou Orange Money).
                         Vous pouvez résilier à tout moment depuis cette page.
                       </p>
                     </>
@@ -595,7 +595,7 @@ export default function VendorSubscriptionPage() {
 
             {/* Features included */}
             <div className="pt-2 border-t">
-              <h3 className="text-lg font-semibold mb-4">Ce que l'abonnement inclut</h3>
+              <h3 className="text-lg font-semibold mb-4">Ce que l&apos;abonnement inclut</h3>
               <ul className="grid gap-3 sm:grid-cols-2">
                 <li className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="size-4 text-success shrink-0" />

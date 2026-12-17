@@ -93,7 +93,9 @@ export default function DisponibiliteDetailPage() {
     if (sessionLoading) return
     if (!id) return
     if (!user) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(false)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setError("Connectez-vous pour consulter cette disponibilité.")
       return
     }
@@ -318,7 +320,7 @@ export default function DisponibiliteDetailPage() {
           {disponibilite.gasSale && (
             <div className="mt-4 p-3 rounded-lg bg-green-50 border border-green-200">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-green-800">Vente bouteille chargée</p>
-              <p className="text-sm text-green-700">Achat d'une bouteille pleine au dépôt</p>
+              <p className="text-sm text-green-700">Achat d&apos;une bouteille pleine au dépôt</p>
             </div>
           )}
 

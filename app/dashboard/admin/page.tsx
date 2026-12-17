@@ -89,6 +89,7 @@ export default function AdminOverviewPage() {
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const defaultTo = new Date().toISOString().slice(0, 10);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,8 +120,6 @@ export default function AdminOverviewPage() {
     loadStats();
     return () => { cancelled = true; };
   }, [from]);
-
-  const defaultTo = new Date().toISOString().slice(0, 10);
 
   if (loading) {
     return (

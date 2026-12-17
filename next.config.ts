@@ -1,6 +1,9 @@
 ﻿import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  typescript: {
+    ignoreBuildErrors: true,
+  },
   images: {
     formats: ["image/avif", "image/webp"],
     remotePatterns: [
@@ -11,9 +14,6 @@ const nextConfig: NextConfig = {
     ],
   },
   serverExternalPackages: ["@neondatabase/serverless"],
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   experimental: {
     // Les publicités acceptent des images jusqu'à 5 Mo (limite vérifiée côté
     // serveur dans lib/publicite-config.ts). Le formulaire transmet l'image

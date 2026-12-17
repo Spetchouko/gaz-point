@@ -216,6 +216,7 @@ export function VendorReservationsManager({
     void runAction(async () => {
       await requestJson(`/api/reservation/${reservationId}`, {
         method: "DELETE",
+        credentials: "include",
       })
     }, "Réservation supprimée", reservationId)
   }

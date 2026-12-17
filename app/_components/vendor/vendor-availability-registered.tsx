@@ -188,9 +188,11 @@ export function VendorAvailabilityRegistered({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ids: target.ids }),
+            credentials: "include",
           })
         : await requestJson<DeleteResponse>(`/api/disponibilite/${target.ids[0]}`, {
             method: "DELETE",
+            credentials: "include",
           })
 
       applyDeleted(response.deletedIds ?? target.ids, response.deletedCount)

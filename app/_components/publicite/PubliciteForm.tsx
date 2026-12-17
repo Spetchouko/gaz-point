@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useEffect, useState, useRef, useCallback, useMemo, forwardRef, useImperativeHandle } from "react"
-import { useForm, useWatch, Controller, UseFormReturn } from "react-hook-form"
+import { useForm, useWatch, Controller, UseFormReturn, Resolver } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import { cn } from "@/lib/utils"
@@ -24,6 +24,7 @@ import {
   PubliciteSlot,
   ImageRecommendation,
 } from "@/lib/publicite-config"
+import { optimizeImageFile } from "@/lib/image-utils"
 import { ExternalLink, Image, AlertCircle, Info, Loader2, X, ChevronLeft, ChevronRight, ChevronDown, CheckCircle } from "lucide-react"
 
 export type PubliciteFormValues = {
@@ -199,15 +200,6 @@ const validationSchema = z.object({
 
 type ValidatedFormValues = z.infer<typeof validationSchema>
 
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-}
-
 function buildPreviewAd(values: Partial<PubliciteFormValues>, mode: "composed" | "full_banner"): PubliciteBannerData {
   const isComposed = mode === "composed"
   const durationMs = (values.duration ?? 8) * 1000
@@ -283,6 +275,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [isUploading, setIsUploading] = useState(false)
   const [imageWarning, setImageWarning] = useState<string | null>(null)
   const [dimensionsWarning, setDimensionsWarning] = useState<string | null>(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
@@ -292,7 +285,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const form = useForm<PubliciteFormValues>({
-    resolver: zodResolver(validationSchema as unknown as z.ZodType<PubliciteFormValues>),
+    resolver: zodResolver(validationSchema) as Resolver<PubliciteFormValues, any, PubliciteFormValues>,
     defaultValues: {
       title: initialData?.title ?? "",
       description: initialData?.description ?? null,
@@ -332,7 +325,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
       titlePosition: initialData?.titlePosition ?? "top-left",
       descriptionPosition: initialData?.descriptionPosition ?? "bottom-left",
       // Mode full_banner
-      campaignName: initialData?.campaignName ?? null,
+      campaignName: initialData?.campaignName ?? undefined,
     },
     mode: "onChange",
   })
@@ -344,7 +337,21 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
     trigger: form.trigger,
     reset: form.reset,
     formState: form.formState,
-  }), [form])
+    watch: form.watch,
+    getErrors: form.getErrors,
+    getFieldState: form.getFieldState,
+    setError: form.setError,
+    clearErrors: form.clearErrors,
+    setValue: form.setValue,
+    resetField: form.resetField,
+    resetDefaultValues: form.resetDefaultValues,
+    handleSubmit: form.handleSubmit,
+    unregister: form.unregister,
+    control: form.control,
+    register: form.register,
+    setFocus: form.setFocus,
+    subscribe: form.subscribe,
+  }), [form, form.watch, form.getErrors, form.getFieldState, form.setError, form.clearErrors, form.setValue, form.resetField, form.resetDefaultValues, form.handleSubmit, form.unregister, form.control, form.register, form.setFocus, form.subscribe])
 
   // Watch pour aperçu temps réel
   const watchedValues = useWatch({ control: form.control })
@@ -370,15 +377,18 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
     return url ? validatePubliciteUrl(url) : null
   }, [watchedValues.linkUrl])
 
-  // Gestion fichier
+  // Gestion fichier : optimisation client, puis upload serveur avec validation réelle.
   const handleFileSelect = useCallback(async (file: File) => {
     setUploadError(null)
     setImageWarning(null)
     setDimensionsWarning(null)
+    setIsUploading(true)
 
+    // 1. Validation côté client (retour immédiat)
     const fileError = validatePubliciteImageFile(file)
     if (fileError) {
       setUploadError(fileError)
+      setIsUploading(false)
       return
     }
 
@@ -392,15 +402,53 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
       }
     }
 
-    setUploadedFile(file)
+    // 2. Optimisation client (redimensionnement + conversion WebP)
+    const optimized = await optimizeImageFile(file)
+    if (!optimized.ok) {
+      setUploadError(optimized.error)
+      setIsUploading(false)
+      return
+    }
+
+    // 3. Conversion du data URL optimisé en File pour l'upload serveur
+    let optimizedFile: File
     try {
-      const dataUrl = await fileToDataUrl(file)
+      const blob = await (await fetch(optimized.dataUrl)).blob()
+      optimizedFile = new File([blob], `publicite_${Date.now()}.webp`, { type: "image/webp" })
+    } catch {
+      setUploadError("Impossible de préparer l'image pour l'envoi.")
+      setIsUploading(false)
+      return
+    }
+
+    // 4. Upload vers l'API serveur (validation réelle du type et du poids côté serveur)
+    try {
+      const formData = new FormData()
+      formData.append("file", optimizedFile)
+
+      const res = await fetch("/api/admin/publicite/upload", {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      })
+
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}))
+        throw new Error(errorData.error || "Échec de l'importation de l'image")
+      }
+
+      const data = await res.json()
+      const dataUrl = data.dataUrl as string
+
+      setUploadedFile(optimizedFile)
       setImagePreview(dataUrl)
       form.setValue("image", dataUrl, { shouldValidate: false, shouldDirty: true })
-    } catch {
-      setUploadError("Erreur lors de la lecture du fichier")
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Erreur lors de l'importation de l'image")
       setImagePreview(null)
       form.setValue("image", "", { shouldValidate: false })
+    } finally {
+      setIsUploading(false)
     }
   }, [form, recommendations])
 
@@ -793,8 +841,8 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
           <Label>Image publicitaire *</Label>
           <p className="text-xs text-muted-foreground mb-2">L'image couvre toute la zone (background cover). Textes et bouton au premier plan.</p>
           
-          <Button type="button" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={isSubmitting} className="mb-3">
-            <Image className="size-4 mr-2" /> {uploadedFile ? "Changer l'image" : "Importer une image"}
+          <Button type="button" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={isSubmitting || isUploading} className="mb-3">
+            <Image className="size-4 mr-2" /> {isUploading ? "Importation en cours…" : uploadedFile ? "Changer l'image" : "Importer une image"}
           </Button>
 
           {/* Recommandations dynamiques */}
@@ -827,7 +875,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
             ref={fileInputRef}
             style={{ display: "none" }}
             onChange={(e) => { const file = e.target.files?.[0]; if (file) handleFileSelect(file) }}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isUploading}
           />
 
           {uploadedFile && imagePreview && (

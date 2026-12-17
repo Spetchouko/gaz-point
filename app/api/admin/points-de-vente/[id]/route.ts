@@ -173,9 +173,9 @@ export async function PATCH(
  *
  * Règles de sécurité :
  * - L'admin doit avoir le module 'vendeurs'.
- * - Supprime toutes les données associées : disponibilités, tarifs, bouteilles, ratings.
- * - Les réservations sont conservées pour la traçabilité (statut mis à jour si nécessaire).
- * - Les réservations en cours (confirmed, pending, en_attente) bloquent la suppression.
+ * - Toutes les données associées sont supprimées : disponibilités, tarifs,
+ *   bouteilles, ratings, avis et réservations liées à ce point de vente.
+ * - Les réservations en cours (confirmed, pending) bloquent la suppression.
  */
 export async function DELETE(
   _req: NextRequest,
@@ -214,7 +214,7 @@ export async function DELETE(
       .where(
         and(
           eq(reservation.pointId, id),
-          inArray(reservation.status, ["confirmed", "pending", "en_attente"])
+          inArray(reservation.status, ["confirmed", "pending"])
         )
       )
 
@@ -239,7 +239,6 @@ export async function DELETE(
         db.select({ count: count() }).from(pointDeVenteBouteille).where(eq(pointDeVenteBouteille.pointDeVenteId, id)),
         db.select({ count: count() }).from(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id)),
         db.select({ count: count() }).from(reservation).where(eq(reservation.pointId, id)),
-        // Avis are linked to reservations, not directly to point de vente
         db
           .select({ count: count() })
           .from(avis)
@@ -255,7 +254,7 @@ export async function DELETE(
     const avisCountNum = Number(avisCount[0]?.count ?? 0)
 
     // Supprimer toutes les données associées dans l'ordre (respect des clés étrangères).
-    // 1. Disponibilités (cascade via pointId)
+    // 1. Disponibilités
     if (availabilityCount > 0) {
       await db.delete(disponibilite).where(eq(disponibilite.pointId, id))
     }
@@ -275,9 +274,23 @@ export async function DELETE(
       await db.delete(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, id))
     }
 
-    // 5. Avis liés aux réservations de ce point : on les conserve pour la traçabilité
+    // 5. Avis liés aux réservations de ce point de vente.
+    if (avisCountNum > 0) {
+      const avisIds = await db
+        .select({ id: avis.id })
+        .from(avis)
+        .innerJoin(reservation, eq(avis.reservationId, reservation.id))
+        .where(eq(reservation.pointId, id))
 
-    // 6. Réservations terminées/annulées/expirées : on les conserve pour l'historique
+      if (avisIds.length > 0) {
+        await db.delete(avis).where(inArray(avis.id, avisIds.map((a) => a.id)))
+      }
+    }
+
+    // 6. Réservations liées à ce point de vente.
+    if (reservationsTotalNum > 0) {
+      await db.delete(reservation).where(eq(reservation.pointId, id))
+    }
 
     // 7. Supprimer le point de vente principal.
     await db.delete(pointDeVente).where(eq(pointDeVente.id, id))
@@ -309,8 +322,8 @@ export async function DELETE(
         tarifs: tarifsCountNum,
         bouteilles: bouteillesCountNum,
         ratings: ratingsCountNum,
-        avisPreserved: avisCountNum,
-        reservationsPreserved: reservationsTotalNum,
+        avis: avisCountNum,
+        reservations: reservationsTotalNum,
       },
     })
   } catch (err) {
@@ -342,6 +355,26 @@ export async function DELETE(
         errorDetails.pgDetail = pgError.detail
         errorDetails.pgTable = pgError.table
         errorDetails.pgColumn = pgError.column
+
+        switch (pgError.code) {
+          case "23503":
+            errorMessage =
+              "Ce point de vente ne peut pas être supprimé : il est référencé par d'autres données."
+            break
+          case "23505":
+            errorMessage = "Conflit de données lors de la suppression."
+            break
+          case "42P01":
+            errorMessage = "Table de base de données introuvable. Migration requise."
+            break
+          case "42703":
+            errorMessage = `Colonne manquante en base: ${pgError.column ?? "inconnue"}. Migration requise.`
+            break
+          case "08006":
+          case "08001":
+            errorMessage = "Perte de connexion à la base de données. Réessayez."
+            break
+        }
       }
     }
 
