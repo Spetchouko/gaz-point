@@ -11,11 +11,10 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { authClient } from "@/lib/auth-client";
 import { useSafeSession } from "@/lib/auth-session";
+import { DeleteAccountCard } from "@/app/_components/profile/delete-account-card";
 import { useTheme } from "@/app/_components/theme-provider";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
 import { Spinner, PageLoading, ButtonSpinner } from "@/app/_components/spinner";
 import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine";
 
@@ -48,20 +47,6 @@ export default function ParametresPage() {
       setMessage({ type: "error", text: "Une erreur est survenue" });
     } finally {
       setSaving(null);
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    if (!confirm("Êtes-vous sûr de vouloir supprimer votre compte ? Cette action est irréversible.")) return;
-    if (!confirm("Cette action supprimera définitivement toutes vos données. Confirmez-vous ?")) return;
-
-    try {
-      const res = await fetch("/api/user/account", { method: "DELETE" });
-      if (!res.ok) throw new Error("Erreur lors de la suppression");
-      await authClient.signOut();
-      window.location.href = "/";
-    } catch (error) {
-      toast.error("Erreur lors de la suppression");
     }
   };
 
@@ -238,37 +223,6 @@ export default function ParametresPage() {
         </CardContent>
       </Card>
 
-      {/* Danger Zone */}
-      <Card className="border border-border shadow-sm rounded-lg border-destructive/50">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-destructive">
-            <Trash2 className="size-5" />
-            Zone de danger
-          </CardTitle>
-          <CardDescription>
-            Actions irréversibles — à utiliser avec précaution
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="p-4 space-y-4">
-            <AlertCircle className="size-4.5 shrink-0 mt-0.5 text-destructive" />
-            <p className="font-medium text-destructive mb-1">
-              Supprimer définitivement ton compte et toutes les données
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Cette action est irréversible et supprimera toutes tes données personnelles,
-              historiques de réservations et préférences. Cette action ne peut pas être annulée.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Cette action ne peut pas être annulée.
-            </p>
-            <Button variant="destructive" onClick={handleDeleteAccount} className="w-full sm:w-auto">
-              <Trash2 className="size-4 mr-2" /> Supprimer mon compte
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Aide et tutoriel */}
       <Card className="border border-border shadow-sm rounded-lg">
         <CardHeader>
@@ -295,6 +249,33 @@ export default function ParametresPage() {
                 ? "Guide vendeur"
                 : "Guide de prise en main"}
           </Button>
+        </CardContent>
+      </Card>
+
+      {/* Zone de danger */}
+      <Card className="border border-border shadow-sm rounded-lg border-destructive/50">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-destructive">
+            <Trash2 className="size-5" />
+            Zone de danger
+          </CardTitle>
+          <CardDescription>
+            Actions irréversibles — à utiliser avec précaution
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-4 space-y-4">
+          <AlertCircle className="size-4.5 shrink-0 mt-0.5 text-destructive" />
+          <p className="font-medium text-destructive mb-1">
+            Supprimer définitivement ton compte et toutes les données
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Cette action est irréversible et supprimera toutes tes données personnelles,
+            historiques de réservations et préférences. Cette action ne peut pas être annulée.
+          </p>
+          <DeleteAccountCard
+            email={user.email ?? undefined}
+            requireNameConfirmation={true}
+          />
         </CardContent>
       </Card>
     </div>

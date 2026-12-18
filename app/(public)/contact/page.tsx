@@ -4,9 +4,12 @@ import { ContactFaq } from "@/app/_components/contact-faq"
 import { ContactForm } from "@/app/_components/contact-form"
 import { ContactHero } from "@/app/_components/contact-hero"
 import { ContactVendeurs } from "@/app/_components/contact-vendeurs"
-import { WebPageJsonLd } from "@/app/_components/json-ld"
-import { FAQPageJsonLd } from "@/app/_components/json-ld"
-import { BreadcrumbJsonLd } from "@/app/_components/json-ld"
+import {
+  WebPageJsonLd,
+  LocalBusinessJsonLd,
+  FAQPageJsonLd,
+  BreadcrumbJsonLd,
+} from "@/app/_components/json-ld"
 
 const now = new Date().toISOString()
 
@@ -32,6 +35,9 @@ export const metadata: Metadata = {
   robots: {
     index: true,
     follow: true,
+  },
+  alternates: {
+    canonical: "https://www.gazpoints.com/contact",
   },
 }
 
@@ -78,6 +84,14 @@ export default function Contact() {
         { name: "Accueil", url: "https://www.gazpoints.com" },
         { name: "Contact", url: "https://www.gazpoints.com/contact" },
       ]}
+      />
+      <LocalBusinessJsonLd
+        name="GazPoints"
+        description="Écrivez à GazPoints : email, téléphone, WhatsApp et adresse à Douala. Trouvez les points de vente de gaz près de chez vous."
+        address="ISTAMA Sable, Bonamoussadi, Douala, Cameroun"
+        phone="+237672072550"
+        areaServed="Bonamoussadi/Douala"
+        url="https://www.gazpoints.com/contact"
       />
       <ContactHero />
       <ContactCanaux />

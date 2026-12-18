@@ -64,7 +64,7 @@ function expectOk(name: string, data: unknown) {
     console.log(`  PASS ${name}`)
   } else {
     failures.push(name)
-    console.log(`  FAIL ${name} — ${result.error.errors.map((e: any) => e.message).join(", ")}`)
+    console.log(`  FAIL ${name} — ${result.error.issues.map((e: any) => e.message).join(", ")}`)
   }
 }
 

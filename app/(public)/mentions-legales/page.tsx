@@ -1,9 +1,6 @@
 import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
-const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL || "https://www.gazpoints.com"
-
 export const metadata: Metadata = {
   title: { absolute: "Mentions légales | GazPoints" },
   description:
@@ -12,12 +9,12 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "fr_FR",
-    url: `${SITE_URL}/mentions-legales`,
+    url: "https://www.gazpoints.com/mentions-legales",
     siteName: "GazPoints",
     title: "Mentions légales | GazPoints",
     images: [
       {
-        url: `${SITE_URL}/brand/hero.webp`,
+        url: "https://www.gazpoints.com/brand/hero.webp",
         width: 1200,
         height: 630,
         alt: "Mentions légales GazPoints",
@@ -25,7 +22,7 @@ export const metadata: Metadata = {
     ],
   },
   alternates: {
-    canonical: `${SITE_URL}/mentions-legales`,
+    canonical: "https://www.gazpoints.com/mentions-legales",
   },
 }
 

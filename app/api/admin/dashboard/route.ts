@@ -18,6 +18,7 @@ import {
   desc,
   sql,
   inArray,
+  type SQL,
 } from "drizzle-orm"
 import { PgTable, PgColumn } from "drizzle-orm/pg-core"
 import { requireModuleApi } from "@/lib/session"
@@ -88,7 +89,7 @@ function resolvePeriod(
   return { from: rangeFrom, to: rangeTo, previousFrom, previousTo, label, days: Math.min(days, 90) }
 }
 
-async function countWhere(table: PgTable, where?: sql<unknown>): Promise<number> {
+async function countWhere(table: PgTable, where?: SQL<unknown>): Promise<number> {
   const query = db.select({ value: count().as('value') }).from(table)
   if (where) query.where(where)
   const result = await query

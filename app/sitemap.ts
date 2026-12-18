@@ -53,6 +53,31 @@ const staticUrls: MetadataRoute.Sitemap = [
     changeFrequency: "yearly" as const,
     priority: 0.5,
   },
+  {
+    url: `${baseUrl}/points-de-vente/bonamoussadi`,
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  },
+  {
+    url: `${baseUrl}/points-de-vente/akwa`,
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  },
+  {
+    url: `${baseUrl}/points-de-vente/bonanjo`,
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  },
+  {
+    url: `${baseUrl}/points-de-vente/deido`,
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  },
+  {
+    url: `${baseUrl}/points-de-vente/bepanda`,
+    changeFrequency: "monthly" as const,
+    priority: 0.7,
+  },
 ]
 
 // Generate URLs for public pages

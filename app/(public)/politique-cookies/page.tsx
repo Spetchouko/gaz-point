@@ -1,9 +1,6 @@
 import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
-const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL || "https://www.gazpoints.com"
-
 export const metadata: Metadata = {
   title: { absolute: "Politique relative aux cookies | GazPoints" },
   description:
@@ -11,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "fr_FR",
-    url: `${SITE_URL}/politique-cookies`,
+    url: "https://www.gazpoints.com/politique-cookies",
     siteName: "GazPoints",
     title: "Politique relative aux cookies | GazPoints",
     description: "Politique cookies de GazPoints : liste des cookies et traceurs utilisés, leurs finalités, durées, et comment gérer vos préférences.",
@@ -20,6 +17,9 @@ export const metadata: Metadata = {
     card: "summary",
     title: "Politique relative aux cookies | GazPoints",
     description: "Politique cookies de GazPoints : liste des cookies et traceurs utilisés, leurs finalités, durées, et comment gérer vos préférences.",
+  },
+  alternates: {
+    canonical: "https://www.gazpoints.com/politique-cookies",
   },
 }
 

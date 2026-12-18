@@ -19,6 +19,9 @@ export const metadata: Metadata = {
     description: "Conditions générales d'utilisation de GazPoints : règles d'accès au service, responsabilités des usagers et des vendeurs, modération, propriété intellectuelle et limites de responsabilité.",
   },
   robots: "index, follow",
+  alternates: {
+    canonical: "https://www.gazpoints.com/cgu",
+  },
 }
 
 const document: LegalDocument = {

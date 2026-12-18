@@ -13,15 +13,15 @@ import { PubliciteWithBadge } from "@/app/_components/publicite-badge"
 import { getCachedPublicitesForFourSlots } from "@/lib/publicite"
 import { getApprovedAvis, type AvisPublic } from "@/lib/avis"
 import { errorMessage } from "@/lib/errors"
-import { WebPageJsonLd } from "@/app/_components/json-ld"
+import { WebPageJsonLd, LocalBusinessJsonLd } from "@/app/_components/json-ld"
 import type { Metadata } from "next"
 
 const now = new Date().toISOString()
 
 // Les publicités et les avis proviennent de la base de données : la page est
-// rendue à la demande pour ne pas figer ces données au moment du build (et
-// pour que `next build` n'exige pas une base accessible).
-export const dynamic = "force-dynamic"
+// régénérée périodiquement (ISR) pour ne pas figer ces données au moment du
+// build, tout en évitant une requête DB à chaque visite.
+export const revalidate = 3600
 
 export const metadata: Metadata = {
   title: "GazPoints – Trouvez votre bouteille de gaz au Cameroun",
@@ -41,6 +41,9 @@ export const metadata: Metadata = {
     siteName: "GazPoints",
     title: "GazPoints – Trouvez votre bouteille de gaz au Cameroun",
     description: "GazPoints est la plateforme qui vous permet de rechercher et de vérifier la disponibilité des bouteilles de gaz auprès des points de vente au Cameroun.",
+  },
+  alternates: {
+    canonical: "https://www.gazpoints.com/",
   },
 }
 
@@ -82,6 +85,14 @@ export default async function Home() {
         url="https://www.gazpoints.com/"
         datePublished={now}
         dateModified={now}
+      />
+      <LocalBusinessJsonLd
+        name="GazPoints"
+        description="Plateforme de recherche et de réservation de bouteilles de gaz domestique au Cameroun. Trouvez les points de vente et vérifiez la disponibilité près de chez vous."
+        address="ISTAMA Sable, Bonamoussadi, Douala, Cameroun"
+        phone="+237672072550"
+        areaServed="Bonamoussadi/Douala"
+        url="https://www.gazpoints.com/"
       />
       <Hero />
       {searchPublicites.length > 0 && (

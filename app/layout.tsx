@@ -56,6 +56,12 @@ export const metadata: Metadata = {
       'max-snippet': -1,
     },
   },
+  alternates: {
+    languages: {
+      "fr-CM": "https://www.gazpoints.com/",
+      "x-default": "https://www.gazpoints.com/",
+    },
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

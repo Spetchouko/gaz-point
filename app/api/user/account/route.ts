@@ -11,12 +11,20 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
   }
 
-  const isClient = session.user.role === "client";
+  // Cette fonctionnalité de suppression définitive est exclusivement réservée
+  // aux comptes clients. Un vendeur, administrateur ou collaborateur ne peut
+  // pas supprimer son propre compte via cette route.
+  if (session.user.role !== "client") {
+    return NextResponse.json(
+      { error: "Cette fonctionnalité est réservée aux comptes clients." },
+      { status: 403 }
+    );
+  }
 
   try {
     // Lecture du corps uniquement si le client confirme par son nom.
     let nameToConfirm: string | undefined;
-    if (isClient) {
+    if (session.user.role === "client") {
       const body = (await req.json().catch(() => ({}))) as { name?: string };
       nameToConfirm = body?.name?.trim();
 
@@ -52,9 +60,9 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    // Pour les clients : vérifier que le nom saisi correspond exactement au
-    // nom enregistré côté serveur (insensible à la casse et aux espaces).
-    if (isClient && nameToConfirm) {
+    // Vérifier que le nom saisi correspond exactement au nom enregistré
+    // côté serveur (insensible à la casse et aux espaces).
+    if (nameToConfirm) {
       if (
         nameToConfirm.toLowerCase() !== recordedUser.name.trim().toLowerCase()
       ) {

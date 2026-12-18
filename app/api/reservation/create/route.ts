@@ -414,17 +414,17 @@ export async function POST(req: NextRequest) {
     // dans une seule opération tout ou rien. Le driver Neon HTTP expose
     // sql.transaction() pour cela, contrairement à db.transaction() qui n'est
     // pas supporté par drizzle-orm/neon-http.
-    const sql = getNeonSql()
+    const neonSql = getNeonSql()
     try {
-      await sql.transaction([
-        sql`
+      await neonSql.transaction([
+        neonSql`
           UPDATE disponibilite
           SET reserved_quantity = reserved_quantity + ${quantity},
               updated_at = NOW()
           WHERE id = ${targetDisponibiliteId}
             AND (quantity IS NULL OR COALESCE(quantity, 0) - reserved_quantity >= ${quantity})
         `,
-        sql`
+        neonSql`
           INSERT INTO reservation (
             id, user_id, client_name, client_phone, vendor_id, point_id,
             disponibilite_id, brand, format, quantity, reservation_code,

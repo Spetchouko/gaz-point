@@ -381,7 +381,7 @@ export async function GET(request: NextRequest) {
     const cached = serverCache.get<Record<string, unknown>>(cacheKey)
     if (cached) {
       // Still record history for analytics
-      await recordSearchHistory(cached.totalCount)
+      await recordSearchHistory(Number(cached.totalCount ?? 0))
       return NextResponse.json({ ...cached, cached: true })
     }
   }

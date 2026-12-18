@@ -24,6 +24,9 @@ export const metadata: Metadata = {
     title: "Devenir Vendeur | GazPoints",
     description: "Devenez vendeur GazPoints : publiez vos disponibilités de bouteilles de gaz en temps réel et attirez des clients à Douala et au Cameroun.",
   },
+  alternates: {
+    canonical: "https://www.gazpoints.com/devenir-vendeur",
+  },
 }
 
 export default function DevenirVendeurPage() {

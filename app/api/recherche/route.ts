@@ -39,6 +39,7 @@ type SearchResult = {
   stale: boolean
   expired: boolean
   disponibiliteId: string
+  vendorId: string | null
   hasDelivery: boolean
   hasExchange: boolean
   hasGasSale: boolean

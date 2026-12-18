@@ -19,6 +19,9 @@ export const metadata: Metadata = {
     description: "Conditions générales de vente de l'abonnement vendeur GazPoints (5 000 FCFA/mois) : souscription, paiement, résiliation, remboursement, obligations des parties et service après-vente.",
   },
   robots: "index, follow",
+  alternates: {
+    canonical: "https://www.gazpoints.com/cgv",
+  },
 }
 
 const document: LegalDocument = {

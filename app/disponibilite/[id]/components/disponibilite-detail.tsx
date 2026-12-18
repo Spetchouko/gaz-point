@@ -64,6 +64,7 @@ type PointDeVenteDetail = {
   phone: string | null
   brands: string[] | null
   formats: string[] | null
+  vendorId: string | null
   deliveryEnabled: boolean
   deliveryFee: number | null
   deliveryDescription?: string | null

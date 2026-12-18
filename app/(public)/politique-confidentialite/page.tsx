@@ -1,9 +1,6 @@
 import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
-const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL || "https://www.gazpoints.com"
-
 export const metadata: Metadata = {
   title: { absolute: "Politique de confidentialité | GazPoints" },
   description:
@@ -11,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "fr_FR",
-    url: `${SITE_URL}/politique-confidentialite`,
+    url: "https://www.gazpoints.com/politique-confidentialite",
     siteName: "GazPoints",
     title: "Politique de confidentialité | GazPoints",
     description: "Politique de confidentialité de GazPoints : données collectées, finalités, base légale, conservation, sécurité, droits des utilisateurs et coordonnées du responsable de traitement.",
@@ -20,6 +17,9 @@ export const metadata: Metadata = {
     card: "summary",
     title: "Politique de confidentialité | GazPoints",
     description: "Politique de confidentialité de GazPoints : données collectées, finalités, base légale, conservation, sécurité, droits des utilisateurs et coordonnées du responsable de traitement.",
+  },
+  alternates: {
+    canonical: "https://www.gazpoints.com/politique-confidentialite",
   },
 }
 

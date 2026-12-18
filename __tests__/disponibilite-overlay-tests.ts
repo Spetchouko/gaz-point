@@ -59,7 +59,7 @@ function makeItem(overrides: Partial<SearchResultItem> = {}): SearchResultItem {
     deliveryFee: 500,
     distanceKm: 1.2,
     ...overrides,
-  }
+  } as SearchResultItem
 }
 
 function makeDetail(
@@ -104,7 +104,7 @@ function makeDetail(
       gasSaleFee: null,
       ...pointOverrides,
     },
-  }
+  } as DisponibiliteApiData
 }
 
 console.log("État partagé de la fenêtre superposée")

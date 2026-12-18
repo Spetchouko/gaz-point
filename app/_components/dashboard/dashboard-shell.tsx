@@ -40,7 +40,7 @@ import {
   useOnboarding,
 } from "@/app/_components/onboarding/onboarding-engine";
 import { OnboardingWelcomePresenter } from "@/app/_components/onboarding/onboarding-welcome-presenter";
-import { OnboardingFloatButton } from "@/app/_components/onboarding/onboarding-float-button";
+import { SupportFloatButton } from "@/app/_components/support/support-float-button";
 
 type DashboardShellProps = {
   children: React.ReactNode;
@@ -210,6 +210,7 @@ export function DashboardShell({
 
   return (
     <OnboardingProvider>
+      <meta name="robots" content="noindex,nofollow" />
       <div className={cn("min-h-screen bg-background flex", sidebarOpen && "overflow-hidden")}>
       <aside
         className={cn(
@@ -755,7 +756,7 @@ export function DashboardShell({
         <ScrollToTop scrollContainerRef={mainRef} />
       </div>
       <OnboardingWelcomePresenter />
-      <OnboardingFloatButton pathId={onboardingPathId} />
+      <SupportFloatButton pathId={onboardingPathId} />
     </div>
     </OnboardingProvider>
   );

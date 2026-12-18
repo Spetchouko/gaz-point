@@ -125,7 +125,44 @@ export async function GET(req: NextRequest) {
 
     const total = totalResult[0]?.count ?? 0
 
-    let reservations: Array<Record<string, unknown>> = []
+    interface ReservationRow {
+  id: string
+  clientName: string
+  clientPhone: string | null
+  vendorId: string | null
+  pointId: string | null
+  disponibiliteId: string | null
+  brand: string | null
+  format: string | null
+  quantity: number | null
+  reservationCode: string
+  amount: number | null
+  depotAmount: number | null
+  reservationFee: number | null
+  deliveryFee: number | null
+  gasPrice: number | null
+  exchangeFee: number | null
+  gasSaleFee: number | null
+  deliveryMode: string | null
+  cancellationDeadline: Date | null
+  amountType: string | null
+  status: string | null
+  reservedAt: Date | null
+  collectedAt: Date | null
+  cancelledAt: Date | null
+  expiresAt: Date | null
+  pointName: string | null
+  pointDistrict: string | null
+  pointAddress: string | null
+  pointPhone: string | null
+  dispoPrice: number | null
+  pointDeliveryFee: number | null
+  pointExchangeFee: number | null
+  pointGasSaleFee: number | null
+  [key: string]: unknown
+}
+
+let reservations: ReservationRow[] = []
     try {
       reservations = await db
         .select({
@@ -201,7 +238,7 @@ export async function GET(req: NextRequest) {
           gasSaleFee: r.gasSaleFee ?? null,
           deliveryMode: r.deliveryMode ?? null,
           cancellationDeadline: r.cancellationDeadline,
-          reservedAtFormatted: formatDateTime(r.reservedAt),
+          reservedAtFormatted: r.reservedAt ? formatDateTime(r.reservedAt) : null,
           collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
           cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
         }
@@ -221,7 +258,7 @@ export async function GET(req: NextRequest) {
           gasSaleFee: r.gasSaleFee ?? null,
           deliveryMode: r.deliveryMode ?? null,
           cancellationDeadline: r.cancellationDeadline,
-          reservedAtFormatted: formatDateTime(r.reservedAt),
+          reservedAtFormatted: r.reservedAt ? formatDateTime(r.reservedAt) : null,
           collectedAtFormatted: r.collectedAt ? formatDateTime(r.collectedAt) : null,
           cancelledAtFormatted: r.cancelledAt ? formatDateTime(r.cancelledAt) : null,
         }

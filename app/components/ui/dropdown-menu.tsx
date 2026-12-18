@@ -53,16 +53,22 @@ type DropdownMenuItemProps = React.ComponentPropsWithoutRef<
 const DropdownMenuItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Item>,
   DropdownMenuItemProps
->(({ className, inactive, asChild, ...props }, ref) => {
-  const Comp: React.ElementType = asChild ? "div" : DropdownMenuPrimitive.Item
+>(({ className, inactive, asChild, onSelect, ...props }, ref) => {
+  const baseClass = cn(
+    "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground disabled:pointer-events-none disabled:opacity-50 [&[data-item-state=disabled]]:pointer-events-none [&[data-item-state=disabled]]:opacity-50",
+    inactive && "text-accent-foreground",
+    className
+  )
+  if (asChild) {
+    return (
+      <div ref={ref} className={baseClass} {...props} />
+    )
+  }
   return (
-    <Comp
+    <DropdownMenuPrimitive.Item
       ref={ref}
-      className={cn(
-        "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground disabled:pointer-events-none disabled:opacity-50 [&[data-item-state=disabled]]:pointer-events-none [&[data-item-state=disabled]]:opacity-50",
-        inactive && "text-accent-foreground",
-        className
-      )}
+      className={baseClass}
+      onSelect={onSelect}
       {...props}
     />
   )

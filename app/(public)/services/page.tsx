@@ -28,6 +28,9 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  alternates: {
+    canonical: "https://www.gazpoints.com/services",
+  },
 }
 
 // Breadcrumb data for services page

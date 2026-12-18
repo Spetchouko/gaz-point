@@ -319,8 +319,61 @@ async function checkVendorAccess(
   }
 }
 
+/**
+ * Redirection SEO : force HTTPS et le sous-domaine www.
+ * Garantit que tout le trafic arrive sur https://www.gazpoints.com.
+ *
+ * Migré depuis middleware.ts (supprimé car Next.js 16 ne permet qu'un
+ * seul fichier de traitement des requêtes : proxy.ts).
+ *
+ * Retourne une réponse de redirection si nécessaire, null sinon.
+ * Les routes /api/ et /auth/ sont exclues (gérées par Better Auth).
+ */
+function redirectToCanonical(req: NextRequest): NextResponse | null {
+  const { pathname } = req.nextUrl
+
+  // Les routes API et auth ne sont pas concernées par la redirection SEO.
+  if (pathname.startsWith("/api/") || pathname.startsWith("/auth/")) {
+    return null
+  }
+
+  const host = req.headers.get("host") || ""
+  const isHttps = req.nextUrl.protocol === "https:"
+  const isWww = host.startsWith("www.")
+
+  // Déterminer l'hôte cible : www.gazpoints.com
+  let targetHost = host
+  if (!isWww) {
+    if (host === "gazpoints.com" || host === "gazpoints.com:3000") {
+      targetHost = "www.gazpoints.com"
+    }
+  }
+
+  const needsHttpsRedirect = !isHttps
+  const needsWwwRedirect = !isWww && (host === "gazpoints.com" || host === "gazpoints.com:3000")
+
+  if (needsHttpsRedirect || needsWwwRedirect) {
+    const url = req.nextUrl.clone()
+    url.protocol = "https:"
+    url.host = targetHost
+    // Supprimer le port si présent (ex: :3000) en production
+    if (url.port === "3000") {
+      url.port = ""
+    }
+    return NextResponse.redirect(url, 301)
+  }
+
+  return null
+}
+
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
+
+  // Redirection SEO : forcer HTTPS et www.gazpoints.com sur toutes les pages publiques.
+  const canonicalRedirect = redirectToCanonical(req)
+  if (canonicalRedirect) {
+    return canonicalRedirect
+  }
 
   // Laisser passer les chemins de paiement publics sans authentification
   if (isPublicPaymentPath(pathname)) {
@@ -474,15 +527,18 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/resultats-recherche",
-    "/dashboard/:path*",
-    "/connexion",
-    "/connexion-admin",
-    "/inscription/:path*",
-    "/mot-de-passe-temporaire",
-    "/paiement/abonnement",
-    "/paiement/succes",
-    "/paiement/echec",
-    "/api/:path*",
+    /*
+     * Intercepte toutes les requêtes sauf les assets statiques Next.js,
+     * l'icône, les fichiers image et les ressources _next.
+     *
+     * Couvre :
+     * - les pages publiques (redirection SEO www/HTTPS)
+     * - les routes d'authentification (/connexion, /inscription, etc.)
+     * - les routes dashboard (/dashboard/:path*)
+     * - les routes de résultats (/resultats-recherche)
+     * - les routes de paiement (/paiement/*)
+     * - les routes API (/api/:path*) pour la protection CSRF
+     */
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 }

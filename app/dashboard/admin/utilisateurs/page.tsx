@@ -62,7 +62,7 @@ interface AdminUser {
   name: string
   email: string
   phoneNumber: string | null
-  role: string
+  role: "client" | "vendor" | "admin" | "collaborateur"
   isActive: boolean
   emailVerified: boolean
   createdAt: string
@@ -453,7 +453,7 @@ export default function AdminUsersPage() {
                                 name: u.name,
                                 email: u.email,
                                 phoneNumber: u.phoneNumber,
-                                role: u.role as string,
+                                role: u.role,
                                 isActive: u.isActive,
                               })
                               setEditDialog(true)

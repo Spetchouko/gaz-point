@@ -7,9 +7,12 @@ import { Equipe } from "@/app/_components/equipe"
 import { NotreDemarche } from "@/app/_components/notre-demarche"
 import { NotreMethode } from "@/app/_components/notre-methode"
 import { NotrePromesse } from "@/app/_components/notre-promesse"
-import { WebPageJsonLd } from "@/app/_components/json-ld"
-import { FAQPageJsonLd } from "@/app/_components/json-ld"
-import { BreadcrumbJsonLd } from "@/app/_components/json-ld"
+import {
+  WebPageJsonLd,
+  LocalBusinessJsonLd,
+  FAQPageJsonLd,
+  BreadcrumbJsonLd,
+} from "@/app/_components/json-ld"
 
 const now = new Date().toISOString()
 
@@ -35,6 +38,9 @@ export const metadata: Metadata = {
   robots: {
     index: true,
     follow: true,
+  },
+  alternates: {
+    canonical: "https://www.gazpoints.com/a-propos",
   },
 }
 
@@ -68,6 +74,14 @@ export default function APropos() {
           url="https://www.gazpoints.com/a-propos"
           datePublished={now}
           dateModified={now}
+        />
+        <LocalBusinessJsonLd
+          name="GazPoints"
+          description="Service d'information sur les points de vente de gaz de cuisson à Douala et au Cameroun."
+          address="ISTAMA Sable, Bonamoussadi, Douala, Cameroun"
+          phone="+237672072550"
+          areaServed="Bonamoussadi/Douala"
+          url="https://www.gazpoints.com/a-propos"
         />
         <BreadcrumbJsonLd items={breadcrumbItems} />
         <AproposHero />
