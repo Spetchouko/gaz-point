@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import { TablePagination, type TablePaginationData } from "@/app/_components/dashboard/admin/table-pagination"
 import Link from "next/link"
-import { Search, User, Plus, Shield, AlertCircle, ArrowLeft, ChevronDown, ChevronUp, Loader2 } from "lucide-react"
+import { Search, User, Plus, Shield, AlertCircle, ArrowLeft, ChevronDown, ChevronUp, Loader2, Trash, AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/form"
 import { cn } from "@/lib/utils"
 import { Spinner } from "@/app/_components/spinner"
+import { toast } from "sonner"
 import { z } from "zod"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -130,6 +131,15 @@ export default function AdminCollaborateursPage() {
   const [formLoading, setFormLoading] = useState(false)
   const [showGeneratedPassword, setShowGeneratedPassword] = useState(false)
   const [generatedPassword, setGeneratedPassword] = useState("")
+
+  // Selection state
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [globalSelected, setGlobalSelected] = useState(false)
+
+  // Delete modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteTargetIds, setDeleteTargetIds] = useState<string[]>([])
+  const [deleting, setDeleting] = useState<Set<string>>(new Set())
 
   // Load collaborators
   useEffect(() => {
@@ -254,6 +264,81 @@ export default function AdminCollaborateursPage() {
       )
     } catch (err) {
       alert(err instanceof Error ? err.message : "Erreur lors de la réinitialisation")
+    }
+  }
+
+  // Toggle individual selection
+  const toggleItem = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  }
+
+  // Toggle all selection
+  const toggleGlobal = () => {
+    setGlobalSelected((prev) => {
+      const next = !prev
+      if (next) {
+        setSelectedIds(new Set(collaborators.map((c) => c.id)))
+      } else {
+        setSelectedIds(new Set())
+      }
+      return next
+    })
+  }
+
+  const getSelectedCount = () => selectedIds.size
+
+  const handleDeleteSelected = () => {
+    if (selectedIds.size === 0) return
+    setDeleteTargetIds(Array.from(selectedIds))
+    setDeleteModalOpen(true)
+  }
+
+  const handleConfirmDelete = async () => {
+    setDeleting(new Set(deleteTargetIds))
+    try {
+      // Delete sequentially to avoid race conditions
+      for (const id of deleteTargetIds) {
+        const res = await fetch(`/api/admin/collaborateurs/${id}`, {
+          method: "DELETE",
+          headers: { Accept: "application/json" },
+        })
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}))
+          throw new Error(err.error || "Échec de la suppression")
+        }
+      }
+      setCollaborators((prev) => prev.filter((c) => !deleteTargetIds.includes(c.id)))
+      setSelectedIds(new Set())
+      setGlobalSelected(false)
+      setDeleteModalOpen(false)
+      setDeleteTargetIds([])
+      // Reload stats
+      const params = new URLSearchParams()
+      if (filterStatus !== "all") params.set("status", filterStatus)
+      if (debouncedSearch) params.set("search", debouncedSearch)
+      params.set("page", "1")
+      params.set("pageSize", "50")
+      const listRes = await fetch(`/api/admin/collaborateurs?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (listRes.ok) {
+        const listData = await listRes.json()
+        setStats(listData.stats ?? { total: 0, active: 0, inactive: 0 })
+      }
+      toast.success(`Suppression de ${deleteTargetIds.length} collaborateur${deleteTargetIds.length > 1 ? "s" : ""} réussie`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la suppression")
+    } finally {
+      setDeleting(new Set())
     }
   }
 
@@ -621,11 +706,48 @@ export default function AdminCollaborateursPage() {
             </Select>
           </div>
 
+          {selectedIds.size > 0 && (
+            <div className="flex flex-col sm:flex-row gap-2 mt-3 sm:mt-0 items-start sm:items-center">
+              <span className="text-sm text-muted-foreground sm:mt-0">
+                {selectedIds.size} collaborateur{selectedIds.size > 1 ? "s" : ""} sélectionné{selectedIds.size > 1 ? "s" : ""}
+              </span>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={handleDeleteSelected}
+                disabled={deleting.size > 0}
+              >
+                <Trash className="size-3.5 mr-1" />
+                Supprimer la sélection
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedIds(new Set())
+                  setGlobalSelected(false)
+                }}
+                disabled={deleting.size > 0}
+              >
+                Désélectionner tout
+              </Button>
+            </div>
+          )}
+
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-muted-foreground border-b">
+                  <th className="text-center py-3 px-4">
+                    <input
+                      type="checkbox"
+                      checked={globalSelected}
+                      onChange={toggleGlobal}
+                      className="size-4 rounded border-border text-primary focus:ring-primary"
+                      aria-label="Sélectionner tout"
+                    />
+                  </th>
                   <th className="text-left py-3 px-4">Collaborateur</th>
                   <th className="text-left py-3 px-4">Email</th>
                   <th className="text-left py-3 px-4">Téléphone</th>
@@ -639,13 +761,22 @@ export default function AdminCollaborateursPage() {
               <tbody>
                 {collaborators.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-8 text-center text-muted-foreground">
+                    <td colSpan={9} className="py-8 text-center text-muted-foreground">
                       Aucun collaborateur trouvé
                     </td>
                   </tr>
                 ) : (
                   collaborators.map((c) => (
                     <tr key={c.id} className="border-b">
+                      <td className="text-center py-3 px-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(c.id)}
+                          onChange={() => toggleItem(c.id)}
+                          className="size-4 rounded border-border text-primary focus:ring-primary"
+                          aria-label={`Sélectionner ${c.name}`}
+                        />
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="flex size-8 items-center justify-center rounded-full bg-purple-100 text-purple-700">
@@ -726,6 +857,17 @@ export default function AdminCollaborateursPage() {
                             <Shield className="size-3.5 mr-1" />
                             Réinitialiser MDP
                           </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => {
+                              setDeleteTargetIds([c.id])
+                              setDeleteModalOpen(true)
+                            }}
+                            disabled={deleting.has(c.id) || saving.has(c.id)}
+                          >
+                            <Trash className="size-3.5" />
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -737,6 +879,62 @@ export default function AdminCollaborateursPage() {
         <TablePagination pagination={pagination} onPageChange={setPage} />
         </CardContent>
       </Card>
+
+      {/* Delete confirmation modal */}
+      {deleteModalOpen && (
+        <Dialog open={deleteModalOpen} onOpenChange={setDeleteModalOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Supprimer les collaborateurs sélectionnés</DialogTitle>
+              <DialogDescription>
+                Cette opération est irréversible. Les comptes collaborateurs
+                sélectionnés seront définitivement supprimés, ainsi que leurs
+                permissions associées.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 pt-4">
+              <div className="rounded-lg border p-3 bg-amber-50">
+                <AlertTriangle className="size-5 text-amber-600 shrink-0 mt-0.5" />
+                <p className="font-medium text-foreground mt-1 ml-6">
+                  {deleteTargetIds.length} collaborateur{deleteTargetIds.length > 1 ? "s" : ""} seront supprimés
+                </p>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Cette action ne peut pas être annulée. Assurez-vous de vouloir
+                supprimer ces comptes collaborateurs.
+              </p>
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteModalOpen(false)}
+                disabled={deleting.size > 0}
+              >
+                Annuler
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleConfirmDelete}
+                disabled={deleting.size > 0}
+              >
+                {deleting.size > 0 ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin mr-2" />
+                    Suppression en cours…
+                  </>
+                ) : (
+                  <>
+                    <Trash className="size-4 mr-2" />
+                    Confirmer la suppression
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

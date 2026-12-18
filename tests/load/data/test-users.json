@@ -1,0 +1,25 @@
+{
+  "description": "Comptes de test dédiés pour les tests de charge GazPoints. NE PAS utiliser de vrais comptes utilisateurs.",
+  "clients": [
+    { "email": "client-test-01@test.gazpoints.com", "password": "TestPass123!", "name": "Client Test 01" },
+    { "email": "client-test-02@test.gazpoints.com", "password": "TestPass123!", "name": "Client Test 02" },
+    { "email": "client-test-03@test.gazpoints.com", "password": "TestPass123!", "name": "Client Test 03" },
+    { "email": "client-res-test-01@test.gazpoints.com", "password": "TestPass123!", "name": "Client Reservation Test 01" },
+    { "email": "client-res-test-02@test.gazpoints.com", "password": "TestPass123!", "name": "Client Reservation Test 02" }
+  ],
+  "vendors": [
+    { "email": "vendor-test-01@test.gazpoints.com", "password": "TestPass123!", "name": "Vendor Test 01" },
+    { "email": "vendor-test-02@test.gazpoints.com", "password": "TestPass123!", "name": "Vendor Test 02" },
+    { "email": "vendor-test-03@test.gazpoints.com", "password": "TestPass123!", "name": "Vendor Test 03" }
+  ],
+  "admins": [
+    { "email": "admin-test-01@test.gazpoints.com", "password": "TestPass123!", "name": "Admin Test 01" },
+    { "email": "admin-test-02@test.gazpoints.com", "password": "TestPass123!", "name": "Admin Test 02" }
+  ],
+  "notes": [
+    "Tous les emails utilisent le domaine @test.gazpoints.com pour éviter toute confusion avec de vrais utilisateurs.",
+    "Les mots de passe sont des mots de passe de test uniquement.",
+    "Ces comptes doivent être créés dans l'environnement de staging AVANT de lancer les tests.",
+    "Ne jamais utiliser ces identifiants sur l'environnement de production."
+  ]
+}

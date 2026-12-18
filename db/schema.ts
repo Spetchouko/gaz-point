@@ -200,6 +200,7 @@ export const brand = pgTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(), // libellÃ© affichÃ© (premiÃ¨re saisie conservÃ©e)
     nameKey: text("name_key").notNull(), // clÃ© normalisÃ©e (minuscules + espaces) pour l'unicitÃ©
+    status: text("status").notNull().default("active"), // 'active' | 'pending'
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [uniqueIndex("brand_name_key_idx").on(table.nameKey)]

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useTheme } from "@/app/_components/theme-provider";
 import { useSafeSession } from "@/lib/auth-session";
 import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine";
+import { DeleteAccountCard } from "@/app/_components/profile/delete-account-card";
 
 type Prefs = {
   notifyReservations: boolean;
@@ -238,35 +239,6 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
           </div>
         </div>
 
-        {/* Info Card */}
-        {/* Danger Zone */}
-        <Card className="border-destructive/50 shadow-sm">
-          <CardHeader className="pb-4">
-            <CardTitle className="flex items-center gap-2 text-destructive">
-              <Trash2 className="size-5" />
-              Zone de danger
-            </CardTitle>
-            <CardDescription>
-              Actions irréversibles — à utiliser avec précaution
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-6">
-            <div className="space-y-4">
-              <AlertCircle className="size-4.5 shrink-0 mt-0.5 text-destructive" />
-              <p className="font-medium text-destructive mb-1">
-                Supprimer définitivement ton compte et toutes les données
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Cette action est irréversible et supprimera toutes tes données personnelles,
-                historiques de réservations et préférences. Cette action ne peut pas être annulée.
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Cette action ne peut pas être annulée.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
         {/* Aide et tutoriel */}
         <Card className="shadow-sm border-border/50">
           <CardHeader className="pb-4">
@@ -293,6 +265,39 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
                   ? "Guide vendeur"
                   : "Guide de prise en main"}
             </Button>
+          </CardContent>
+        </Card>
+
+        {/* Info Card */}
+        {/* Danger Zone */}
+        <Card className="border-destructive/50 shadow-sm">
+          <CardHeader className="pb-4">
+            <CardTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="size-5" />
+              Zone de danger
+            </CardTitle>
+            <CardDescription>
+              Actions irréversibles — à utiliser avec précaution
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-6">
+            <div className="space-y-4">
+              <AlertCircle className="size-4.5 shrink-0 mt-0.5 text-destructive" />
+              <p className="font-medium text-destructive mb-1">
+                Supprimer définitivement ton compte et toutes les données
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Cette action est irréversible et supprimera toutes tes données personnelles,
+                historiques de réservations et préférences. Cette action ne peut pas être annulée.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Cette action ne peut pas être annulée.
+              </p>
+              <DeleteAccountCard
+                email={session?.user?.email ?? undefined}
+                requireNameConfirmation={true}
+              />
+            </div>
           </CardContent>
         </Card>
       </div>

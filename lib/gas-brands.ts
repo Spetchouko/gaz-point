@@ -1,20 +1,24 @@
 /**
  * Source unique des marques de gaz proposées dans les outils de recherche.
  *
- * Les dix marques ci-dessous sont la liste officielle. Aucune autre valeur
- * n'est proposée à la sélection dans les formulaires de recherche.
+ * Les quatorze marques ci-dessous sont la liste officielle. Aucune autre
+ * valeur n'est proposée à la sélection dans les formulaires de recherche.
  */
 export const OFFICIAL_GAS_BRANDS = [
-  "Tradex Gaz",
-  "SCTM Gaz",
+  "Tradex",
+  "SCTM",
   "TotalEnergies",
   "Bocom",
   "Green Oil",
   "AfriGaz",
-  "Neptune Gaz",
+  "Neptune Oil",
   "Ola Gaz",
   "MRS",
   "PleinGaz",
+  "CamGaz",
+  "Glocal Gaz",
+  "Blessing",
+  "Petrolex",
 ] as const
 
 export type OfficialGasBrand = (typeof OFFICIAL_GAS_BRANDS)[number]
@@ -31,30 +35,37 @@ export function normalizeGasBrandKey(value: string): string {
 }
 
 /**
- * Anciennes dénominations encore présentes dans les disponibilités enregistrées.
- * Elles ne sont jamais proposées dans l'interface, mais permettent au moteur
- * de reconnaissance de continuer à retrouver les signalements existants.
+ * Anciennes dénominations encore présentes dans les disponibilités
+ * enregistrées. Elles ne sont jamais proposées dans l'interface, mais
+ * permettent au moteur de recherche de continuer à retrouver les
+ * signalements existants sous leurs anciens noms.
  */
 const LEGACY_BRAND_ALIASES: Record<string, OfficialGasBrand> = {
-  tradex: "Tradex Gaz",
-  "tradex gaz": "Tradex Gaz",
-  sctm: "SCTM Gaz",
-  "sctm gaz": "SCTM Gaz",
+  tradex: "Tradex",
+  "tradex gaz": "Tradex",
+  sctm: "SCTM",
+  "sctm gaz": "SCTM",
   total: "TotalEnergies",
   totalenergies: "TotalEnergies",
   bocom: "Bocom",
   "green oil": "Green Oil",
   afrigaz: "AfriGaz",
   "afri gaz": "AfriGaz",
-  "neptune oil": "Neptune Gaz",
-  neptune: "Neptune Gaz",
-  "neptune gaz": "Neptune Gaz",
+  "neptune oil": "Neptune Oil",
+  "neptune gaz": "Neptune Oil",
+  neptune: "Neptune Oil",
   "ola energy": "Ola Gaz",
   ola: "Ola Gaz",
   "ola gaz": "Ola Gaz",
   mrs: "MRS",
   pleingaz: "PleinGaz",
   "plein gaz": "PleinGaz",
+  camgaz: "CamGaz",
+  "cam gaz": "CamGaz",
+  "glocal gaz": "Glocal Gaz",
+  glocal: "Glocal Gaz",
+  blessing: "Blessing",
+  petrolex: "Petrolex",
 }
 
 /** Marque officielle exacte saisie, ou null si la saisie n'est pas exacte. */

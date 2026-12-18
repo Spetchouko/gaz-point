@@ -2,28 +2,19 @@
 
 import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
+import dynamic from "next/dynamic"
 import {
   Search,
   Store,
   AlertCircle,
   ArrowLeft,
-  CheckCircle2,
-  Clock,
+  Loader2,
+  MoreHorizontal,
   ShieldCheck,
   ShieldAlert,
-  Loader2,
-  XCircle,
-  MoreHorizontal,
-  MessageSquare,
-  CreditCard,
-  FileText,
-  RefreshCw,
-  Eye,
-  Phone,
   ShieldUser,
   Info,
   Download,
-  Calendar,
   Trash,
   Check,
 } from "lucide-react"
@@ -44,16 +35,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
@@ -61,10 +42,34 @@ import { TablePagination, type TablePaginationData } from "@/app/_components/das
 import { format } from "date-fns"
 import { fr } from "date-fns/locale"
 
+const RejectModal = dynamic(
+  () => import("./_components/RejectModal").then((mod) => mod.RejectModal),
+  { loading: () => null, ssr: false }
+)
+
+const InfoModal = dynamic(
+  () => import("./_components/InfoModal").then((mod) => mod.InfoModal),
+  { loading: () => null, ssr: false }
+)
+
+const DetailModal = dynamic(
+  () => import("./_components/DetailModal").then((mod) => mod.DetailModal),
+  { loading: () => null, ssr: false }
+)
+
+const DeleteConfirmationModal = dynamic(
+  () =>
+    import("./_components/DeleteConfirmationModal").then(
+      (mod) => mod.DeleteConfirmationModal
+    ),
+  { loading: () => null, ssr: false }
+)
+
 interface ManualSubscriptionRequest {
   id: string
   vendorId: string
   vendorName: string
+  businessName: string | null
   vendorEmail: string
   vendorPhone: string | null
   amount: number
@@ -166,7 +171,8 @@ export default function AdminManualSubscriptionsPage() {
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 20, total: 0, totalPages: 1 })
   const [requests, setRequests] = useState<ManualSubscriptionRequest[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loadingStats, setLoadingStats] = useState(true)
+  const [loadingRequests, setLoadingRequests] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<Set<string>>(new Set())
   const [stats, setStats] = useState<ManualSubscriptionPageStats>({
@@ -181,58 +187,28 @@ export default function AdminManualSubscriptionsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [globalSelected, setGlobalSelected] = useState(false)
 
-  const toggleItem = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
-      return next
-    })
-  }
-
-  const toggleGlobal = () => {
-    setGlobalSelected((prev) => {
-      const next = !prev
-      setSelectedIds((prev) => {
-        const nextSet = new Set(prev)
-        if (next) {
-          setSelectedIds(new Set(requests.map((r) => r.id)))
-        }
-        return nextSet
-      })
-      return next
-    })
-  }
-
-  const getSelectedCount = () => selectedIds.size
-
-  const handleGlobalSelectChange = (checked: boolean, totalItems: number) => {
-    setGlobalSelected(checked)
-    if (checked) {
-      setSelectedIds(new Set(requests.map((r) => r.id)))
-    } else {
-      setSelectedIds(new Set())
-    }
-  }
-
-  // --- Rejection modal state ---
+  // --- Modales (chargées à la demande) ---
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState("")
-
   const [rejectModalOpen, setRejectModalOpen] = useState(false)
 
-  // --- Info modal state ---
   const [infoTargetId, setInfoTargetId] = useState<string | null>(null)
   const [infoNote, setInfoNote] = useState("")
+  const [infoModalOpen, setInfoModalOpen] = useState(false)
 
-  const [infoModalOpen, setInfoModalOpen2] = useState(false)
+  // --- Suppression state ---
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const [deleteTargetLabel, setDeleteTargetLabel] = useState("")
+  const [deleteTargetStatus, setDeleteTargetStatus] = useState("")
+  const [deleteTargetAmount, setDeleteTargetAmount] = useState("")
+  const [deleteTargetVendor, setDeleteTargetVendor] = useState("")
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleting, setDeleting] = useState<Set<string>>(new Set())
 
-  // --- Reload tick ---
-  const [reloadTick, setReloadTick] = useState(0)
-  const reloadRequests = () => setReloadTick((t) => t + 1)
+  const [selectedRequest, setSelectedRequest] = useState<ManualSubscriptionRequest | null>(null)
+  const [events, setEvents] = useState<WhatsAppEvent[]>([])
+  const [eventsLoading, setEventsLoading] = useState(false)
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
 
   // --- Export state ---
   const [isExporting, setIsExporting] = useState(false)
@@ -354,6 +330,41 @@ export default function AdminManualSubscriptionsPage() {
     }
   }
 
+  const toggleItem = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  }
+
+  const toggleGlobal = () => {
+    setGlobalSelected((prev) => {
+      const next = !prev
+      if (next) {
+        setSelectedIds(new Set(requests.map((r) => r.id)))
+      } else {
+        setSelectedIds(new Set())
+      }
+      return next
+    })
+  }
+
+  const getSelectedCount = () => selectedIds.size
+
+  const handleGlobalSelectChange = (checked: boolean) => {
+    setGlobalSelected(checked)
+    if (checked) {
+      setSelectedIds(new Set(requests.map((r) => r.id)))
+    } else {
+      setSelectedIds(new Set())
+    }
+  }
+
   const loadStats = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/subscriptions/manual/stats", {
@@ -366,12 +377,14 @@ export default function AdminManualSubscriptionsPage() {
       }
     } catch {
       // Ignore stats errors
+    } finally {
+      setLoadingStats(false)
     }
   }, [])
 
   const loadRequests = useCallback(async () => {
     try {
-      setLoading(true)
+      setLoadingRequests(true)
       const params = new URLSearchParams()
       params.set("page", String(page))
       params.set("pageSize", "20")
@@ -394,16 +407,18 @@ export default function AdminManualSubscriptionsPage() {
     } catch {
       setError("Impossible de charger les demandes")
     } finally {
-      setLoading(false)
+      setLoadingRequests(false)
     }
   }, [debouncedSearch, filterStatus, operatorFilter, dateFrom, dateTo, page])
 
-  // When requests load, reset selection to only visible items
+  // Chargement initial parallélisé : stats + requêtes (une seule fois au montage)
   useEffect(() => {
-    if (!globalSelected) {
-      setSelectedIds(new Set(requests.map((r) => r.id)))
+    const loadData = async () => {
+      await loadStats()
+      await loadRequests()
     }
-  }, [requests.length, globalSelected])
+    void loadData()
+  }, [loadStats, loadRequests])
 
   const handleApprove = async (id: string) => {
     setSaving((prev) => new Set([...prev, id]))
@@ -422,9 +437,13 @@ export default function AdminManualSubscriptionsPage() {
           r.id === id ? { ...r, status: "approved", reviewedAt: new Date().toISOString() } : r
         )
       )
+      setStats((prev) => ({
+        ...prev,
+        pending: Math.max(0, prev.pending - 1),
+        approved: prev.approved + 1,
+      }))
+      await loadStats()
       toast.success("Demande validée avec succès")
-      reloadRequests()
-      void loadStats()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Échec de la validation")
     } finally {
@@ -459,12 +478,16 @@ export default function AdminManualSubscriptionsPage() {
           r.id === rejectTargetId ? { ...r, status: "rejected", reviewedAt: new Date().toISOString(), rejectionReason: rejectReason.trim() } : r
         )
       )
+      setStats((prev) => ({
+        ...prev,
+        pending: Math.max(0, prev.pending - 1),
+        rejected: prev.rejected + 1,
+      }))
+      await loadStats()
       toast.success("Demande refusée")
       setRejectModalOpen(false)
       setRejectTargetId(null)
       setRejectReason("")
-      reloadRequests()
-      void loadStats()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Échec du refus")
     } finally {
@@ -483,7 +506,7 @@ export default function AdminManualSubscriptionsPage() {
         throw new Error(err.error || "Échec de la confirmation")
       }
       toast.success("Réception WhatsApp confirmée")
-      reloadRequests()
+      await loadStats()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Échec de la confirmation")
     } finally {
@@ -514,14 +537,54 @@ export default function AdminManualSubscriptionsPage() {
         throw new Error(err.error || "Échec de la demande d'informations")
       }
       toast.success("Demande d'informations envoyée")
+      await loadStats()
       setInfoModalOpen(false)
       setInfoTargetId(null)
       setInfoNote("")
-      reloadRequests()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Échec de la demande d'informations")
     } finally {
       setSaving((prev) => { const next = new Set(prev); next.delete(infoTargetId!); return next })
+    }
+  }
+
+  const handleBatchDelete = async () => {
+    if (selectedIds.size === 0) return
+    const count = selectedIds.size
+    // Prendre le premier sélectionné pour la confirmation individuelle
+    const firstId = selectedIds.values().next().value
+    if (!firstId) return
+    const firstRequest = requests.find((r) => r.id === firstId)
+    if (!firstRequest) return
+
+    setDeleteTargetId(firstId)
+    setDeleteTargetLabel(firstId.slice(0, 8))
+    setDeleteTargetStatus(firstRequest.status)
+    setDeleteTargetAmount(formatAmount(firstRequest.amount, firstRequest.currency))
+    setDeleteTargetVendor(firstRequest.businessName || firstRequest.vendorName)
+    setDeleteModalOpen(true)
+    setSelectedIds(new Set())
+    setGlobalSelected(false)
+  }
+
+  const handleDelete = async (id: string) => {
+    setDeleting((prev) => new Set([...prev, id]))
+    try {
+      const res = await fetch(`/api/admin/subscriptions/manual/${id}/delete`, {
+        method: "DELETE",
+        headers: { Accept: "application/json" },
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Échec de la suppression")
+      }
+      setRequests((prev) => prev.filter((r) => r.id !== id))
+      await loadStats()
+      toast.success("Demande supprimée avec succès")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Échec de la suppression")
+    } finally {
+      setDeleting((prev) => { const next = new Set(prev); next.delete(id); return next })
     }
   }
 
@@ -546,7 +609,7 @@ export default function AdminManualSubscriptionsPage() {
     setDetailModalOpen(true)
   }
 
-  if (loading) {
+  if (loadingStats || loadingRequests) {
     return (
       <div className="flex flex-col items-center justify-center py-12">
         <Loader2 className="size-8 animate-spin text-primary" />
@@ -561,7 +624,7 @@ export default function AdminManualSubscriptionsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Demandes d'abonnement manuel</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Demandes d&rsquo;abonnement manuel</h1>
           <p className="text-muted-foreground mt-1">
             Gérez les demandes de paiement par dépôt Mobile Money avec validation WhatsApp
           </p>
@@ -592,7 +655,7 @@ export default function AdminManualSubscriptionsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold text-amber-700">{stats.pending}</p>
-            <p className="text-xs text-muted-foreground">À traiter par l'admin</p>
+            <p className="text-xs text-muted-foreground">À traiter par l&rsquo;admin</p>
           </CardContent>
         </Card>
         <Card>
@@ -612,7 +675,7 @@ export default function AdminManualSubscriptionsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold text-destructive">{stats.rejected}</p>
-            <p className="text-xs text-muted-foreground">Refusés par l'admin</p>
+            <p className="text-xs text-muted-foreground">Refusés par l&rsquo;admin</p>
           </CardContent>
         </Card>
         <Card>
@@ -640,7 +703,7 @@ export default function AdminManualSubscriptionsPage() {
         <CardHeader>
           <CardTitle>Demandes reçues</CardTitle>
           <CardDescription>
-            Liste des demandes d'abonnement soumises par les vendeurs via paiement manuel
+            Liste des demandes d&rsquo;abonnement soumises par les vendeurs via paiement manuel
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -703,7 +766,7 @@ export default function AdminManualSubscriptionsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => toggleGlobal(false)}
+                onClick={() => toggleGlobal()}
                 disabled={globalSelected}
                 className="flex-1"
               >
@@ -753,7 +816,7 @@ export default function AdminManualSubscriptionsPage() {
                       <Input
                         type="checkbox"
                         checked={globalSelected}
-                        onChange={(e) => { handleGlobalSelectChange(e.target.checked, requests.length)}}
+                        onChange={(e) => { handleGlobalSelectChange(e.target.checked)}}
                         className="size-4 mr-2"
                         aria-label="Sélectionner toutes les demandes"
                       /> Sélectionner toutes
@@ -764,6 +827,7 @@ export default function AdminManualSubscriptionsPage() {
                   <th className="text-left py-3 px-4">Montant / Opérateur</th>
                   <th className="text-left py-3 px-4">Réf. transaction</th>
                   <th className="text-left py-3 px-4">Soumis le</th>
+                  <th className="text-left py-3 px-4">Échéance</th>
                   <th className="text-left py-3 px-4">Statut</th>
                   <th className="text-right py-3 px-4">Actions</th>
                 </tr>
@@ -810,6 +874,11 @@ export default function AdminManualSubscriptionsPage() {
                         </td>
                         <td className="py-3 px-4 text-muted-foreground text-xs">
                           {formatDateShort(r.submittedAt)}
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground text-xs">
+                          {r.status === "approved" && r.reviewedAt
+                            ? formatDateShort(r.reviewedAt)
+                            : "—"}
                         </td>
                         <td className="py-3 px-4">
                           <Badge variant={statusVariant(r.status)}>
@@ -870,11 +939,55 @@ export default function AdminManualSubscriptionsPage() {
                                   <Info className="size-4" />
                                   Infos complémentaires
                                 </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => {
+                                    setDeleteTargetId(r.id)
+                                    setDeleteTargetLabel(r.id.slice(0, 8))
+                                    setDeleteTargetStatus(r.status)
+                                    setDeleteTargetAmount(
+                                      formatAmount(r.amount, r.currency)
+                                    )
+                                    setDeleteTargetVendor(
+                                      r.businessName || r.vendorName
+                                    )
+                                    setDeleteModalOpen(true)
+                                  }}
+                                  disabled={saving.has(r.id)}
+                                  className="gap-1"
+                                >
+                                  <Trash className="size-4" />
+                                  Supprimer
+                                </Button>
                               </>
                             ) : (
-                              <Button variant="outline" size="sm" disabled>
-                                Déjà traité
-                              </Button>
+                              <>
+                                <Button variant="outline" size="sm" disabled>
+                                  Déjà traité
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => {
+                                    setDeleteTargetId(r.id)
+                                    setDeleteTargetLabel(r.id.slice(0, 8))
+                                    setDeleteTargetStatus(r.status)
+                                    setDeleteTargetAmount(
+                                      formatAmount(r.amount, r.currency)
+                                    )
+                                    setDeleteTargetVendor(
+                                      r.businessName || r.vendorName
+                                    )
+                                    setDeleteModalOpen(true)
+                                  }}
+                                  disabled={saving.has(r.id)}
+                                  className="gap-1"
+                                >
+                                  <Trash className="size-4" />
+                                  Supprimer
+                                </Button>
+                              </>
                             )}
                           </div>
                         </td>
@@ -897,18 +1010,19 @@ export default function AdminManualSubscriptionsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Suppression individuelle depuis le tableau */}
+      <DeleteConfirmationModal
+        open={deleteModalOpen}
+        onOpenChange={setDeleteModalOpen}
+        targetId={deleteTargetId}
+        targetLabel={deleteTargetLabel}
+        targetStatus={deleteTargetStatus}
+        targetAmount={deleteTargetAmount}
+        targetVendor={deleteTargetVendor}
+        onConfirm={handleDelete}
+        deleting={deleting.has(deleteTargetId ?? "")}
+      />
     </div>
   )
-}
-
-// Helper function for batch delete
-function handleBatchDelete() {
-  if (selectedIds.size === 0) return
-  
-  const count = selectedIds.size
-  selectedIds.clear()
-  setGlobalSelected(false)
-  
-  // In a full implementation, would call API to delete selected requests
-  toast.info(`Suppression de ${count} demande${count > 1 ? "s" : ""} en cours...`)
 }

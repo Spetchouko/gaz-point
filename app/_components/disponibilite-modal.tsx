@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock3,
   Copy,
+  Info,
   Loader2,
   MapPin,
   Navigation,
@@ -122,6 +123,14 @@ export default function DisponibiliteModal({
 
   const view = useMemo(() => buildDisponibiliteView(item, detail), [item, detail])
   const availableServices = useMemo(() => listDisponibiliteServices(view), [view])
+
+  // Un vendeur connecté qui consulte sa propre disponibilité ne peut pas réserver.
+  const currentUserId = session?.user?.id ?? null
+  const currentUserRole = session?.user?.role ?? null
+  const isOwnPoint =
+    currentUserRole === "vendor" &&
+    currentUserId !== null &&
+    currentUserId === view.vendorId
 
   // Déterminer quels services sont disponibles selon la situation du client
   const availableExchange = availableServices.some((s) => s.key === "exchange")
@@ -986,14 +995,24 @@ export default function DisponibiliteModal({
                 Fermer
               </Button>
               {view.isReservable ? (
-                <Button
-                  type="button"
-                  onClick={() => onStepChange("reservation")}
-                  className="h-11 flex-1 gap-2 text-sm font-semibold sm:flex-none sm:px-6"
-                >
-                  <Package className="size-4" aria-hidden />
-                  Réserver cette bouteille
-                </Button>
+                isOwnPoint ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-4 py-2 text-sm text-muted-foreground">
+                    <Info className="size-4" aria-hidden />
+                    <span>
+                      Vous ne pouvez pas réserver une bouteille depuis votre
+                      propre point de vente.
+                    </span>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    onClick={() => onStepChange("reservation")}
+                    className="h-11 flex-1 gap-2 text-sm font-semibold sm:flex-none sm:px-6"
+                  >
+                    <Package className="size-4" aria-hidden />
+                    Réserver cette bouteille
+                  </Button>
+                )
             ) : (
               <p className="text-xs text-muted-foreground">
                 Cette disponibilité n'est plus réservable.

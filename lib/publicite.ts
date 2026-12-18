@@ -13,10 +13,12 @@ import { withTransientRetry } from "@/lib/transient-retry"
 export const PUBLICITE_CACHE_TAG = "publicite:slots"
 
 /**
- * TTL du cache en secondes (5 min par défaut, configurable via variable d'env).
+ * TTL du cache en secondes (1 min par défaut, configurable via variable d'env).
+ * Une valeur courte garantit qu'une publicité expirée n'est plus affichée
+ * plus de 60 secondes après sa date de fin, sans intervention manuelle.
  * Next.js `unstable_cache` utilise `revalidate` pour le TTL.
  */
-export const PUBLICITE_CACHE_TTL = Number(process.env.PUBLICITE_CACHE_TTL ?? 300)
+export const PUBLICITE_CACHE_TTL = Number(process.env.PUBLICITE_CACHE_TTL ?? 60)
 
 /**
  * Données minimales envoyées au client (pas de données admin sensibles).

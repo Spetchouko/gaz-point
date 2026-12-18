@@ -77,23 +77,31 @@ export interface ImageRecommendation {
   minHeight: number
 }
 
+/** Largeur obligatoire de l'image publicitaire (pixels). */
+export const PUBLICITE_IMAGE_WIDTH = 1200
+
+/** Hauteur obligatoire de l'image publicitaire (pixels). */
+export const PUBLICITE_IMAGE_HEIGHT = 150
+
+/** Ratio obligatoire de l'image publicitaire. */
+export const PUBLICITE_IMAGE_RATIO = "8:1"
+
+/** Poids recommandé minimum (octets). */
+export const PUBLICITE_IMAGE_RECOMMENDED_MIN_BYTES = 100 * 1024
+
+/** Poids recommandé maximum (octets). */
+export const PUBLICITE_IMAGE_RECOMMENDED_MAX_BYTES = 500 * 1024
+
 export function getImageRecommendation(mode: "composed" | "full_banner", slot: PubliciteSlot): ImageRecommendation {
-  if (mode === "full_banner") {
-    // Bannière complète : pleine largeur, hauteur fixe selon slot
-    switch (slot) {
-      case "home_hero":
-        return { dimensions: "1200 × 300 px", ratio: "4:1", description: "Bannière horizontale pleine largeur (hauteur 200px desktop)", minWidth: 800, minHeight: 200 }
-      case "home_search":
-        return { dimensions: "1200 × 200 px", ratio: "6:1", description: "Bannière fine au-dessus de la recherche (hauteur 160px desktop)", minWidth: 800, minHeight: 150 }
-      case "PUBLIC_ABOVE_BENEFITS":
-      case "PUBLIC_ABOVE_SUBSCRIPTION_PLANS":
-        return { dimensions: "1200 × 300 px", ratio: "4:1", description: "Bannière horizontale pleine largeur (hauteur 200px desktop)", minWidth: 800, minHeight: 200 }
-      default:
-        return { dimensions: "1200 × 300 px", ratio: "4:1", description: "Bannière horizontale pleine largeur", minWidth: 800, minHeight: 200 }
-    }
+  // Toutes les publicités utilisent le même format horizontal 1200 × 150 (ratio 8:1),
+  // quel que soit le mode ou l'emplacement.
+  return {
+    dimensions: `${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px`,
+    ratio: PUBLICITE_IMAGE_RATIO,
+    description: `Bannière horizontale obligatoire de ${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px (ratio ${PUBLICITE_IMAGE_RATIO}). Poids recommandé : 100–500 Ko. Maximum : 1 Mo.`,
+    minWidth: PUBLICITE_IMAGE_WIDTH,
+    minHeight: PUBLICITE_IMAGE_HEIGHT,
   }
-  // Mode composed : image carrée, texte superposé sur 50% largeur
-  return { dimensions: "600 × 600 px", ratio: "1:1", description: "Image carrée pour composition texte + image (zone texte 50% largeur, hauteur 200px)", minWidth: 400, minHeight: 400 }
 }
 
 /** Validation stricte d'URL — partagée client/serveur. */
@@ -125,7 +133,7 @@ export function validatePubliciteImageFile(file: File): string | null {
     return "Format non pris en charge. Formats acceptés : JPG, PNG, WebP."
   }
   if (file.size > PUBLICITE_IMAGE_MAX_BYTES) {
-    return `L'image dépasse 5 Mo (${formatBytes(file.size)}). Poids maximum : 5 Mo.`
+    return `L'image dépasse 1 Mo (${formatBytes(file.size)}). Poids maximum : 1 Mo.`
   }
   return null
 }
@@ -147,6 +155,35 @@ export function validatePubliciteImageDimensions(file: File): Promise<{ warning:
       resolve({ warning, width, height })
     }
     img.onerror = () => resolve({ warning: "Impossible de lire les dimensions de l'image", width: 0, height: 0 })
+    img.src = URL.createObjectURL(file)
+  })
+}
+
+/** Validation stricte des dimensions image — côté client.
+ * Vérifie que l'image a EXACTEMENT les dimensions requises (1200 × 200).
+ * Aucun redimensionnement automatique n'est appliqué.
+ */
+export function validatePubliciteImageDimensionsStrict(file: File): Promise<{ ok: boolean; width: number; height: number; error: string | null }> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") {
+      resolve({ ok: false, width: 0, height: 0, error: "Impossible de valider les dimensions côté serveur" })
+      return
+    }
+    const img = new window.Image()
+    img.onload = () => {
+      const { width, height } = img
+      if (width !== PUBLICITE_IMAGE_WIDTH || height !== PUBLICITE_IMAGE_HEIGHT) {
+        resolve({
+          ok: false,
+          width,
+          height,
+          error: `Dimensions invalides : ${width}×${height}px. Dimensions obligatoires : ${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px (ratio ${PUBLICITE_IMAGE_RATIO}).`,
+        })
+        return
+      }
+      resolve({ ok: true, width, height, error: null })
+    }
+    img.onerror = () => resolve({ ok: false, width: 0, height: 0, error: "Impossible de lire les dimensions de l'image" })
     img.src = URL.createObjectURL(file)
   })
 }
@@ -283,8 +320,8 @@ export const PUBLICITE_PRIORITY_MAX = 100
 export const PUBLICITE_DISPLAY_ORDER_MIN = 0
 export const PUBLICITE_DISPLAY_ORDER_MAX = 1000
 
-/** Taille maximale d'image autorisée (5 Mo). */
-export const PUBLICITE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+/** Taille maximale d'image autorisée (1 Mo). */
+export const PUBLICITE_IMAGE_MAX_BYTES = 1024 * 1024
 
 /** Formats d'image acceptés. */
 export const PUBLICITE_ACCEPTED_MIME = ["image/jpeg", "image/png", "image/webp"]

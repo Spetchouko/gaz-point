@@ -27,8 +27,6 @@ export default function DashboardClientLayoutWrapper({
 }: {
   children: React.ReactNode;
 }) {
-  const { status, user, isAuthenticated, isLoading } =
-    useDashboardSession();
   const router = useRouter();
   const pathname = usePathname();
   const redirectingToLoginRef = useRef(false);
@@ -56,6 +54,14 @@ export default function DashboardClientLayoutWrapper({
     pathname.startsWith("/dashboard/collaborateur") ||
     pathname === "/dashboard/avis" ||
     pathname.startsWith("/dashboard/avis/");
+
+  // useDashboardSession est appelé inconditionnellement (règle React : les
+  // hooks ne doivent pas être appelés conditionnellement). Pour les routes
+  // avec coquille dédiée, son résultat est ignoré car le serveur a déjà
+  // résolu la session. Better Auth met en cache la session en mémoire, donc
+  // l'appel n'entraîne pas de nouveau fetch réseau inutile.
+  const { status, user, isAuthenticated, isLoading } =
+    useDashboardSession();
 
   // Le rafraîchissement automatique au focus n'est activé que pour les
   // routes client. Les routes dédiées sont protégées côté serveur.

@@ -15,36 +15,104 @@ import type {
   OnboardingPath,
   OnboardingPathId,
   OnboardingProgress,
+  OnboardingStepStatus,
 } from "./onboarding-types";
 import { CLIENT_ONBOARDING_PATH } from "./paths/client-path";
 import { ADMIN_ONBOARDING_PATH } from "./paths/admin-path";
 import { PUBLIC_ONBOARDING_PATH } from "./paths/public-path";
 import { VENDOR_ONBOARDING_PATH } from "./paths/vendor-path";
+import { COLLABORATEUR_ONBOARDING_PATH } from "./paths/collaborateur-path";
 
-const PATHS: Record<OnboardingPathId, OnboardingPath> = {
-  public: PUBLIC_ONBOARDING_PATH,
-  client: CLIENT_ONBOARDING_PATH,
-  vendor: VENDOR_ONBOARDING_PATH,
-  admin: ADMIN_ONBOARDING_PATH,
-};
+const STORAGE_KEY = "gazpoints_onboarding_public";
 
-const USER_STORAGE_KEY = "gazpoints_onboarding_user";
+const TERMINAL_STATUSES: OnboardingStepStatus[] = [
+  "completed",
+  "dismissed",
+  "closed",
+];
 
 function isPathId(value: unknown): value is OnboardingPathId {
-  return value === "public" || value === "client" || value === "vendor" || value === "admin";
+  return [
+    "public",
+    "client",
+    "vendor",
+    "admin",
+    "collaborateur",
+  ].includes(value as string);
 }
 
+function isTerminalStatus(value: unknown): value is OnboardingStepStatus {
+  return TERMINAL_STATUSES.includes(value as OnboardingStepStatus);
+}
+
+/**
+ * Mappe un rôle utilisateur vers l'identifiant de parcours onboarding.
+ * Retourne null si le rôle n'a pas de parcours dédié.
+ */
 function roleToPathId(role: string | null | undefined): OnboardingPathId | null {
   if (!role) return null;
-  if (role === "admin" || role === "collaborateur") return "admin";
+  if (role === "admin") return "admin";
+  if (role === "collaborateur") return "collaborateur";
   if (role === "vendor") return "vendor";
   if (role === "client") return "client";
   return null;
 }
 
-// Public onboarding local persistence is intentionally not auto-used for authenticated users.
+// ---------------------------------------------------------------------------
+// Persistance publique (visiteur non authentifié) — localStorage uniquement
+// ---------------------------------------------------------------------------
 
-function readUserLocalProgress(userId: string, pathId: OnboardingPathId): OnboardingProgress | null {
+function readPublicProgress(): OnboardingProgress | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const p = data as Record<string, unknown>;
+    const status = p.status;
+    if (!isTerminalStatus(status) && status !== "in_progress" && status !== "not_started")
+      return null;
+    return {
+      pathId: "public",
+      currentStepIndex:
+        typeof p.currentStepIndex === "number" && p.currentStepIndex >= 0
+          ? p.currentStepIndex
+          : 0,
+      completedStepIds: Array.isArray(p.completedStepIds)
+        ? p.completedStepIds.filter((id): id is string => typeof id === "string")
+        : [],
+      status: (status as OnboardingStepStatus),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePublicProgress(progress: OnboardingProgress): void {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        pathId: progress.pathId,
+        currentStepIndex: progress.currentStepIndex,
+        completedStepIds: progress.completedStepIds,
+        status: progress.status,
+      }),
+    );
+  } catch {
+    // silent
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Persistance utilisateur authentifié — API serveur (DB) + fallback localStorage
+// ---------------------------------------------------------------------------
+
+const USER_STORAGE_KEY = "gazpoints_onboarding_user";
+
+function readUserLocalProgress(
+  userId: string,
+  pathId: OnboardingPathId,
+): OnboardingProgress | null {
   try {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
     if (!raw) return null;
@@ -55,22 +123,28 @@ function readUserLocalProgress(userId: string, pathId: OnboardingPathId): Onboar
     if (!pathData || typeof pathData !== "object") return null;
     const p = pathData as Record<string, unknown>;
     const status = p.status;
-    if (status !== "in_progress" && status !== "completed" && status !== "dismissed") return null;
+    if (!isTerminalStatus(status) && status !== "in_progress" && status !== "not_started")
+      return null;
     return {
       pathId,
       currentStepIndex:
-        typeof p.currentStepIndex === "number" && p.currentStepIndex >= 0 ? p.currentStepIndex : 0,
+        typeof p.currentStepIndex === "number" && p.currentStepIndex >= 0
+          ? p.currentStepIndex
+          : 0,
       completedStepIds: Array.isArray(p.completedStepIds)
         ? p.completedStepIds.filter((id): id is string => typeof id === "string")
         : [],
-      status,
+      status: (status as OnboardingStepStatus),
     };
   } catch {
     return null;
   }
 }
 
-function writeUserLocalProgress(userId: string, progress: OnboardingProgress) {
+function writeUserLocalProgress(
+  userId: string,
+  progress: OnboardingProgress,
+): void {
   try {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
     const data = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
@@ -90,50 +164,19 @@ function writeUserLocalProgress(userId: string, progress: OnboardingProgress) {
   }
 }
 
-// Note: reset clears server state; local per-account cache is overwritten on next start.
-
-// Local (anonymous) progress persistence — no user ID key, shared across anon sessions.
-function writeLocalProgress(progress: OnboardingProgress) {
+function clearUserLocalProgress(userId: string, pathId: OnboardingPathId): void {
   try {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
-    const data = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-    // Store under a key that does not depend on a specific user ID.
-    data.anon = {
-      currentStepIndex: progress.currentStepIndex,
-      completedStepIds: progress.completedStepIds,
-      status: progress.status,
-    };
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data));
+    if (!raw) return;
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const userData = data[userId];
+    if (userData && typeof userData === "object") {
+      delete (userData as Record<string, unknown>)[pathId];
+      data[userId] = userData;
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data));
+    }
   } catch {
     // silent
-  }
-}
-
-// Local (anonymous) progress restoration — reads the shared "anon" key.
-function readLocalProgress(): OnboardingProgress | null {
-  try {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw) as Record<string, unknown>;
-    const anonData = data.anon;
-    if (!anonData || typeof anonData !== "object") return null;
-    const p = anonData as Record<string, unknown>;
-    const status = p.status;
-    if (status !== "in_progress" && status !== "completed" && status !== "dismissed")
-      return null;
-    return {
-      pathId: "public",
-      currentStepIndex:
-        typeof p.currentStepIndex === "number" && p.currentStepIndex >= 0
-          ? p.currentStepIndex
-          : 0,
-      completedStepIds: Array.isArray(p.completedStepIds)
-        ? p.completedStepIds.filter((id): id is string => typeof id === "string")
-        : [],
-      status,
-    };
-  } catch {
-    return null;
   }
 }
 
@@ -156,7 +199,11 @@ async function fetchServerProgress(
     if (!res.ok) return { ok: false, reason: "error" };
     const data = (await res.json()) as Record<string, unknown>;
     const status = data.status;
-    if (status !== "in_progress" && status !== "completed" && status !== "dismissed") {
+    if (
+      !isTerminalStatus(status) &&
+      status !== "in_progress" &&
+      status !== "not_started"
+    ) {
       return { ok: false, reason: "error" };
     }
     return {
@@ -170,7 +217,7 @@ async function fetchServerProgress(
         completedStepIds: Array.isArray(data.completedStepIds)
           ? data.completedStepIds.filter((id): id is string => typeof id === "string")
           : [],
-        status,
+        status: (status as OnboardingStepStatus),
       },
     };
   } catch {
@@ -197,7 +244,19 @@ async function postServerProgress(progress: OnboardingProgress): Promise<boolean
   }
 }
 
+// ---------------------------------------------------------------------------
+// Contexte React
+// ---------------------------------------------------------------------------
+
 export const OnboardingContext = createContext<OnboardingContextType | null>(null);
+
+const PATHS: Record<OnboardingPathId, OnboardingPath> = {
+  public: PUBLIC_ONBOARDING_PATH,
+  client: CLIENT_ONBOARDING_PATH,
+  vendor: VENDOR_ONBOARDING_PATH,
+  admin: ADMIN_ONBOARDING_PATH,
+  collaborateur: COLLABORATEUR_ONBOARDING_PATH,
+};
 
 export function OnboardingProvider({
   children,
@@ -219,8 +278,8 @@ export function OnboardingProvider({
 
   // Guards against stale async loads when identity/path changes.
   const loadSeqRef = useRef(0);
-  // Prevents auto re-open after the user closes in this same mounted session.
-  const dismissedInSessionRef = useRef<Set<string>>(new Set());
+  // Prevents auto re-open after the user closes/dismisses in this same mounted session.
+  const sessionActionRef = useRef<Set<string>>(new Set());
 
   const isActive = activePathId !== null;
   const activePath = useMemo(
@@ -251,17 +310,16 @@ export function OnboardingProvider({
   const persist = useCallback(
     async (next: OnboardingProgress, identity: { userId: string | null }) => {
       if (identity.userId) {
-        // Save locally per account first as a resilience fallback (never used across accounts).
         writeUserLocalProgress(identity.userId, next);
         await postServerProgress(next);
       } else {
-        writeLocalProgress(next);
+        writePublicProgress(next);
       }
     },
     []
   );
 
-  // Resolve initial onboarding state for the current identity.
+  // Résolution de l'état initial pour l'identité courante.
   useEffect(() => {
     if (isPending) return;
 
@@ -275,14 +333,25 @@ export function OnboardingProvider({
       setCompletedStepIds([]);
       setStatus("in_progress");
 
-      // Public (non authenticated): restore previous onboarding progress if any.
+      // Public (non authentifié) : restauration depuis localStorage.
       if (!userId) {
-        const localProgress = readLocalProgress();
+        const localProgress = readPublicProgress();
         if (localProgress) {
-          setActivePathId(localProgress.pathId);
-          setCurrentStepIndex(localProgress.currentStepIndex);
-          setCompletedStepIds(localProgress.completedStepIds);
-          setStatus(localProgress.status);
+          // Ne pas réafficher automatiquement si l'état est terminal.
+          if (
+            localProgress.status === "in_progress" &&
+            !sessionActionRef.current.has(`anon:${localProgress.pathId}`)
+          ) {
+            setActivePathId(localProgress.pathId);
+            setCurrentStepIndex(
+              Math.min(
+                localProgress.currentStepIndex,
+                Math.max(PUBLIC_ONBOARDING_PATH.steps.length - 1, 0)
+              )
+            );
+            setCompletedStepIds(localProgress.completedStepIds);
+            setStatus(localProgress.status);
+          }
         }
         if (!cancelled && seq === loadSeqRef.current) {
           setResolvedIdentityKey(identityKey);
@@ -290,7 +359,7 @@ export function OnboardingProvider({
         return;
       }
 
-      // Authenticated: only for known dashboard roles.
+      // Authentifié : uniquement pour les rôles connus avec un parcours dédié.
       const pathId = rolePathId;
       if (!pathId) {
         if (!cancelled && seq === loadSeqRef.current) {
@@ -305,13 +374,12 @@ export function OnboardingProvider({
       const localProgress = readUserLocalProgress(userId, pathId);
       const serverProgress = serverResult.ok ? serverResult.progress : null;
 
-      // On transient server error, do not guess: use only this account's local cache (if any).
-      // Never auto-show when we cannot confirm server state.
+      // En cas d'erreur serveur temporaire, n'utilise que le cache local de ce compte.
       if (!serverResult.ok) {
         if (
           localProgress &&
           localProgress.status === "in_progress" &&
-          !dismissedInSessionRef.current.has(`${userId}:${pathId}`)
+          !sessionActionRef.current.has(`${userId}:${pathId}`)
         ) {
           const maxIndex = Math.max(PATHS[pathId].steps.length - 1, 0);
           setActivePathId(pathId);
@@ -326,29 +394,28 @@ export function OnboardingProvider({
       const chosen = serverProgress ?? localProgress;
 
       if (chosen) {
-        // If server is missing but local has a terminal choice, sync it up.
-        if (!serverProgress && (chosen.status === "completed" || chosen.status === "dismissed")) {
+        // Si le serveur manque mais que le local a un choix terminal, le remonter.
+        if (!serverProgress && (chosen.status === "completed" || chosen.status === "dismissed" || chosen.status === "closed")) {
           void postServerProgress(chosen);
         }
         if (
           chosen.status === "in_progress" &&
-          !dismissedInSessionRef.current.has(`${userId}:${pathId}`)
+          !sessionActionRef.current.has(`${userId}:${pathId}`)
         ) {
           const maxIndex = Math.max(PATHS[pathId].steps.length - 1, 0);
           setActivePathId(pathId);
           setCurrentStepIndex(Math.min(chosen.currentStepIndex, maxIndex));
           setCompletedStepIds(chosen.completedStepIds);
           setStatus("in_progress");
-          // Persist resolved in-progress state so reloads keep position.
           writeUserLocalProgress(userId, { ...chosen, pathId });
         }
-        // completed/dismissed: keep hidden.
+        // completed / dismissed / closed : reste masqué.
         setResolvedIdentityKey(identityKey);
         return;
       }
 
-      // No record yet: show onboarding once for this account.
-      if (!dismissedInSessionRef.current.has(`${userId}:${pathId}`)) {
+      // Aucun enregistrement : afficher l'onboarding une fois pour ce compte.
+      if (!sessionActionRef.current.has(`${userId}:${pathId}`)) {
         const initial: OnboardingProgress = {
           pathId,
           currentStepIndex: 0,
@@ -379,11 +446,13 @@ export function OnboardingProvider({
   const start = useCallback(
     (pathId: OnboardingPathId) => {
       if (!isPathId(pathId)) return;
-      if (userId && rolePathId && pathId !== rolePathId) {
-        // Never start a path that does not match the authenticated role.
+      // Le guide public est toujours accessible, même pour un utilisateur
+      // authentifié (il visite le site public).
+      if (pathId !== "public" && userId && rolePathId && pathId !== rolePathId) {
+        // Un utilisateur authentifié ne peut démarrer que le parcours de son propre rôle.
         return;
       }
-      dismissedInSessionRef.current.delete(`${userId ?? "anon"}:${pathId}`);
+      sessionActionRef.current.delete(`${userId ?? "anon"}:${pathId}`);
       const next: OnboardingProgress = {
         pathId,
         currentStepIndex: 0,
@@ -419,6 +488,7 @@ export function OnboardingProvider({
       setCurrentStepIndex(finalProgress.currentStepIndex);
       setStatus("completed");
       setActivePathId(null);
+      sessionActionRef.current.add(`${userId ?? "anon"}:${activePathId}`);
       void persist(finalProgress, { userId });
       return;
     }
@@ -451,7 +521,7 @@ export function OnboardingProvider({
 
   const skip = useCallback(() => {
     if (!activePathId) return;
-    dismissedInSessionRef.current.add(`${userId ?? "anon"}:${activePathId}`);
+    sessionActionRef.current.add(`${userId ?? "anon"}:${activePathId}`);
     const nextProgress: OnboardingProgress = {
       pathId: activePathId,
       currentStepIndex,
@@ -463,9 +533,23 @@ export function OnboardingProvider({
     void persist(nextProgress, { userId });
   }, [activePathId, completedStepIds, currentStepIndex, persist, userId]);
 
+  const close = useCallback(() => {
+    if (!activePathId) return;
+    sessionActionRef.current.add(`${userId ?? "anon"}:${activePathId}`);
+    const nextProgress: OnboardingProgress = {
+      pathId: activePathId,
+      currentStepIndex,
+      completedStepIds,
+      status: "closed",
+    };
+    setStatus("closed");
+    setActivePathId(null);
+    void persist(nextProgress, { userId });
+  }, [activePathId, completedStepIds, currentStepIndex, persist, userId]);
+
   const finish = useCallback(() => {
     if (!activePathId) return;
-    dismissedInSessionRef.current.add(`${userId ?? "anon"}:${activePathId}`);
+    sessionActionRef.current.add(`${userId ?? "anon"}:${activePathId}`);
     const finalStepIndex = activePath
       ? Math.max(activePath.steps.length - 1, 0)
       : currentStepIndex;
@@ -488,27 +572,14 @@ export function OnboardingProvider({
     (pathId: OnboardingPathId) => {
       if (!isPathId(pathId)) return;
       if (userId && rolePathId && pathId !== rolePathId) return;
-      dismissedInSessionRef.current.delete(`${userId ?? "anon"}:${pathId}`);
+      sessionActionRef.current.delete(`${userId ?? "anon"}:${pathId}`);
       setCurrentStepIndex(0);
       setCompletedStepIds([]);
       setStatus("in_progress");
       setActivePathId(pathId);
 
       if (userId) {
-        try {
-          const raw = localStorage.getItem(USER_STORAGE_KEY);
-          if (raw) {
-            const data = JSON.parse(raw) as Record<string, unknown>;
-            const userData = data[userId];
-            if (userData && typeof userData === "object") {
-              delete (userData as Record<string, unknown>)[pathId];
-              data[userId] = userData;
-              localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data));
-            }
-          }
-        } catch {
-          // silent
-        }
+        clearUserLocalProgress(userId, pathId);
         void fetch("/api/onboarding/reset", {
           method: "POST",
           headers: {
@@ -519,7 +590,12 @@ export function OnboardingProvider({
           body: JSON.stringify({ pathId }),
         }).catch(() => undefined);
       } else {
-        // no-op (public path not auto-used)
+        writePublicProgress({
+          pathId,
+          currentStepIndex: 0,
+          completedStepIds: [],
+          status: "in_progress",
+        });
       }
     },
     [rolePathId, userId]
@@ -542,11 +618,12 @@ export function OnboardingProvider({
     [activePathId, completedStepIds, persist, totalSteps, userId]
   );
 
-  // Avoid rendering stale active state during identity switch.
+  // Évite de rendre un état actif obsolète lors d'un changement d'identité.
   const effectiveIsActive =
     isActive &&
     isResolvedForIdentity &&
-    (!userId || (rolePathId !== null && activePathId === rolePathId));
+    (!userId ||
+      (rolePathId !== null && activePathId === rolePathId));
 
   const value: OnboardingContextType = {
     activePath: effectiveIsActive ? activePath : null,
@@ -555,11 +632,13 @@ export function OnboardingProvider({
     totalSteps: effectiveIsActive ? totalSteps : 0,
     progress: effectiveIsActive ? progress : null,
     isActive: effectiveIsActive,
+    activePathId: effectiveIsActive ? activePathId : null,
     start,
     next,
     previous,
     skip,
     finish,
+    close,
     reset,
     goToStep,
     isCompleted,

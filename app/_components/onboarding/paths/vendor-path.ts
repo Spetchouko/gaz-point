@@ -1,108 +1,80 @@
 import type { OnboardingPath } from "../onboarding-types";
+import { LayoutDashboard, Store, Package, Calendar, Truck, CreditCard, Bell, CheckCircle, Menu } from "lucide-react";
 
 export const VENDOR_ONBOARDING_PATH: OnboardingPath = {
   id: "vendor",
-  name: "Guide vendeur",
+  name: "Bienvenue dans votre espace vendeur",
   description:
-    "Découvrez votre espace professionnel GazPoints : gérez vos points de vente, vos disponibilités et vos réservations.",
+    "Présentation de votre espace professionnel GazPoints et de ses principales fonctionnalités.",
   steps: [
     {
-      id: "dashboard",
-      title: "Votre tableau de bord vendeur",
+      id: "welcome",
+      title: "Bienvenue sur votre espace vendeur",
       description:
-        "Bienvenue dans votre espace professionnel. Cette vue d'ensemble présente vos statistiques, votre activité récente et vos points de vente.",
-      targetSelector: '[data-onboarding="vendor-dashboard"], main',
-      position: "bottom",
-      waitForElement: true,
+        "Bienvenue dans votre espace professionnel GazPoints. Cette vue d'ensemble présente vos statistiques, votre activité récente et vos points de vente.",
+      icon: LayoutDashboard,
     },
     {
-      id: "create-depot",
-      title: "Créer votre premier point de vente",
+      id: "navigation",
+      title: "Navigation latérale",
       description:
-        "Un point de vente est votre dépôt physique où les clients viennent retirer leur gaz. Cliquez sur « Mes points de vente » pour en ajouter un.",
-      targetSelector: '[data-onboarding="create-depot"], [href*="points"]',
-      position: "bottom",
-      waitForElement: true,
+        "Le menu latéral vous donne accès à toutes les sections de votre espace professionnel : points de vente, disponibilités, réservations, services, abonnement et profil.",
+      icon: Menu,
     },
     {
-      id: "edit-delete-depot",
-      title: "Modifier ou supprimer un point de vente",
+      id: "depots",
+      title: "Gérer vos points de vente",
       description:
-        "Vous pouvez modifier le nom, l'adresse, le quartier ou le téléphone d'un point de vente existant, ou le supprimer s'il n'est plus actif.",
-      targetSelector: '[data-onboarding="edit-depot"], [data-onboarding="delete-depot"]',
-      position: "bottom",
-      waitForElement: true,
+        "Un point de vente est votre dépôt physique où les clients viennent retirer leur gaz. Vous pouvez en créer, en modifier ou en supprimer selon vos besoins.",
+      icon: Store,
+      tourId: "vendor-depots",
     },
     {
-      id: "create-availability",
-      title: "Créer une disponibilité de gaz",
+      id: "disponibilites",
+      title: "Publier vos disponibilités",
       description:
-        "Une disponibilité indique qu'une bouteille d'une marque et d'un format donnés est en stock chez vous. Cliquez sur « Mes disponibilités » pour en publier une.",
-      targetSelector: '[data-onboarding="create-availability"], [href*="disponibilites"]',
-      position: "bottom",
-      waitForElement: true,
-    },
-    {
-      id: "associate-availability",
-      title: "Associer une disponibilité à un point de vente",
-      description:
-        "Chaque disponibilité doit être liée à l'un de vos points de vente. Sélectionnez le dépôt concerné lors de la création.",
-      position: "bottom",
-      waitForElement: false,
-    },
-    {
-      id: "brands-formats",
-      title: "Gérer les marques et formats proposés",
-      description:
-        "Déclarez quelles marques de gaz et quels formats de bouteilles vous proposez (6 kg, 12,5 kg, 15 kg). Ces informations apparaissent dans les résultats de recherche des clients.",
-      targetSelector: '[data-onboarding="brands-formats"], [data-onboarding="service-catalog"]',
-      position: "bottom",
-      waitForElement: true,
-    },
-    {
-      id: "services-tarifs",
-      title: "Configurer les services complémentaires",
-      description:
-        "Proposez la livraison à domicile, l'échange de bouteille ou la vente de bouteille chargée, avec vos propres tarifs pour chaque marque et format.",
-      targetSelector: '[data-onboarding="services"], [href*="services"]',
-      position: "bottom",
-      waitForElement: true,
+        "Une disponibilité indique qu'une bouteille d'une marque et d'un format donnés est en stock chez vous. Publiez-la pour qu'elle apparaisse dans les résultats de recherche des clients.",
+      icon: Package,
+      tourId: "vendor-availabilities",
     },
     {
       id: "reservations",
       title: "Gérer vos réservations",
       description:
         "Suivez les réservations passées par vos clients, consultez les codes de réservation et mettez à jour le statut une fois la bouteille retirée.",
-      targetSelector: '[data-onboarding="vendor-reservations"], [href*="reservations"]',
-      position: "bottom",
-      waitForElement: true,
+      icon: Calendar,
+      tourId: "vendor-reservations",
     },
     {
-      id: "verify-code",
-      title: "Vérifier un code de réservation",
+      id: "services",
+      title: "Configurer vos services",
       description:
-        "Lorsqu'un client se présente au dépôt, saisissez son code de réservation pour confirmer le retrait et valider la transaction.",
-      targetSelector: '[data-onboarding="verify-code"], [data-onboarding="reservation-verification"]',
-      position: "bottom",
-      waitForElement: true,
+        "Proposez la livraison à domicile, l'échange de bouteille ou la vente de bouteille chargée, avec vos propres tarifs pour chaque marque et format.",
+      icon: Truck,
+      tourId: "vendor-services",
     },
     {
-      id: "subscription",
-      title: "Consulter votre abonnement",
+      id: "abonnement",
+      title: "Votre abonnement",
       description:
         "Votre accès aux fonctionnalités vendeur dépend d'un abonnement actif ou d'un accès promotionnel. Consultez votre statut depuis la page Abonnement.",
-      targetSelector: '[data-onboarding="abonnement"], [href*="abonnement"]',
-      position: "bottom",
-      waitForElement: true,
+      icon: CreditCard,
+      tourId: "vendor-subscription",
     },
     {
-      id: "account",
-      title: "Gérer vos informations de compte",
+      id: "notifications",
+      title: "Notifications et profil",
       description:
-        "Mettez à jour vos coordonnées professionnelles, votre téléphone et votre mot de passe depuis la page Mon profil et Paramètres.",
-      targetSelector: '[data-onboarding="vendor-profil"], [href*="profil"]',
-      position: "bottom",
-      waitForElement: true,
+        "Consultez vos notifications pour suivre l'activité de vos dépôts, et mettez à jour vos informations professionnelles depuis la page Mon profil.",
+      icon: Bell,
+      tourId: "vendor-notifications",
+    },
+    {
+      id: "fin",
+      title: "Vous êtes prêt à utiliser GazPoints",
+      description:
+        "Vous connaissez maintenant les principales fonctionnalités de votre espace vendeur. Vous pouvez commencer à utiliser GazPoints librement !",
+      icon: CheckCircle,
     },
   ],
 };

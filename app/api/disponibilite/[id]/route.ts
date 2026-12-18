@@ -203,6 +203,10 @@ export async function GET(
         price: t.price,
       })),
       isActive: dispo.pointIsActive,
+      // Identifiant du vendeur propriétaire du point de vente.
+      // Utilisé côté client pour interdire au vendeur de réserver sa propre
+      // disponibilité (règle métier : un vendeur ne peut pas réserver chez lui).
+      vendorId: dispo.pointVendorId ?? null,
       // Rating fields
       ratingAverage: dispo.pointRatingAverage ?? null,
       ratingCount: dispo.pointRatingCount ?? 0,

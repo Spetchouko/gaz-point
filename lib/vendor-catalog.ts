@@ -6,33 +6,23 @@ export const MAX_VENDOR_FORMATS = 30
  *
  * La liste couvre les marques nationales et les distributeurs actuellement
  * visibles sur le marché camerounais. Une marque absente reste possible via
- * la saisie « Autre marque ».
+ * la saisie « Ajouter une marque » dans le composant BrandSelect.
  */
 export const CAMEROON_GAS_BRANDS = [
   "TotalEnergies",
-  "Camgaz",
-  "Afrigaz",
-  "Glocal Gaz",
   "Tradex",
   "Bocom",
-  "Neptune Oil",
+  "Ola Gaz",
+  "AfriGaz",
+  "CamGaz",
+  "Glocal Gaz",
   "SCTM",
   "Blessing",
   "MRS",
-  "OLA Energy",
   "Green Oil",
-  "Tank Oil",
-  "Afrique Gas",
-  "Afrique Gaz",
-  "Glencore",
-  "Gulf",
-  "NP Gas",
-  "Oryx",
   "Petrolex",
-  "Sahara",
-  "SCDP",
-  "SPM",
-  "Total",
+  "Neptune Oil",
+  "PleinGaz",
 ] as const
 
 /**

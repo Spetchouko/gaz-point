@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Calendar,
   CreditCard,
   History,
@@ -29,6 +30,7 @@ export type DashboardNavItem = {
   label: string
   icon: LucideIcon
   subscriptionRequired?: boolean
+  tourId?: string
 }
 
 export type DashboardNavGroup = {
@@ -39,6 +41,7 @@ export type DashboardNavGroup = {
     label: string
     icon: LucideIcon
     requiredPermission?: string | null
+    tourId?: string
   }>
 }
 
@@ -47,16 +50,19 @@ export const CLIENT_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/client",
     label: "Vue d'ensemble",
     icon: LayoutDashboard,
+    tourId: "client-overview",
   },
   {
     href: "/dashboard/recherches",
     label: "Recherchez du Gaz",
     icon: Search,
+    tourId: "client-search",
   },
   {
     href: "/dashboard/reservations",
     label: "Mes réservations",
     icon: Calendar,
+    tourId: "client-reservations",
   },
   {
     href: "/dashboard/historique",
@@ -67,6 +73,7 @@ export const CLIENT_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/notifications",
     label: "Notifications",
     icon: Bell,
+    tourId: "client-notifications",
   },
   {
     href: "/dashboard/avis",
@@ -77,11 +84,19 @@ export const CLIENT_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/profil",
     label: "Mon profil",
     icon: User,
+    tourId: "client-profil",
+  },
+  {
+    href: "/dashboard/client/guide",
+    label: "Guide du dashboard",
+    icon: BookOpen,
+    tourId: "client-guide",
   },
   {
     href: "/dashboard/parametres",
     label: "Paramètres",
     icon: Settings,
+    tourId: "client-settings",
   },
   {
     href: "/",
@@ -95,18 +110,21 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/vendeur",
     label: "Vue d'ensemble",
     icon: LayoutDashboard,
+    tourId: "vendor-overview",
   },
   {
     href: "/dashboard/depot/points",
     label: "Mes points de vente",
     icon: Store,
     subscriptionRequired: true,
+    tourId: "vendor-depots",
   },
   {
     href: "/dashboard/depot/disponibilites",
     label: "Mes disponibilités",
     icon: Package,
     subscriptionRequired: true,
+    tourId: "vendor-availabilities",
   },
   {
     href: "/dashboard/vendeur/resultats-recherche",
@@ -118,12 +136,14 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     label: "Mes réservations",
     icon: Calendar,
     subscriptionRequired: true,
+    tourId: "vendor-reservations",
   },
   {
     href: "/dashboard/depot/services",
     label: "Mes services",
     icon: Truck,
     subscriptionRequired: true,
+    tourId: "vendor-services",
   },
   {
     href: "/dashboard/vendeur/historique",
@@ -135,11 +155,13 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/vendeur/notifications",
     label: "Notifications",
     icon: Bell,
+    tourId: "vendor-notifications",
   },
   {
     href: "/dashboard/vendeur/abonnement",
     label: "Abonnement",
     icon: CreditCard,
+    tourId: "vendor-subscription",
   },
   {
     href: "/dashboard/avis",
@@ -150,11 +172,13 @@ export const VENDOR_NAV_ITEMS: DashboardNavItem[] = [
     href: "/dashboard/vendeur/profil",
     label: "Mon profil",
     icon: User,
+    tourId: "vendor-profil",
   },
   {
     href: "/dashboard/vendeur/parametres",
     label: "Paramètres",
     icon: Settings,
+    tourId: "vendor-settings",
   },
 ]
 
@@ -168,6 +192,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Vue d'ensemble",
         icon: LayoutDashboard,
         requiredPermission: null,
+        tourId: "admin-overview",
       },
     ],
   },
@@ -180,6 +205,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Utilisateurs",
         icon: Users,
         requiredPermission: "utilisateurs",
+        tourId: "admin-users",
       },
       {
         key: "vendeurs",
@@ -187,6 +213,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Vendeurs",
         icon: Store,
         requiredPermission: "vendeurs",
+        tourId: "admin-vendors",
       },
       {
         key: "acces-promo",
@@ -201,6 +228,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Ab. manuels",
         icon: CreditCardIcon,
         requiredPermission: "vendeurs",
+        tourId: "admin-subscriptions",
       },
       {
         key: "collaborateurs",
@@ -208,6 +236,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Collaborateurs",
         icon: Shield,
         requiredPermission: "collaborateurs",
+        tourId: "admin-collaborators",
       },
     ],
   },
@@ -220,6 +249,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Points de vente",
         icon: MapPin,
         requiredPermission: "vendeurs",
+        tourId: "admin-depots",
       },
       {
         key: "disponibilites",
@@ -227,6 +257,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Disponibilités",
         icon: Package,
         requiredPermission: "disponibilites",
+        tourId: "admin-availabilities",
       },
       {
         key: "reservations",
@@ -234,6 +265,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Réservations",
         icon: Calendar,
         requiredPermission: "reservations",
+        tourId: "admin-reservations",
       },
     ],
   },
@@ -280,6 +312,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Vue d'ensemble",
         icon: LayoutDashboard,
         requiredPermission: null,
+        tourId: "collab-overview",
       },
     ],
   },
@@ -292,6 +325,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Gestion des utilisateurs",
         icon: Users,
         requiredPermission: "utilisateurs",
+        tourId: "collab-users",
       },
       {
         key: "clients",
@@ -306,6 +340,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Gestion des vendeurs",
         icon: Store,
         requiredPermission: "vendeurs",
+        tourId: "collab-vendors",
       },
     ],
   },
@@ -318,6 +353,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Disponibilités",
         icon: Package,
         requiredPermission: "disponibilites",
+        tourId: "collab-availabilities",
       },
       {
         key: "reservations",
@@ -325,6 +361,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Gestion des réservations",
         icon: Calendar,
         requiredPermission: "reservations",
+        tourId: "collab-reservations",
       },
     ],
   },
@@ -356,6 +393,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Statistiques et Analytics",
         icon: BarChart3,
         requiredPermission: "statistiques",
+        tourId: "collab-stats",
       },
       {
         key: "avis",
@@ -363,6 +401,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
         label: "Avis",
         icon: MessageSquare,
         requiredPermission: "avis",
+        tourId: "collab-reviews",
       },
     ],
   },

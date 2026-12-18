@@ -93,6 +93,7 @@ async function fetchPointsWithFallback(
       ratingAverage: pointDeVente.ratingAverage,
       ratingCount: pointDeVente.ratingCount,
       badge: pointDeVente.badge,
+      vendorId: pointDeVente.vendorId,
     })
     .from(pointDeVente)
     .where(
@@ -116,6 +117,7 @@ async function fetchPointsWithFallback(
     ratingAverage: number | null
     ratingCount: number
     badge: PointDeVenteBadge
+    vendorId: string | null
   }>
 
   if (allPoints.length === 0) {
@@ -227,6 +229,7 @@ async function fetchPointsWithFallback(
       stale: isStale(report.createdAt),
       expired,
       disponibiliteId: report.id,
+      vendorId: point.vendorId ?? null,
       hasDelivery: Boolean(point.deliveryEnabled || report.delivery),
       hasExchange: Boolean(point.exchangeEnabled || report.exchange),
       hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
@@ -269,6 +272,7 @@ async function fetchPointsWithFallback(
         stale: false,
         expired: false,
         disponibiliteId: "",
+        vendorId: point.vendorId ?? null,
         hasDelivery: Boolean(point.deliveryEnabled),
         hasExchange: Boolean(point.exchangeEnabled),
         hasGasSale: Boolean(point.gasSaleEnabled),
@@ -313,6 +317,7 @@ async function fetchPointsWithFallback(
         stale: false,
         expired: false,
         disponibiliteId: "",
+        vendorId: point.vendorId ?? null,
         hasDelivery: Boolean(point.deliveryEnabled),
         hasExchange: Boolean(point.exchangeEnabled),
         hasGasSale: Boolean(point.gasSaleEnabled),

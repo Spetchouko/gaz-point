@@ -29,28 +29,43 @@ import {
 
 type DeleteAccountCardProps = {
   email?: string | null
+  // Lorsque true (client), le nom complet doit être saisi pour activer la
+  // suppression. Lorsqufalse (vendor/admin), l'ancien comportement est conservé.
+  requireNameConfirmation?: boolean
 }
 
-export function DeleteAccountCard({ email }: DeleteAccountCardProps) {
+export function DeleteAccountCard({
+  email,
+  requireNameConfirmation = false,
+}: DeleteAccountCardProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [confirmation, setConfirmation] = useState("")
   const [deleting, setDeleting] = useState(false)
+  const [serverError, setServerError] = useState("")
 
-  const expected = "SUPPRIMER"
-  const canDelete = confirmation.trim().toUpperCase() === expected && !deleting
+  const canDelete =
+    (!requireNameConfirmation || confirmation.trim().length > 0) && !deleting
 
   const handleDelete = async () => {
     if (!canDelete) return
     setDeleting(true)
+    setServerError("")
     try {
-      const res = await fetch("/api/user/account", { method: "DELETE" })
-      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      const res = await fetch("/api/user/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: confirmation.trim() }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+      }
       if (!res.ok) {
         throw new Error(data.error || "Impossible de supprimer le compte")
       }
 
-      toast.success("Votre compte a été supprimé")
+      toast.success("Votre compte GazPoints a été supprimé avec succès.")
       setOpen(false)
       // Best effort local sign-out/cleanup; server already revoked session.
       try {
@@ -61,9 +76,10 @@ export function DeleteAccountCard({ email }: DeleteAccountCardProps) {
       router.replace("/")
       router.refresh()
     } catch (error) {
-      toast.error(
+      const message =
         error instanceof Error ? error.message : "Erreur lors de la suppression du compte"
-      )
+      setServerError(message)
+      toast.error(message)
     } finally {
       setDeleting(false)
     }
@@ -88,7 +104,18 @@ export function DeleteAccountCard({ email }: DeleteAccountCardProps) {
           ) : null}
         </p>
 
-        <AlertDialog open={open} onOpenChange={(next) => { if (!deleting) { setOpen(next); if (!next) setConfirmation("") } }}>
+        <AlertDialog
+          open={open}
+          onOpenChange={(next) => {
+            if (!deleting) {
+              setOpen(next)
+              if (!next) {
+                setConfirmation("")
+                setServerError("")
+              }
+            }
+          }}
+        >
           <AlertDialogTrigger
             render={
               <Button variant="destructive" type="button" className="w-full sm:w-auto">
@@ -99,29 +126,45 @@ export function DeleteAccountCard({ email }: DeleteAccountCardProps) {
           />
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Confirmer la suppression du compte</AlertDialogTitle>
+              <AlertDialogTitle>Supprimer définitivement mon compte ?</AlertDialogTitle>
               <AlertDialogDescription>
-                Cette action est irréversible. Pour confirmer, saisissez <span className="font-semibold text-foreground">{expected}</span>.
+                Attention ! La suppression de votre compte GazPoints est définitive. Vous perdrez
+                l'accès à votre espace personnel ainsi qu'à vos informations et à l'historique
+                associé à votre compte. Vos réservations, vos données personnelles et les autres
+                éléments associés seront supprimés ou traités conformément aux obligations légales
+                applicables. Cette opération ne pourra pas être annulée.
               </AlertDialogDescription>
             </AlertDialogHeader>
 
             <div className="space-y-2">
-              <Label htmlFor="delete-account-confirmation">Confirmation</Label>
+              <Label htmlFor="delete-account-name">Confirmez votre identité en saisissant votre nom complet.</Label>
               <Input
-                id="delete-account-confirmation"
+                id="delete-account-name"
                 value={confirmation}
-                onChange={(e) => setConfirmation(e.target.value)}
-                placeholder={expected}
+                onChange={(e) => {
+                  setConfirmation(e.target.value)
+                  setServerError("")
+                }}
+                placeholder="GazPoints"
                 autoComplete="off"
                 disabled={deleting}
               />
+              {serverError && (
+                <p className="text-sm text-destructive">{serverError}</p>
+              )}
             </div>
 
             <AlertDialogFooter>
               <AlertDialogCancel
                 type="button"
                 disabled={deleting}
-                onClick={() => { if (!deleting) { setOpen(false); setConfirmation("") } }}
+                onClick={() => {
+                  if (!deleting) {
+                    setOpen(false)
+                    setConfirmation("")
+                    setServerError("")
+                  }
+                }}
               >
                 Annuler
               </AlertDialogCancel>
@@ -131,7 +174,7 @@ export function DeleteAccountCard({ email }: DeleteAccountCardProps) {
                 disabled={!canDelete}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                {deleting ? "Suppression..." : "Supprimer définitivement"}
+                {deleting ? "Suppression en cours…" : "Supprimer définitivement mon compte"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

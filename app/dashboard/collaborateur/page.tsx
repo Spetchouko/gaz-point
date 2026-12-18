@@ -140,59 +140,61 @@ export default function CollaborateurOverviewPage() {
   const [userRole, setUserRole] = useState<string>("")
 
   useEffect(() => {
-    let cancelled = false
+    let cancelled = false;
     async function loadData() {
       try {
-        setLoading(true)
-        // Get user permissions from API first
-        const permRes = await fetch("/api/user/permissions", {
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-        })
+        setLoading(true);
+        // Charger les permissions et les stats en parallèle
+        const [permRes, statsRes] = await Promise.all([
+          fetch("/api/user/permissions", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+          }),
+          fetch("/api/admin/overview", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+          }),
+        ]);
+
         if (!permRes.ok) {
-          throw new Error("Impossible de récupérer les permissions")
+          throw new Error("Impossible de récupérer les permissions");
         }
-        const permData = await permRes.json()
-        const rawPermissions: unknown = permData.permissions
+        const permData = await permRes.json();
+        const rawPermissions: unknown = permData.permissions;
         const permissions = new Set<string>(
           Array.isArray(rawPermissions)
             ? rawPermissions.map((permission) => String(permission))
             : []
-        )
-        setUserRole(permData.role || "")
-        setUserPermissions(permissions)
+        );
+        setUserRole(permData.role || "");
+        setUserPermissions(permissions);
 
         // Load stats if user has relevant permissions
-        const hasStatsAccess = permissions.has("statistiques") ||
+        const hasStatsAccess =
+          permissions.has("statistiques") ||
           permissions.has("utilisateurs") ||
           permissions.has("vendeurs") ||
           permissions.has("disponibilites") ||
-          permissions.has("reservations")
+          permissions.has("reservations");
 
-        if (hasStatsAccess) {
-          const res = await fetch("/api/admin/overview", {
-            headers: { Accept: "application/json" },
-            cache: "no-store",
-          })
-          if (res.ok) {
-            const data = await res.json()
-            if (!cancelled) {
-              setStats(data)
-              setError(null)
-            }
+        if (hasStatsAccess && statsRes.ok) {
+          const data = await statsRes.json();
+          if (!cancelled) {
+            setStats(data);
+            setError(null);
           }
         }
       } catch {
-        if (!cancelled) setError("Impossible de charger les données")
+        if (!cancelled) setError("Impossible de charger les données");
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) setLoading(false);
       }
     }
-    loadData()
+    loadData();
     return () => {
-      cancelled = true
-    }
-  }, [])
+      cancelled = true;
+    };
+  }, []);
 
   // We need to re-fetch permissions - let's use a different approach
   // Actually, the permissions come from the layout wrapper which calls getStaff()

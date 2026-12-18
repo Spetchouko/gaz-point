@@ -34,6 +34,7 @@ export type DisponibiliteApiData = {
     district: string
     address: string
     phone: string | null
+    vendorId: string | null
     deliveryEnabled: boolean
     deliveryFee: number | null
     /** Conditions de livraison saisies par le vendeur (null si non renseignées). */
@@ -81,6 +82,7 @@ export type DisponibiliteView = {
   disponibiliteId: string
   depotName: string
   localisation: string
+  vendorId: string | null
   status: string | null
   statusLabel: string
   isReservable: boolean
@@ -195,6 +197,7 @@ export function buildDisponibiliteView(
     disponibiliteId: item.disponibiliteId,
     depotName: point?.name ?? item.name,
     localisation,
+    vendorId: point?.vendorId ?? null,
     status,
     statusLabel,
     isReservable:

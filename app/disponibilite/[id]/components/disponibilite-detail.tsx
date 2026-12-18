@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Truck,
   AlertCircle,
+  Info,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,6 +28,7 @@ import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 import type { AvailabilityStatus } from "@/db/schema"
 import { createClientReservation } from "@/lib/client-reservation"
 import { getActiveDepotInfoServices } from "@/lib/depot-info-services"
+import { useSafeSession } from "@/lib/auth-session"
 
 type DisponibiliteDetail = {
   id: string
@@ -95,6 +97,7 @@ export default function DisponibiliteDetailPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reservationOpen, setReservationOpen] = useState(false)
+  const { data: session } = useSafeSession()
 
   useEffect(() => {
     async function loadData() {
@@ -156,6 +159,15 @@ export default function DisponibiliteDetailPage({
   }
 
   const { disponibilite: dispo, pointDeVente: point } = data
+
+  // Un vendeur connecté qui consulte sa propre disponibilité ne peut pas réserver.
+  const currentUserId = session?.user?.id ?? null
+  const currentUserRole = session?.user?.role ?? null
+  const isOwnPoint =
+    currentUserRole === "vendor" &&
+    currentUserId !== null &&
+    currentUserId === point.vendorId
+
   const isDisponible = (dispo.status === "disponible" || dispo.status === "a_confirmer") && !dispo.expired
   const availableQty = dispo.availableQuantity ?? 0
   const phoneHref = point.phone
@@ -396,15 +408,22 @@ export default function DisponibiliteDetailPage({
       {/* Bouton de réservation */}
       {isDisponible && availableQty > 0 && (
         <div className="flex justify-center">
-          <Button
-            variant="default"
-            size="lg"
-            onClick={() => setReservationOpen(true)}
-            className="w-full sm:w-auto gap-2 h-14 text-lg font-extrabold tracking-tight shadow-xl shadow-primary/20 transition hover:shadow-2xl hover:scale-[1.01]"
-          >
-            <Package className="size-5 mr-2" />
-            Faire une réservation
-          </Button>
+          {isOwnPoint ? (
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-4 py-2 text-sm text-muted-foreground">
+              <Info className="size-4" aria-hidden />
+              <span>Vous ne pouvez pas réserver une bouteille depuis votre propre point de vente.</span>
+            </div>
+          ) : (
+            <Button
+              variant="default"
+              size="lg"
+              onClick={() => setReservationOpen(true)}
+              className="w-full sm:w-auto gap-2 h-14 text-lg font-extrabold tracking-tight shadow-xl shadow-primary/20 transition hover:shadow-2xl hover:scale-[1.01]"
+            >
+              <Package className="size-5 mr-2" />
+              Faire une réservation
+            </Button>
+          )}
         </div>
       )}
 

@@ -320,6 +320,23 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    // RÈGLE MÉTIER : un vendeur ne peut pas réserver une bouteille publiée
+    // depuis l'un de ses propres points de vente.
+    // Vérification côté serveur : l'utilisateur connecté ne doit pas être
+    // le propriétaire du point de vente associé à cette disponibilité.
+    if (
+      currentUser.role === "vendor" &&
+      currentUser.id === point.vendorId
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Vous ne pouvez pas réserver une bouteille depuis votre propre point de vente.",
+        },
+        { status: 403 }
+      )
+    }
+
     // Calculer le montant total à payer au dépôt (gaz + frais réservation 500×qty + services)
     // Le serviceType détermine quel prix commercial utiliser :
     // - gasSale : tarif gas_sale pour le (brand, format) de la disponibilité, PAS gasPrice

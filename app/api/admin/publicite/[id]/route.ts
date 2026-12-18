@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { publicite, adminAction } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { eq, and, count } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 import { invalidatePubliciteCache } from "@/lib/publicite"
 import {
@@ -241,6 +241,31 @@ export async function PATCH(
 
     const slot = body.slot !== undefined && isPubliciteSlot(body.slot) ? body.slot : existing.slot
 
+    // RÈGLE MÉTIER : maximum 4 publicités actives simultanément par slot
+    const targetStatus = body.status !== undefined ? body.status : existing.status
+    if (targetStatus === "active") {
+      const [activeCountRow] = await db
+        .select({ count: count() })
+        .from(publicite)
+        .where(
+          and(
+            eq(publicite.slot, slot),
+            eq(publicite.status, "active")
+          )
+        )
+      const alreadyActiveInSlot = existing.status === "active" && existing.slot === slot
+      const activeCount = Number(activeCountRow?.count ?? 0) - (alreadyActiveInSlot ? 1 : 0)
+      if (activeCount >= 4) {
+        return NextResponse.json(
+          {
+            error: "Limite de publicités actives atteinte",
+            details: `Le slot "${slot}" compte déjà 4 publicités actives. Mettez-en une en pause ou supprimez-en une avant d'en publier une nouvelle.`,
+          },
+          { status: 400 }
+        )
+      }
+    }
+
     const updates: Record<string, unknown> = {}
     if (mode === "full_banner" && body.campaignName !== undefined && body.campaignName !== "") updates.title = body.campaignName
     if (mode === "composed" && body.title !== undefined) updates.title = body.title
@@ -252,7 +277,7 @@ export async function PATCH(
     if (body.phone !== undefined) updates.phone = body.phone
     if (body.linkUrl !== undefined) updates.linkUrl = body.linkUrl || null
     if (body.slot !== undefined) updates.slot = slot
-    if (body.status !== undefined && PUBLICITE_STATUSES.includes(body.status)) {
+    if (body.status !== undefined && PUBLICITE_STATUSES.includes(body.status as (typeof PUBLICITE_STATUSES)[number])) {
       updates.status = body.status
     }
     if (body.startAt !== undefined) updates.startAt = body.startAt ? new Date(body.startAt) : null

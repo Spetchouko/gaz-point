@@ -6,7 +6,6 @@ import { requireModuleApi } from "@/lib/session"
 import { z } from "zod"
 import { invalidatePubliciteCache } from "@/lib/publicite"
 import {
-  PUBLICITE_SLOTS,
   PUBLICITE_SLOT_VALUES,
   validatePubliciteUrl,
   PUBLICITE_STATUSES,
@@ -68,10 +67,18 @@ const publiciteFormSchema = z.object({
   if (data.mode === "full_banner" && (!data.campaignName || !data.campaignName?.trim())) {
     return false
   }
+  // Validation croisée : date de fin doit être postérieure à la date de début
+  if (data.startAt && data.endAt) {
+    const startMs = new Date(data.startAt).getTime()
+    const endMs = new Date(data.endAt).getTime()
+    if (endMs <= startMs) {
+      return false
+    }
+  }
   return true
 }, {
-  message: "Le titre est requis en mode rotation / Le nom de la campagne est requis en mode bannière complète",
-  path: ["title"],
+  message: "La date de fin doit être postérieure à la date de début",
+  path: ["endAt"],
 })
 
 type PubliciteFormValues = z.infer<typeof publiciteFormSchema>
@@ -181,6 +188,14 @@ export async function POST(req: NextRequest) {
 
     const values = result.data
 
+    // RÈGLE MÉTIER : une publicité nouvellement créée doit avoir une image
+    if (!values.image || values.image === "") {
+      return NextResponse.json(
+        { error: "Une image est requise pour créer une publicité" },
+        { status: 400 }
+      )
+    }
+
     // Déduire le statut effectif si non fourni
     let status: string
     if (values.status) {
@@ -193,6 +208,29 @@ export async function POST(req: NextRequest) {
       if (startMs > nowMs) status = "scheduled"
       else if (endMs > 0 && endMs <= nowMs) status = "expired"
       else status = "active"
+    }
+
+    // RÈGLE MÉTIER : maximum 4 publicités actives simultanément par slot
+    if (status === "active") {
+      const [activeCountRow] = await db
+        .select({ count: count() })
+        .from(publicite)
+        .where(
+          and(
+            eq(publicite.slot, values.slot),
+            eq(publicite.status, "active")
+          )
+        )
+      const activeCount = Number(activeCountRow?.count ?? 0)
+      if (activeCount >= 4) {
+        return NextResponse.json(
+          {
+            error: "Limite de publicités actives atteinte",
+            details: `Le slot "${values.slot}" compte déjà 4 publicités actives. Mettez-en une en pause ou supprimez-en une avant d'en publier une nouvelle.`,
+          },
+          { status: 400 }
+        )
+      }
     }
 
     // Validation mode full_banner : campaignName requis

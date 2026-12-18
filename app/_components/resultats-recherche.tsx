@@ -581,24 +581,32 @@ export function ResultatsRecherche() {
               )}
             </div>
             <div className="resultats-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-4 xl:gap-4">
-              {results.map((point) => (
-                <ResultatRechercheCard
-                  key={point.id}
-                  id={point.id}
-                  name={point.name}
-                  district={point.district}
-                  address={point.address}
-                  brand={point.brand}
-                  format={point.format}
-                  status={point.status}
-                  disponibiliteId={point.disponibiliteId}
-                  ratingAverage={point.ratingAverage}
-                  ratingCount={point.ratingCount}
-                  badge={point.badge}
-                  onVoirDisponibilite={() => handleOpenDetails(point)}
-                  onReserver={() => handleOpenReservation(point)}
-                />
-              ))}
+              {results.map((point) => {
+                const isOwnPoint =
+                  session?.user?.role === "vendor" &&
+                  session?.user?.id !== null &&
+                  session?.user.id === point.vendorId
+                return (
+                  <ResultatRechercheCard
+                    key={point.id}
+                    id={point.id}
+                    name={point.name}
+                    district={point.district}
+                    address={point.address}
+                    brand={point.brand}
+                    format={point.format}
+                    status={point.status}
+                    disponibiliteId={point.disponibiliteId}
+                    vendorId={point.vendorId}
+                    isOwnPoint={isOwnPoint}
+                    ratingAverage={point.ratingAverage}
+                    ratingCount={point.ratingCount}
+                    badge={point.badge}
+                    onVoirDisponibilite={() => handleOpenDetails(point)}
+                    onReserver={() => handleOpenReservation(point)}
+                  />
+                )
+              })}
             </div>
             {/* Pagination */}
             {pagination.totalPages > 1 && (

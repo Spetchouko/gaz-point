@@ -35,6 +35,12 @@ import { cn } from "@/lib/utils";
 import { useNotificationUnreadCount } from "@/lib/use-notification-unread-count";
 import { useVendorAccess } from "@/lib/use-vendor-access";
 import type { VendorSubscriptionDisplay, VendorSubscriptionDisplayKind } from "@/lib/vendor-subscription-display";
+import {
+  OnboardingProvider,
+  useOnboarding,
+} from "@/app/_components/onboarding/onboarding-engine";
+import { OnboardingWelcomePresenter } from "@/app/_components/onboarding/onboarding-welcome-presenter";
+import { OnboardingFloatButton } from "@/app/_components/onboarding/onboarding-float-button";
 
 type DashboardShellProps = {
   children: React.ReactNode;
@@ -75,6 +81,7 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { start } = useOnboarding();
   const mainRef = useRef<HTMLElement | null>(null);
   const pathname = usePathname();
   const router = useRouter();
@@ -142,6 +149,14 @@ export function DashboardShell({
     effectiveDisplay != null &&
     effectiveDisplay.kind !== "unknown";
 
+  // Identifiant du parcours onboarding associé à ce dashboard (ou "public").
+  const onboardingPathId: string =
+    role === "vendor" ? "vendor"
+    : role === "admin" ? "admin"
+    : role === "collaborateur" ? "collaborateur"
+    : role === "client" ? "client"
+    : "public";
+
   // Le shell vendeur desserve des routes dynamiques dont le rendu RSC peut être
   // annulé par le navigateur (survol/refresh/navigation). Désactiver le prefetch
   // uniquement pour ce rôle évite ces rendus spéculatifs sans modifier le
@@ -194,7 +209,8 @@ export function DashboardShell({
     : [];
 
   return (
-    <div className={cn("min-h-screen bg-background flex", sidebarOpen && "overflow-hidden")}>
+    <OnboardingProvider>
+      <div className={cn("min-h-screen bg-background flex", sidebarOpen && "overflow-hidden")}>
       <aside
         className={cn(
           "fixed inset-y-0 z-40 flex h-full flex-col bg-card transition-all duration-300 ease-in-out",
@@ -251,9 +267,11 @@ export function DashboardShell({
             // Grouped navigation for admin/collaborateur
             filteredNavGroups.map((group) => (
               <div key={group.groupLabel} className="space-y-0.5">
-                <p className="px-3 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  {group.groupLabel}
-                </p>
+                {!sidebarCollapsed && (
+                  <p className="px-3 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    {group.groupLabel}
+                  </p>
+                )}
                 <div className="space-y-0.5">
                   {group.items.map((item) => {
                     const active = isActive(item.href);
@@ -265,6 +283,7 @@ export function DashboardShell({
                         prefetch={linkPrefetch}
                         onClick={() => setSidebarOpen(false)}
                         aria-current={active ? "page" : undefined}
+                        data-tour-id={item.tourId}
                         className={cn(
                           "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                           active
@@ -330,8 +349,15 @@ export function DashboardShell({
                   key={item.href}
                   href={item.href}
                   prefetch={linkPrefetch}
-                  onClick={() => setSidebarOpen(false)}
+                  onClick={(e) => {
+                    if (item.label === "Guide du dashboard") {
+                      e.preventDefault()
+                      start("client")
+                    }
+                    setSidebarOpen(false)
+                  }}
                   aria-current={active ? "page" : undefined}
+                  data-tour-id={item.tourId}
                   className={cn(
                     "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                     active
@@ -728,6 +754,9 @@ export function DashboardShell({
         <DashboardFooter />
         <ScrollToTop scrollContainerRef={mainRef} />
       </div>
+      <OnboardingWelcomePresenter />
+      <OnboardingFloatButton pathId={onboardingPathId} />
     </div>
+    </OnboardingProvider>
   );
 }

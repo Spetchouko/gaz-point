@@ -32,6 +32,7 @@ export type SearchResultItem = {
   stale: boolean
   expired: boolean
   disponibiliteId: string
+  vendorId: string | null
   hasDelivery: boolean
   hasExchange: boolean
   hasGasSale: boolean
@@ -425,6 +426,7 @@ export class SearchService {
       stale: Boolean(raw.stale),
       expired: Boolean(raw.expired),
       disponibiliteId: String(raw.disponibiliteId ?? ""),
+      vendorId: raw.vendorId ? String(raw.vendorId) : null,
       hasDelivery: Boolean(raw.hasDelivery),
       hasExchange: Boolean(raw.hasExchange),
       hasGasSale: Boolean(raw.hasGasSale),

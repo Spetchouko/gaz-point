@@ -1,44 +1,34 @@
-export type OnboardingPathId = "public" | "client" | "vendor" | "admin";
+import type { LucideIcon } from "lucide-react"
 
-export type OnboardingStepStatus = "in_progress" | "completed" | "dismissed";
+export type OnboardingPathId =
+  | "public"
+  | "client"
+  | "vendor"
+  | "admin"
+  | "collaborateur";
+
+export type OnboardingStepStatus =
+  | "not_started"
+  | "in_progress"
+  | "completed"
+  | "dismissed"
+  | "closed";
 
 export interface OnboardingStep {
   id: string;
   title: string;
   description: string;
   /**
-   * CSS selector of the UI element to highlight. If omitted, the bubble is
-   * shown without a spotlight target (general explanation step).
+   * Icône Lucide à afficher à gauche du titre (composant réel depuis lucide-react).
+   * Exemple : LayoutDashboard, Search, Bell, User, Settings.
    */
-  targetSelector?: string;
+  icon?: LucideIcon;
   /**
-   * Preferred bubble position relative to the target.
-   * "auto" lets the component pick the best fit to avoid overflow.
+   * Identifiant stable du menu de navigation cible dans la sidebar.
+   * Utilisé pour la mise en évidence visuelle synchrone. Doit matcher
+   * l'attribut data-tour-id posé sur le véritable élément de navigation.
    */
-  position?:
-    | "top"
-    | "bottom"
-    | "left"
-    | "right"
-    | "top-left"
-    | "top-right"
-    | "bottom-left"
-    | "bottom-right"
-    | "auto";
-  /**
-   * When true, the step waits for the target element to exist in the DOM.
-   * When false, the step proceeds immediately even if the target is missing.
-   */
-  waitForElement?: boolean;
-  /**
-   * Maximum time in ms to wait for the target before falling back.
-   */
-  waitTimeoutMs?: number;
-  /**
-   * Optional condition that must be true for the step to be shown.
-   * Evaluated client-side; returning false skips the step.
-   */
-  condition?: () => boolean | Promise<boolean>;
+  tourId?: string;
 }
 
 export interface OnboardingPath {
@@ -62,11 +52,13 @@ export interface OnboardingContextType {
   totalSteps: number;
   progress: OnboardingProgress | null;
   isActive: boolean;
+  activePathId: OnboardingPathId | null;
   start: (pathId: OnboardingPathId) => void;
   next: () => void;
   previous: () => void;
   skip: () => void;
   finish: () => void;
+  close: () => void;
   reset: (pathId: OnboardingPathId) => void;
   goToStep: (index: number) => void;
   isCompleted: (stepId: string) => boolean;

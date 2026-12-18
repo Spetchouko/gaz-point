@@ -15,16 +15,18 @@ import { PubliciteBannerCard, type PubliciteBannerData } from "@/app/_components
 import {
   formatBytes,
   PUBLICITE_IMAGE_MAX_BYTES,
+  PUBLICITE_IMAGE_WIDTH,
+  PUBLICITE_IMAGE_HEIGHT,
+  PUBLICITE_IMAGE_RATIO,
   PUBLICITE_ACCEPTED_MIME,
   PUBLICITE_SLOTS,
   getImageRecommendation,
   validatePubliciteUrl,
   validatePubliciteImageFile,
-  validatePubliciteImageDimensions,
+  validatePubliciteImageDimensionsStrict,
   PubliciteSlot,
   ImageRecommendation,
 } from "@/lib/publicite-config"
-import { optimizeImageFile } from "@/lib/image-utils"
 import { ExternalLink, Image, AlertCircle, Info, Loader2, X, ChevronLeft, ChevronRight, ChevronDown, CheckCircle } from "lucide-react"
 
 export type PubliciteFormValues = {
@@ -34,6 +36,7 @@ export type PubliciteFormValues = {
   image: string | null
   linkUrl: string | null
   slot: PubliciteSlot
+  status: "draft" | "active" | "scheduled" | "suspended" | "expired"
   startAt: string | null
   endAt: string | null
   duration: number | null
@@ -151,6 +154,7 @@ const validationSchema = z.object({
     message: "URL invalide ou protocole non autorisé",
   }),
   slot: z.enum(PUBLICITE_SLOTS.map(s => s.value) as [string, ...string[]]),
+  status: z.enum(["draft", "active", "scheduled", "suspended", "expired"]).default("draft"),
   startAt: z.string().nullable().optional(),
   endAt: z.string().nullable().optional(),
   duration: z.number().int().min(5).max(30).nullable().optional(),
@@ -192,10 +196,18 @@ const validationSchema = z.object({
   if (data.mode === "full_banner" && (!data.campaignName || !data.campaignName?.trim())) {
     return false
   }
+  // Validation croisée : date de fin doit être postérieure à la date de début
+  if (data.startAt && data.endAt) {
+    const startMs = new Date(data.startAt).getTime()
+    const endMs = new Date(data.endAt).getTime()
+    if (endMs <= startMs) {
+      return false
+    }
+  }
   return true
 }, {
-  message: "Le titre est requis en mode rotation / Le nom de la campagne est requis en mode bannière complète",
-  path: ["title"],
+  message: "La date de fin doit être postérieure à la date de début",
+  path: ["endAt"],
 })
 
 type ValidatedFormValues = z.infer<typeof validationSchema>
@@ -292,6 +304,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
       image: initialData?.image ?? null,
       linkUrl: initialData?.linkUrl ?? null,
       slot: (initialData?.slot as PubliciteSlot) ?? "home_hero",
+      status: (initialData?.status as PubliciteFormValues["status"]) ?? "draft",
       startAt: initialData?.startAt ?? null,
       endAt: initialData?.endAt ?? null,
       duration: initialData?.duration ?? 8,
@@ -377,14 +390,16 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
     return url ? validatePubliciteUrl(url) : null
   }, [watchedValues.linkUrl])
 
-  // Gestion fichier : optimisation client, puis upload serveur avec validation réelle.
+  // Gestion fichier : validation stricte côté client, puis upload serveur avec validation réelle.
+  // Aucun redimensionnement automatique n'est appliqué : l'image doit respecter
+  // exactement les dimensions 1200 × 200 (ratio 6:1) et le poids max 500 Ko.
   const handleFileSelect = useCallback(async (file: File) => {
     setUploadError(null)
     setImageWarning(null)
     setDimensionsWarning(null)
     setIsUploading(true)
 
-    // 1. Validation côté client (retour immédiat)
+    // 1. Validation du type MIME côté client
     const fileError = validatePubliciteImageFile(file)
     if (fileError) {
       setUploadError(fileError)
@@ -392,39 +407,35 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
       return
     }
 
-    const { warning, width, height } = await validatePubliciteImageDimensions(file)
-    if (warning) setDimensionsWarning(warning)
-    if (width && height) {
-      const minW = recommendations.minWidth
-      const minH = recommendations.minHeight
-      if (width < minW || height < minH) {
-        setImageWarning(`Image ${width}×${height}px — recommandé : au moins ${minW}×${minH}px pour ce slot/mode`)
-      }
-    }
-
-    // 2. Optimisation client (redimensionnement + conversion WebP)
-    const optimized = await optimizeImageFile(file)
-    if (!optimized.ok) {
-      setUploadError(optimized.error)
+    // 2. Validation du poids côté client (500 Ko max)
+    if (file.size > PUBLICITE_IMAGE_MAX_BYTES) {
+      setUploadError(
+        `Image trop lourde : ${Math.round(file.size / 1024)} Ko. Poids maximum : 500 Ko.`
+      )
       setIsUploading(false)
       return
     }
 
-    // 3. Conversion du data URL optimisé en File pour l'upload serveur
-    let optimizedFile: File
-    try {
-      const blob = await (await fetch(optimized.dataUrl)).blob()
-      optimizedFile = new File([blob], `publicite_${Date.now()}.webp`, { type: "image/webp" })
-    } catch {
-      setUploadError("Impossible de préparer l'image pour l'envoi.")
+    // 3. Validation stricte des dimensions côté client (1200 × 200 px exactement)
+    const dims = await validatePubliciteImageDimensionsStrict(file)
+    if (!dims.ok) {
+      setUploadError(dims.error)
       setIsUploading(false)
       return
     }
 
-    // 4. Upload vers l'API serveur (validation réelle du type et du poids côté serveur)
+    // 4. Créer le data URL directement depuis le fichier original (sans redimensionnement)
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.onerror = () => reject(new Error("Impossible de lire l'image"))
+      reader.readAsDataURL(file)
+    })
+
+    // 5. Upload vers l'API serveur (validation réelle du type, du poids et des dimensions côté serveur)
     try {
       const formData = new FormData()
-      formData.append("file", optimizedFile)
+      formData.append("file", file)
 
       const res = await fetch("/api/admin/publicite/upload", {
         method: "POST",
@@ -440,7 +451,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
       const data = await res.json()
       const dataUrl = data.dataUrl as string
 
-      setUploadedFile(optimizedFile)
+      setUploadedFile(file)
       setImagePreview(dataUrl)
       form.setValue("image", dataUrl, { shouldValidate: false, shouldDirty: true })
     } catch (err) {
@@ -450,7 +461,7 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
     } finally {
       setIsUploading(false)
     }
-  }, [form, recommendations])
+  }, [form])
 
   const handleRemoveImage = useCallback(() => {
     setUploadedFile(null)
@@ -858,13 +869,13 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
               <span>Formats acceptés : <strong>WebP, PNG, JPG</strong></span>
             </div>
             <div className="flex items-center gap-1.5 text-muted-foreground pl-5">
-              <span>Poids maximal : <strong>5 Mo</strong></span>
+              <span>Poids maximal : <strong>500 Ko</strong></span>
             </div>
             <div className="flex items-center gap-1.5 text-muted-foreground pl-5">
-              <span>Dimensions minimales : <strong>{recommendations.minWidth}×{recommendations.minHeight}px</strong></span>
+              <span>Dimensions obligatoires : <strong>{recommendations.dimensions}</strong> (ratio {recommendations.ratio})</span>
             </div>
             <div className="flex items-center gap-1.5 text-muted-foreground pl-5">
-              <span>Conseil : image nette, texte lisible, évitez les bords blancs</span>
+              <span>Conseil : image nette, texte lisible, évitez les bords blancs. Aucun redimensionnement automatique n’est appliqué.</span>
             </div>
           </div>
 
@@ -993,6 +1004,29 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
             />
             <p className="text-xs text-muted-foreground mt-1">Vide = sans limite</p>
           </div>
+        </div>
+
+        {/* Statut de publication */}
+        <div>
+          <Label htmlFor="status">Statut de publication *</Label>
+          <Controller
+            name="status"
+            control={form.control}
+            render={({ field }) => (
+              <select
+                id="status"
+                {...field}
+                className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 pr-10 text-sm text-foreground appearance-none pr-12 select-none outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <option value="draft">Brouillon (non diffusé)</option>
+                <option value="active">Actif (diffusé immédiatement)</option>
+                <option value="scheduled">Programmé (début à la date planifiée)</option>
+              </select>
+            )}
+          />
+          <p className="text-xs text-muted-foreground mt-1">
+            Le statut « actif » rend la publicité visible immédiatement selon ses dates.
+          </p>
         </div>
 
         {mode === "composed" && (

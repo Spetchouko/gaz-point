@@ -232,7 +232,7 @@ export function PubliciteBannerCard({
         // MODE 1 : BANNIÈRE PRÉ-CONÇUE - Image = bannière complète (pleine largeur)
         <div className="w-full">
           {ad.image && !imageError && (
-            <div className="relative w-full h-[200px] overflow-hidden rounded-2xl">
+            <div className="relative w-full aspect-[6/1] overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageSrc(ad.id, ad.image)}
@@ -249,7 +249,7 @@ export function PubliciteBannerCard({
         <>
           {/* Image de fond couvrant toute la zone publicitaire */}
           {ad.image && !imageError && (
-            <div className="absolute inset-0 overflow-hidden rounded-2xl">
+            <div className="absolute inset-0 w-full aspect-[6/1] overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageSrc(ad.id, ad.image)}

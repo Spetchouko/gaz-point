@@ -49,6 +49,7 @@ export type SearchResult = {
   stale: boolean
   expired: boolean
   disponibiliteId: string
+  vendorId: string | null
   // Services
   hasDelivery: boolean
   hasExchange: boolean
@@ -415,27 +416,35 @@ export function RechercheGaz({
           </h3>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {results.map((point) => (
-              <ResultatRechercheCard
-                key={point.id}
-                id={point.id}
-                name={point.name}
-                district={point.district}
-                address={point.address}
-                brand={point.brand}
-                format={point.format}
-                status={point.status}
-                disponibiliteId={point.disponibiliteId}
-                ratingAverage={point.ratingAverage}
-                ratingCount={point.ratingCount}
-                badge={point.badge}
-                hasDelivery={point.hasDelivery}
-                hasExchange={point.hasExchange}
-                hasGasSale={point.hasGasSale}
-                deliveryFee={point.deliveryFee}
-                onReserver={() => openReservationModal(point)}
-              />
-            ))}
+            {results.map((point) => {
+              const isOwnPoint =
+                session?.user?.role === "vendor" &&
+                session?.user?.id !== null &&
+                session?.user.id === point.vendorId
+              return (
+                <ResultatRechercheCard
+                  key={point.id}
+                  id={point.id}
+                  name={point.name}
+                  district={point.district}
+                  address={point.address}
+                  brand={point.brand}
+                  format={point.format}
+                  status={point.status}
+                  disponibiliteId={point.disponibiliteId}
+                  vendorId={point.vendorId}
+                  isOwnPoint={isOwnPoint}
+                  ratingAverage={point.ratingAverage}
+                  ratingCount={point.ratingCount}
+                  badge={point.badge}
+                  hasDelivery={point.hasDelivery}
+                  hasExchange={point.hasExchange}
+                  hasGasSale={point.hasGasSale}
+                  deliveryFee={point.deliveryFee}
+                  onReserver={() => openReservationModal(point)}
+                />
+              )
+            })}
           </div>
         </div>
       )}

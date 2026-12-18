@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { MapPin, Package, RotateCcw, Truck, Star } from "lucide-react"
+import { Info, MapPin, Package, RotateCcw, Truck, Star } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -20,6 +20,11 @@ export type ResultatRechercheCardProps = {
   format: string | null
   status: AvailabilityStatus | null | string
   disponibiliteId: string
+  // Identifiant du vendeur propriétaire du point de vente (pour la règle métier
+  // : un vendeur ne peut pas réserver sa propre disponibilité).
+  vendorId?: string | null
+  // Indique si l'utilisateur connecté est le propriétaire de ce point de vente.
+  isOwnPoint?: boolean
   // Services proposés par le point (affichés quand aucune dispo n'est disponible)
   hasDelivery?: boolean
   hasExchange?: boolean
@@ -52,6 +57,8 @@ export function ResultatRechercheCard({
   format,
   status,
   disponibiliteId,
+  vendorId,
+  isOwnPoint = false,
   hasDelivery = false,
   hasExchange = false,
   hasGasSale = false,
@@ -122,14 +129,21 @@ export function ResultatRechercheCard({
         >
           Voir disponibilité
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
-          onClick={handleReserverClick}
-        >
-          Réserver
-        </Button>
+        {isOwnPoint ? (
+          <div className="flex items-center justify-center rounded-lg border border-border bg-muted/50 px-2 text-xs text-muted-foreground">
+            <Info className="size-3" aria-hidden />
+            <span className="whitespace-nowrap">Réservation interdite</span>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
+            onClick={handleReserverClick}
+          >
+            Réserver
+          </Button>
+        )}
       </div>
     ) : (
       <div className="space-y-2">
