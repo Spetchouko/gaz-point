@@ -21,24 +21,30 @@ export const WHATSAPP_SUPPORT_URL = `https://wa.me/${WHATSAPP_SUPPORT_NUMBER}`;
  * @param role - Rôle de l'utilisateur (client | vendor | admin | collaborateur)
  * @returns URL WhatsApp complète avec message prérempli
  */
+/**
+ * Rôle réel utilisé dans la première phrase du message WhatsApp.
+ * Le fallback (non connecté / rôle inconnu) reste neutre et n'invente pas de rôle.
+ */
+function roleToWhatsAppLabel(role: string | null | undefined): string {
+  switch (role) {
+    case "client":
+      return "client";
+    case "vendor":
+      return "vendeur";
+    case "admin":
+      return "administrateur";
+    case "collaborateur":
+      return "collaborateur";
+    default:
+      return "utilisateur";
+  }
+}
+
 export function buildWhatsAppSupportUrl(role?: string | null): string {
-  const roleLabel = (() => {
-    switch (role) {
-      case "client":
-        return "Client";
-      case "vendor":
-        return "Vendeur";
-      case "admin":
-        return "Administrateur";
-      case "collaborateur":
-        return "Collaborateur";
-      default:
-        return "Utilisateur";
-    }
-  })();
+  const roleLabel = roleToWhatsAppLabel(role);
 
   const text = encodeURIComponent(
-    `Bonjour, je suis utilisateur de GazPoints et j'ai besoin d'assistance.\n\nMon espace : ${roleLabel}\n\nMa difficulté : `
+    `Bonjour, je suis ${roleLabel} de GazPoints et j'ai besoin d'assistance.\n\nMon espace : ${roleLabel}\n\nMa difficulté : `
   );
 
   return `${WHATSAPP_SUPPORT_URL}?text=${text}`;

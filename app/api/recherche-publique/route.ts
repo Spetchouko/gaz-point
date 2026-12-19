@@ -44,6 +44,31 @@ type SearchResult = {
 }
 
 /**
+ * Service alternatif proposé par un point de vente quand aucune disponibilité
+ * classique n'est trouvée pour la marque + grammage recherchés.
+ */
+type AlternativeService = {
+  type: "consigne" | "exchange" | "gas_sale"
+  label: string
+  brand: string
+  format: string
+  price: number | null
+}
+
+type Alternative = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  services: AlternativeService[]
+  distanceKm: number | null
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
+}
+
+/**
  * Détermine si la recherche est "large" (aucun critère de filtre marque/format)
  * Dans ce cas, on veut afficher tous les points actifs même sans disponibilité.
  */
@@ -266,48 +291,11 @@ async function fetchPointsWithFallback(
       })
     }
   } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
-    // 6. Fallback : recherche avec critères mais aucune dispo trouvée
-    // Afficher les points qui ont au moins un service (échange OU vente)
-    const fallbackPoints = allPoints.filter(
-      (p) => p.exchangeEnabled || p.gasSaleEnabled
-    )
-    if (fallbackPoints.length > 0) {
-      usedFallback = true
-      results = fallbackPoints.map((point) => ({
-        id: point.id,
-        name: point.name,
-        district: point.district,
-        address: point.address,
-        phone: point.phone,
-        brands: point.brands,
-        formats: point.formats,
-        status: null,
-        note: "Aucune disponibilité pour vos critères — services disponibles : " +
-          (point.exchangeEnabled ? "Échange de bouteille" : "") +
-          (point.exchangeEnabled && point.gasSaleEnabled ? " / " : "") +
-          (point.gasSaleEnabled ? "Vente bouteille chargée" : ""),
-        quantity: null,
-        price: null,
-        format: null,
-        brand: null,
-        expiresAt: null,
-        updatedAt: null,
-        updatedBy: null,
-        source: null,
-        stale: false,
-        expired: false,
-        disponibiliteId: "",
-        hasDelivery: Boolean(point.deliveryEnabled),
-        hasExchange: Boolean(point.exchangeEnabled),
-        hasGasSale: Boolean(point.gasSaleEnabled),
-        deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
-        distanceKm: null,
-        // Rating fields
-        ratingAverage: point.ratingAverage ?? null,
-        ratingCount: point.ratingCount ?? 0,
-        badge: (point.badge ?? "none") as PointDeVenteBadge,
-      }))
-    }
+    // Aucune disponibilité classique trouvée avec les critères.
+    // Le frontend proposera des solutions de service (échange / consigne /
+    // vente bouteille chargée) compatibles avec la marque + grammage recherchés
+    // via le champ `alternatives` de la réponse.
+    usedFallback = true
   }
 
   // Trier par distance si géolocalisation
@@ -328,6 +316,155 @@ async function fetchPointsWithFallback(
     totalPages: effectiveTotalPages,
     usedFallback,
   }
+}
+
+/**
+ * Quand aucune disponibilité classique n'est trouvée, cherche les points de
+ * vente proposant un service compatible (échange / consigne / vente de
+ * bouteille chargée) pour la marque ET le grammage recherchés.
+ *
+ * Les services ne sont retenus que s'ils sont activés ET configurés avec la
+ * marque et le grammage exacts recherchés. Les tarifs proviennent des champs
+ * de frais forfaitaires déjà enregistrés sur le point de vente (aucun tarif
+ * n'est inventé).
+ */
+async function fetchAlternatives(
+  pointConditions: SQL[],
+  brand: string | null,
+  format: string | null,
+): Promise<Alternative[]> {
+  if (!brand || !format) {
+    return []
+  }
+
+  const serviceCondition = sql`
+    (${pointDeVente.exchangeEnabled}
+      AND ${pointDeVente.exchangeBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.exchangeFormats} @> ARRAY[${format}]::text[])
+    OR (${pointDeVente.consigneEnabled}
+      AND ${pointDeVente.consigneBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.consigneFormats} @> ARRAY[${format}]::text[])
+    OR (${pointDeVente.gasSaleEnabled}
+      AND ${pointDeVente.gasSaleBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.gasSaleFormats} @> ARRAY[${format}]::text[])
+  `
+
+  const points = (await db
+    .select({
+      id: pointDeVente.id,
+      name: pointDeVente.name,
+      district: pointDeVente.district,
+      address: pointDeVente.address,
+      phone: pointDeVente.phone,
+      exchangeEnabled: pointDeVente.exchangeEnabled,
+      exchangeFee: pointDeVente.exchangeFee,
+      exchangeBrands: pointDeVente.exchangeBrands,
+      exchangeFormats: pointDeVente.exchangeFormats,
+      consigneEnabled: pointDeVente.consigneEnabled,
+      consigneFee: pointDeVente.consigneFee,
+      consigneBrands: pointDeVente.consigneBrands,
+      consigneFormats: pointDeVente.consigneFormats,
+      gasSaleEnabled: pointDeVente.gasSaleEnabled,
+      gasSaleFee: pointDeVente.gasSaleFee,
+      gasSaleBrands: pointDeVente.gasSaleBrands,
+      gasSaleFormats: pointDeVente.gasSaleFormats,
+      ratingAverage: pointDeVente.ratingAverage,
+      ratingCount: pointDeVente.ratingCount,
+      badge: pointDeVente.badge,
+    })
+    .from(pointDeVente)
+    .where(and(...pointConditions, serviceCondition))
+    .limit(20)) as unknown as Array<{
+    id: string
+    name: string
+    district: string | null
+    address: string | null
+    phone: string | null
+    exchangeEnabled: boolean
+    exchangeFee: number | null
+    exchangeBrands: string[] | null
+    exchangeFormats: string[] | null
+    consigneEnabled: boolean
+    consigneFee: number | null
+    consigneBrands: string[] | null
+    consigneFormats: string[] | null
+    gasSaleEnabled: boolean
+    gasSaleFee: number | null
+    gasSaleBrands: string[] | null
+    gasSaleFormats: string[] | null
+    ratingAverage: number | null
+    ratingCount: number
+    badge: PointDeVenteBadge
+  }>
+
+  const alternatives: Alternative[] = []
+
+  for (const point of points) {
+    const services: AlternativeService[] = []
+
+    if (
+      point.exchangeEnabled &&
+      point.exchangeBrands?.includes(brand) &&
+      point.exchangeFormats?.includes(format)
+    ) {
+      services.push({
+        type: "exchange",
+        label: "Échange de bouteille",
+        brand,
+        format,
+        price: point.exchangeFee ?? null,
+      })
+    }
+
+    if (
+      point.consigneEnabled &&
+      point.consigneBrands?.includes(brand) &&
+      point.consigneFormats?.includes(format)
+    ) {
+      services.push({
+        type: "consigne",
+        label: "Consigne de bouteille",
+        brand,
+        format,
+        price: point.consigneFee ?? null,
+      })
+    }
+
+    if (
+      point.gasSaleEnabled &&
+      point.gasSaleBrands?.includes(brand) &&
+      point.gasSaleFormats?.includes(format)
+    ) {
+      services.push({
+        type: "gas_sale",
+        label: "Achat de bouteille avec gaz",
+        brand,
+        format,
+        price: point.gasSaleFee ?? null,
+      })
+    }
+
+    if (services.length > 0) {
+      alternatives.push({
+        id: point.id,
+        name: point.name,
+        district: point.district,
+        address: point.address,
+        phone: point.phone,
+        services,
+        distanceKm: null,
+        ratingAverage: point.ratingAverage ?? null,
+        ratingCount: point.ratingCount ?? 0,
+        badge: (point.badge ?? "none") as
+          | "none"
+          | "evalue"
+          | "recommande"
+          | "excellent",
+      })
+    }
+  }
+
+  return alternatives
 }
 
 export async function GET(request: NextRequest) {
@@ -410,6 +547,14 @@ export async function GET(request: NextRequest) {
       userLng
     )
 
+    // Quand aucune disponibilité classique n'est trouvée, chercher des
+    // solutions de service (échange / consigne / vente bouteille chargée)
+    // compatibles avec la marque + grammage recherchés.
+    let alternatives: Alternative[] = []
+    if (usedFallback && brand && format) {
+      alternatives = await fetchAlternatives(pointConditions, brand, format)
+    }
+
     await recordSearchHistory(results.length)
 
     const response = {
@@ -424,6 +569,7 @@ export async function GET(request: NextRequest) {
         .map((r) => r.disponibiliteId)
         .filter((id): id is string => Boolean(id)),
       usedFallback,
+      alternatives,
     }
 
     // Cache pour 5 secondes (TTL court pour la fraîcheur des disponibilités)

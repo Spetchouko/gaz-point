@@ -29,9 +29,10 @@ import { cn } from "@/lib/utils";
  */
 type SupportFloatButtonProps = {
   pathId?: string;
+  role?: string | null;
 };
 
-export function SupportFloatButton({ pathId }: SupportFloatButtonProps = {}) {
+export function SupportFloatButton({ pathId, role = null }: SupportFloatButtonProps = {}) {
   const { isActive, start, activePathId } = useOnboarding();
   const [isOpen, setIsOpen] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() => {
@@ -155,7 +156,7 @@ export function SupportFloatButton({ pathId }: SupportFloatButtonProps = {}) {
           </button>
 
           <a
-            href={buildWhatsAppSupportUrl(undefined)}
+            href={buildWhatsAppSupportUrl(role)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleOpenWhatsApp}

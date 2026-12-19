@@ -198,6 +198,12 @@ async function fetchServerProgress(
     );
     if (!res.ok) return { ok: false, reason: "error" };
     const data = (await res.json()) as Record<string, unknown>;
+
+    // Contrat explicite : pas de ligne pour ce compte/parcours.
+    if (data.found === false) {
+      return { ok: false, reason: "not_found" };
+    }
+
     const status = data.status;
     if (
       !isTerminalStatus(status) &&
@@ -368,14 +374,64 @@ export function OnboardingProvider({
         return;
       }
 
-      const serverResult = await fetchServerProgress(pathId);
+            const serverResult = await fetchServerProgress(pathId);
       if (cancelled || seq !== loadSeqRef.current) return;
 
       const localProgress = readUserLocalProgress(userId, pathId);
-      const serverProgress = serverResult.ok ? serverResult.progress : null;
 
-      // En cas d'erreur serveur temporaire, n'utilise que le cache local de ce compte.
-      if (!serverResult.ok) {
+      // Serveur joignable et ligne trouvée (ou état local terminal à remonter).
+      if (serverResult.ok) {
+        const serverProgress = serverResult.progress;
+        const chosen = serverProgress ?? localProgress;
+
+        if (chosen) {
+          // Si le serveur manque mais que le local a un choix terminal, le remonter.
+          if (
+            !serverProgress &&
+            (chosen.status === "completed" ||
+              chosen.status === "dismissed" ||
+              chosen.status === "closed")
+          ) {
+            void postServerProgress(chosen);
+          }
+          if (
+            chosen.status === "in_progress" &&
+            !sessionActionRef.current.has(`${userId}:${pathId}`)
+          ) {
+            const maxIndex = Math.max(PATHS[pathId].steps.length - 1, 0);
+            setActivePathId(pathId);
+            setCurrentStepIndex(Math.min(chosen.currentStepIndex, maxIndex));
+            setCompletedStepIds(chosen.completedStepIds);
+            setStatus("in_progress");
+            writeUserLocalProgress(userId, { ...chosen, pathId });
+          }
+          // completed / dismissed / closed : reste masqué.
+          setResolvedIdentityKey(identityKey);
+          return;
+        }
+
+        // Aucun enregistrement serveur ni local : afficher une fois pour ce compte.
+        if (!sessionActionRef.current.has(`${userId}:${pathId}`)) {
+          const initial: OnboardingProgress = {
+            pathId,
+            currentStepIndex: 0,
+            completedStepIds: [],
+            status: "in_progress",
+          };
+          setActivePathId(pathId);
+          setCurrentStepIndex(0);
+          setCompletedStepIds([]);
+          setStatus("in_progress");
+          writeUserLocalProgress(userId, initial);
+          void postServerProgress(initial);
+        }
+        setResolvedIdentityKey(identityKey);
+        return;
+      }
+
+      // serverResult.ok === false
+      if (serverResult.reason === "error") {
+        // Erreur serveur temporaire : n'utiliser que le cache local de ce compte.
         if (
           localProgress &&
           localProgress.status === "in_progress" &&
@@ -387,32 +443,9 @@ export function OnboardingProvider({
           setCompletedStepIds(localProgress.completedStepIds);
           setStatus("in_progress");
         }
-        setResolvedIdentityKey(identityKey);
-        return;
       }
-
-      const chosen = serverProgress ?? localProgress;
-
-      if (chosen) {
-        // Si le serveur manque mais que le local a un choix terminal, le remonter.
-        if (!serverProgress && (chosen.status === "completed" || chosen.status === "dismissed" || chosen.status === "closed")) {
-          void postServerProgress(chosen);
-        }
-        if (
-          chosen.status === "in_progress" &&
-          !sessionActionRef.current.has(`${userId}:${pathId}`)
-        ) {
-          const maxIndex = Math.max(PATHS[pathId].steps.length - 1, 0);
-          setActivePathId(pathId);
-          setCurrentStepIndex(Math.min(chosen.currentStepIndex, maxIndex));
-          setCompletedStepIds(chosen.completedStepIds);
-          setStatus("in_progress");
-          writeUserLocalProgress(userId, { ...chosen, pathId });
-        }
-        // completed / dismissed / closed : reste masqué.
-        setResolvedIdentityKey(identityKey);
-        return;
-      }
+      // reason === "not_found" : aucun enregistrement, ce n'est pas une erreur ->
+      // on tombe dans l'affichage initial ci-dessous.
 
       // Aucun enregistrement : afficher l'onboarding une fois pour ce compte.
       if (!sessionActionRef.current.has(`${userId}:${pathId}`)) {

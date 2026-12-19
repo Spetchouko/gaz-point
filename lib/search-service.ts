@@ -44,6 +44,27 @@ export type SearchResultItem = {
   badge?: "none" | "evalue" | "recommande" | "excellent"
 }
 
+export type AlternativeService = {
+  type: "consigne" | "exchange" | "gas_sale"
+  label: string
+  brand: string
+  format: string
+  price: number | null
+}
+
+export type Alternative = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  services: AlternativeService[]
+  distanceKm: number | null
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
+}
+
 export type SearchResponse = {
   results: SearchResultItem[]
   count: number
@@ -53,6 +74,7 @@ export type SearchResponse = {
   totalPages: number
   disponibiliteIds: string[]
   usedFallback?: boolean
+  alternatives?: Alternative[]
 }
 
 export class SearchError extends Error {
@@ -384,6 +406,68 @@ export class SearchService {
         ? raw.totalPages
         : Math.ceil(totalCount / pageSize)
 
+    const alternatives: Alternative[] = Array.isArray(raw.alternatives)
+      ? raw.alternatives
+          .filter(
+            (a): a is Record<string, unknown> =>
+              a != null && typeof a === "object" && typeof a.id === "string",
+          )
+          .map((a) => ({
+            id: String(a.id),
+            name: String(a.name ?? ""),
+            district: a.district ? String(a.district) : null,
+            address: a.address ? String(a.address) : null,
+            phone: a.phone ? String(a.phone) : null,
+            services: Array.isArray(a.services)
+              ? a.services
+                  .filter(
+                    (s): s is Record<string, unknown> =>
+                      s != null && typeof s === "object",
+                  )
+                  .map((s) => ({
+                    type:
+                      s.type === "consigne" ||
+                      s.type === "exchange" ||
+                      s.type === "gas_sale"
+                        ? (s.type as "consigne" | "exchange" | "gas_sale")
+                        : "exchange",
+                    label: s.label ? String(s.label) : "",
+                    brand: s.brand ? String(s.brand) : "",
+                    format: s.format ? String(s.format) : "",
+                    price:
+                      typeof s.price === "number"
+                        ? s.price
+                        : s.price != null
+                          ? Number(s.price)
+                          : null,
+                  }))
+              : [],
+            distanceKm:
+              a.distanceKm != null && !Number.isNaN(Number(a.distanceKm))
+                ? Number(a.distanceKm)
+                : null,
+            ratingAverage:
+              typeof a.ratingAverage === "number"
+                ? a.ratingAverage
+                : a.ratingAverage != null
+                  ? Number(a.ratingAverage)
+                  : null,
+            ratingCount:
+              typeof a.ratingCount === "number"
+                ? a.ratingCount
+                : a.ratingCount != null
+                  ? Number(a.ratingCount)
+                  : 0,
+            badge:
+              a.badge === "none" ||
+              a.badge === "evalue" ||
+              a.badge === "recommande" ||
+              a.badge === "excellent"
+                ? (a.badge as "none" | "evalue" | "recommande" | "excellent")
+                : "none",
+          }))
+      : []
+
     return {
       results,
       count,
@@ -392,6 +476,7 @@ export class SearchService {
       pageSize,
       totalPages,
       disponibiliteIds,
+      alternatives,
     }
   }
 

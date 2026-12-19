@@ -9,8 +9,8 @@ type ResetBody = {
   pathId: string;
 };
 
-function isValidPathId(value: unknown): value is "public" | "client" | "vendor" | "admin" {
-  return ["public", "client", "vendor", "admin"].includes(value as string);
+function isValidPathId(value: unknown): value is "public" | "client" | "vendor" | "admin" | "collaborateur" {
+  return ["public", "client", "vendor", "admin", "collaborateur"].includes(value as string);
 }
 
 export async function POST(req: NextRequest) {

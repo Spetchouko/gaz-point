@@ -32,7 +32,7 @@ export const PUBLIC_ONBOARDING_PATH: OnboardingPath = {
       id: "brand-format",
       title: "Sélectionner une marque et un format",
       description:
-        "Choisissez d'abord la marque de gaz (Butagaz, Total, etc.), puis le format de bouteille (6 kg, 12,5 kg, 15 kg) qui correspond à votre installation.",
+        "Choisissez d'abord la marque de gaz (Tradex gaz, TotalEnergies gaz, etc.), puis le format de bouteille (6 kg, 12,5 kg, 15 kg) qui correspond à votre installation.",
       icon: Package,
     },
     {

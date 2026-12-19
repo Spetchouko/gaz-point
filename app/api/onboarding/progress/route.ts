@@ -9,23 +9,25 @@ type ProgressBody = {
   pathId: string;
   currentStepIndex: number;
   completedStepIds: string[];
-  status: "in_progress" | "completed" | "dismissed";
+  status: "in_progress" | "completed" | "dismissed" | "closed";
 };
 
-function isValidPathId(value: unknown): value is "public" | "client" | "vendor" | "admin" {
+function isValidPathId(value: unknown): value is "public" | "client" | "vendor" | "admin" | "collaborateur" {
   return [
     "public",
     "client",
     "vendor",
     "admin",
+    "collaborateur",
   ].includes(value as string);
 }
 
-function isValidStatus(value: unknown): value is "in_progress" | "completed" | "dismissed" {
+function isValidStatus(value: unknown): value is "in_progress" | "completed" | "dismissed" | "closed" {
   return [
     "in_progress",
     "completed",
     "dismissed",
+    "closed",
   ].includes(value as string);
 }
 
@@ -68,6 +70,7 @@ export async function GET(req: NextRequest) {
 
     if (!row) {
       return NextResponse.json({
+        found: false,
         pathId,
         currentStepIndex: 0,
         completedStepIds: [],
@@ -76,6 +79,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({
+      found: true,
       pathId,
       currentStepIndex: row.currentStep,
       completedStepIds: row.completedSteps ?? [],

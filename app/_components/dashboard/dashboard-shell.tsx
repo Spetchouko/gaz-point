@@ -36,9 +36,9 @@ import { useNotificationUnreadCount } from "@/lib/use-notification-unread-count"
 import { useVendorAccess } from "@/lib/use-vendor-access";
 import type { VendorSubscriptionDisplay, VendorSubscriptionDisplayKind } from "@/lib/vendor-subscription-display";
 import {
-  OnboardingProvider,
   useOnboarding,
 } from "@/app/_components/onboarding/onboarding-engine";
+import type { OnboardingPathId } from "@/app/_components/onboarding/onboarding-types";
 import { OnboardingWelcomePresenter } from "@/app/_components/onboarding/onboarding-welcome-presenter";
 import { SupportFloatButton } from "@/app/_components/support/support-float-button";
 
@@ -150,7 +150,7 @@ export function DashboardShell({
     effectiveDisplay.kind !== "unknown";
 
   // Identifiant du parcours onboarding associé à ce dashboard (ou "public").
-  const onboardingPathId: string =
+  const onboardingPathId: OnboardingPathId =
     role === "vendor" ? "vendor"
     : role === "admin" ? "admin"
     : role === "collaborateur" ? "collaborateur"
@@ -209,7 +209,7 @@ export function DashboardShell({
     : [];
 
   return (
-    <OnboardingProvider>
+    <>
       <meta name="robots" content="noindex,nofollow" />
       <div className={cn("min-h-screen bg-background flex", sidebarOpen && "overflow-hidden")}>
       <aside
@@ -353,7 +353,7 @@ export function DashboardShell({
                   onClick={(e) => {
                     if (item.label === "Guide du dashboard") {
                       e.preventDefault()
-                      start("client")
+                      start(onboardingPathId)
                     }
                     setSidebarOpen(false)
                   }}
@@ -756,8 +756,8 @@ export function DashboardShell({
         <ScrollToTop scrollContainerRef={mainRef} />
       </div>
       <OnboardingWelcomePresenter />
-      <SupportFloatButton pathId={onboardingPathId} />
+      <SupportFloatButton pathId={onboardingPathId} role={role} />
     </div>
-    </OnboardingProvider>
+    </>
   );
 }
