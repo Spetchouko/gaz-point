@@ -235,7 +235,7 @@ export function PubliciteBannerCard({
         // MODE 1 : BANNIÈRE PRÉ-CONÇUE - Image = bannière complète (pleine largeur)
         <div className="w-full">
           {ad.image && !imageError && (
-            <div className="relative w-full aspect-[6/1] overflow-hidden rounded-2xl">
+            <div className="relative w-full aspect-[5/1] overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageSrc(ad.id, ad.image)}
@@ -252,7 +252,7 @@ export function PubliciteBannerCard({
         <>
           {/* Image de fond couvrant toute la zone publicitaire */}
           {ad.image && !imageError && (
-            <div className="absolute inset-0 w-full aspect-[6/1] overflow-hidden rounded-2xl">
+            <div className="absolute inset-0 w-full aspect-[5/1] overflow-hidden rounded-2xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageSrc(ad.id, ad.image)}
@@ -383,7 +383,7 @@ export function PublicitePreview({
         <PreviewBar label="Section d'accueil (Hero)" />
       )}
 
-      <div className="mx-auto w-full max-w-[800px]">
+      <div className="mx-auto w-full max-w-[1000px]">
         <PubliciteBannerCard ad={ad} interactive={false} animate={false} />
       </div>
 
@@ -464,7 +464,7 @@ useEffect(() => {
     return (
       <section
         aria-label="Bannière publicitaire GazPoints"
-        className={cn("mx-auto w-full max-w-[800px] px-4", className)}
+        className={cn("mx-auto w-full max-w-[1000px] px-4", className)}
       >
         <PubliciteBannerCard
           key={eligibleAds[0].id}
@@ -485,7 +485,7 @@ useEffect(() => {
   return (
     <section
       aria-label="Bannière publicitaire GazPoints"
-      className={cn("mx-auto w-full max-w-[800px] px-4", className)}
+      className={cn("mx-auto w-full max-w-[1000px] px-4", className)}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >

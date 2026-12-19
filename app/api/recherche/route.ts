@@ -3,7 +3,7 @@ import { and, desc, ilike, inArray, or, eq, sql, count, isNotNull, isNull, gt } 
 import type { SQL } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
-import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
+import { disponibilite, pointDeVente, trafficEvent, pointDeVenteTarif } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
 import { gasBrandMatches } from "@/lib/gas-brands"
@@ -352,6 +352,226 @@ async function fetchPointsWithFallback(
   }
 }
 
+/**
+ * Service alternatif proposé par un point de vente quand aucune disponibilité
+ * classique n'est trouvée pour la marque + grammage recherchés.
+ */
+type AlternativeService = {
+  type: "consigne" | "exchange" | "gas_sale"
+  label: string
+  brand: string
+  format: string
+  price: number | null
+}
+
+type Alternative = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  services: AlternativeService[]
+  distanceKm: number | null
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
+}
+
+/**
+ * Quand aucune disponibilité classique n'est trouvée, cherche les points de
+ * vente proposant un service compatible (échange / consigne / vente de
+ * bouteille chargée) pour la marque ET le grammage recherchés.
+ *
+ * Les services ne sont retenus que s'ils sont activés ET configurés avec la
+ * marque et le grammage exacts recherchés. Les tarifs proviennent de la table
+ * `pointDeVenteTarif` (prix par marque/grammage/service) en priorité, avec
+ * fallback sur les frais forfaitaires du point de vente. Aucun tarif n'est inventé.
+ */
+async function fetchAlternatives(
+  pointConditions: SQL[],
+  brand: string | null,
+  format: string | null,
+): Promise<Alternative[]> {
+  if (!brand || !format) {
+    return []
+  }
+
+  // 1. Récupérer les points de vente avec services compatibles (échange, consigne, vente gaz)
+  const serviceCondition = sql`
+    (${pointDeVente.exchangeEnabled}
+      AND ${pointDeVente.exchangeBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.exchangeFormats} @> ARRAY[${format}]::text[])
+    OR (${pointDeVente.consigneEnabled}
+      AND ${pointDeVente.consigneBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.consigneFormats} @> ARRAY[${format}]::text[])
+    OR (${pointDeVente.gasSaleEnabled}
+      AND ${pointDeVente.gasSaleBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.gasSaleFormats} @> ARRAY[${format}]::text[])
+  `
+
+  const points = (await db
+    .select({
+      id: pointDeVente.id,
+      name: pointDeVente.name,
+      district: pointDeVente.district,
+      address: pointDeVente.address,
+      phone: pointDeVente.phone,
+      exchangeEnabled: pointDeVente.exchangeEnabled,
+      exchangeFee: pointDeVente.exchangeFee,
+      exchangeBrands: pointDeVente.exchangeBrands,
+      exchangeFormats: pointDeVente.exchangeFormats,
+      consigneEnabled: pointDeVente.consigneEnabled,
+      consigneFee: pointDeVente.consigneFee,
+      consigneBrands: pointDeVente.consigneBrands,
+      consigneFormats: pointDeVente.consigneFormats,
+      gasSaleEnabled: pointDeVente.gasSaleEnabled,
+      gasSaleFee: pointDeVente.gasSaleFee,
+      gasSaleBrands: pointDeVente.gasSaleBrands,
+      gasSaleFormats: pointDeVente.gasSaleFormats,
+      ratingAverage: pointDeVente.ratingAverage,
+      ratingCount: pointDeVente.ratingCount,
+      badge: pointDeVente.badge,
+    })
+    .from(pointDeVente)
+    .where(and(...pointConditions, serviceCondition))
+    .limit(20)) as unknown as Array<{
+    id: string
+    name: string
+    district: string | null
+    address: string | null
+    phone: string | null
+    exchangeEnabled: boolean
+    exchangeFee: number | null
+    exchangeBrands: string[] | null
+    exchangeFormats: string[] | null
+    consigneEnabled: boolean
+    consigneFee: number | null
+    consigneBrands: string[] | null
+    consigneFormats: string[] | null
+    gasSaleEnabled: boolean
+    gasSaleFee: number | null
+    gasSaleBrands: string[] | null
+    gasSaleFormats: string[] | null
+    ratingAverage: number | null
+    ratingCount: number
+    badge: PointDeVenteBadge
+  }>
+
+  if (points.length === 0) {
+    return []
+  }
+
+  // 2. Récupérer les tarifs détaillés depuis pointDeVenteTarif pour ces points
+  const pointIds = points.map((p) => p.id)
+  const tarifs = (await db
+    .select({
+      pointDeVenteId: pointDeVenteTarif.pointDeVenteId,
+      serviceType: pointDeVenteTarif.serviceType,
+      brand: pointDeVenteTarif.brand,
+      format: pointDeVenteTarif.format,
+      price: pointDeVenteTarif.price,
+    })
+    .from(pointDeVenteTarif)
+    .where(
+      and(
+        inArray(pointDeVenteTarif.pointDeVenteId, pointIds),
+        eq(pointDeVenteTarif.isActive, true),
+        eq(pointDeVenteTarif.brand, brand),
+        eq(pointDeVenteTarif.format, format),
+      )
+    )) as unknown as Array<{
+    pointDeVenteId: string
+    serviceType: "consigne" | "gas_sale"
+    brand: string
+    format: string
+    price: number
+  }>
+
+  // 3. Construire un map pour accès rapide : pointId -> serviceType -> price
+  const tarifMap = new Map<string, Map<string, number>>()
+  for (const tarif of tarifs) {
+    if (!tarifMap.has(tarif.pointDeVenteId)) {
+      tarifMap.set(tarif.pointDeVenteId, new Map())
+    }
+    tarifMap.get(tarif.pointDeVenteId)!.set(tarif.serviceType, tarif.price)
+  }
+
+  // 4. Construire les alternatives avec tarifs précis
+  const alternatives: Alternative[] = []
+
+  for (const point of points) {
+    const services: AlternativeService[] = []
+
+    // Échange de bouteille (utilise exchangeFee forfaitaire - pas de tarif détaillé pour l'échange)
+    if (
+      point.exchangeEnabled &&
+      point.exchangeBrands?.includes(brand) &&
+      point.exchangeFormats?.includes(format)
+    ) {
+      services.push({
+        type: "exchange",
+        label: "Échange de bouteille",
+        brand,
+        format,
+        price: point.exchangeFee ?? null,
+      })
+    }
+
+    // Consigne de bouteille (priorité au tarif détaillé pointDeVenteTarif)
+    if (
+      point.consigneEnabled &&
+      point.consigneBrands?.includes(brand) &&
+      point.consigneFormats?.includes(format)
+    ) {
+      const tarifPrice = tarifMap.get(point.id)?.get("consigne") ?? point.consigneFee ?? null
+      services.push({
+        type: "consigne",
+        label: "Consigne de bouteille",
+        brand,
+        format,
+        price: tarifPrice,
+      })
+    }
+
+    // Achat de bouteille avec gaz (priorité au tarif détaillé pointDeVenteTarif)
+    if (
+      point.gasSaleEnabled &&
+      point.gasSaleBrands?.includes(brand) &&
+      point.gasSaleFormats?.includes(format)
+    ) {
+      const tarifPrice = tarifMap.get(point.id)?.get("gas_sale") ?? point.gasSaleFee ?? null
+      services.push({
+        type: "gas_sale",
+        label: "Achat de bouteille avec gaz",
+        brand,
+        format,
+        price: tarifPrice,
+      })
+    }
+
+    if (services.length > 0) {
+      alternatives.push({
+        id: point.id,
+        name: point.name,
+        district: point.district,
+        address: point.address,
+        phone: point.phone,
+        services,
+        distanceKm: null,
+        ratingAverage: point.ratingAverage ?? null,
+        ratingCount: point.ratingCount ?? 0,
+        badge: (point.badge ?? "none") as
+          | "none"
+          | "evalue"
+          | "recommande"
+          | "excellent",
+      })
+    }
+  }
+
+  return alternatives
+}
+
 export async function GET(request: NextRequest) {
   // Rate limiting : 30 requêtes par minute par IP (protège contre les appels abusifs)
   const rateCheck = searchRateLimiter.checkRateLimit(request)
@@ -443,6 +663,14 @@ export async function GET(request: NextRequest) {
       userLng
     )
 
+    // Quand aucune disponibilité classique n'est trouvée avec des critères précis,
+    // chercher des solutions de service (échange / consigne / vente bouteille chargée)
+    // compatibles avec la marque + grammage recherchés.
+    let alternatives: Alternative[] = []
+    if ((results.length === 0 || usedFallback) && brand && format) {
+      alternatives = await fetchAlternatives(pointConditions, brand, format)
+    }
+
     if (request.cookies.get(AD_ATTRIBUTION_COOKIE)) {
       await recordConversionFromRequest(request, "search", { userId: session?.user?.id })
     }
@@ -461,6 +689,7 @@ export async function GET(request: NextRequest) {
         .map((r) => r.disponibiliteId)
         .filter((id): id is string => Boolean(id)),
       usedFallback,
+      alternatives,
     }
 
     // Cache for 30 seconds (short TTL for availability freshness) with tags for invalidation

@@ -516,11 +516,11 @@ export default function AdminPublicitePage() {
                     <tr key={p.id} className="border-b">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
-                          <div className="size-10 rounded-lg overflow-hidden border border-border flex items-center justify-center bg-muted">
+                          <div className="w-20 h-4 rounded-lg overflow-hidden border border-border flex items-center justify-center bg-muted">
                             {imageUrl(p.image, p.id) ? (
-                              <img src={imageUrl(p.image, p.id)} alt="Aperçu" className="size-10 object-cover" />
+                              <img src={imageUrl(p.image, p.id)} alt="Aperçu" className="w-full h-full object-cover" />
                             ) : (
-                              <Image className="size-5 text-muted-foreground" />
+                              <Image className="size-4 text-muted-foreground" />
                             )}
                           </div>
                         </div>

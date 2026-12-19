@@ -198,7 +198,7 @@ export default function AdminPubliciteModifierPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Modifier l'annonce publicitaire"
-        subtitle="Parcours en 5 étapes — aperçu temps réel à droite. Le statut de publication est conservé."
+        subtitle="Format 1000 × 200 px (5:1) — parcours en 5 étapes, aperçu temps réel. Le statut de publication est conservé."
         icon={<span className="size-5">✏️</span>}
       />
 

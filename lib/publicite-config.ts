@@ -78,13 +78,13 @@ export interface ImageRecommendation {
 }
 
 /** Largeur obligatoire de l'image publicitaire (pixels). */
-export const PUBLICITE_IMAGE_WIDTH = 1200
+export const PUBLICITE_IMAGE_WIDTH = 1000
 
 /** Hauteur obligatoire de l'image publicitaire (pixels). */
-export const PUBLICITE_IMAGE_HEIGHT = 150
+export const PUBLICITE_IMAGE_HEIGHT = 200
 
 /** Ratio obligatoire de l'image publicitaire. */
-export const PUBLICITE_IMAGE_RATIO = "8:1"
+export const PUBLICITE_IMAGE_RATIO = "5:1"
 
 /** Poids recommandé minimum (octets). */
 export const PUBLICITE_IMAGE_RECOMMENDED_MIN_BYTES = 100 * 1024
@@ -92,8 +92,8 @@ export const PUBLICITE_IMAGE_RECOMMENDED_MIN_BYTES = 100 * 1024
 /** Poids recommandé maximum (octets). */
 export const PUBLICITE_IMAGE_RECOMMENDED_MAX_BYTES = 500 * 1024
 
-export function getImageRecommendation(mode: "composed" | "full_banner", slot: PubliciteSlot): ImageRecommendation {
-  // Toutes les publicités utilisent le même format horizontal 1200 × 150 (ratio 8:1),
+export function getImageRecommendation(_mode: "composed" | "full_banner", _slot: PubliciteSlot): ImageRecommendation {
+  // Toutes les publicités utilisent le même format horizontal 1000 × 200 (ratio 5:1),
   // quel que soit le mode ou l'emplacement.
   return {
     dimensions: `${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px`,
@@ -135,6 +135,10 @@ export function validatePubliciteImageFile(file: File): string | null {
   if (file.size > PUBLICITE_IMAGE_MAX_BYTES) {
     return `L'image dépasse 1 Mo (${formatBytes(file.size)}). Poids maximum : 1 Mo.`
   }
+  // Avertissement si l'image est trop petite (recommandation 1000x200)
+  if (file.size < 50 * 1024) {
+    return `L'image est très légère (${formatBytes(file.size)}). Recommandation : 100–500 Ko pour une qualité optimale.`
+  }
   return null
 }
 
@@ -160,7 +164,7 @@ export function validatePubliciteImageDimensions(file: File): Promise<{ warning:
 }
 
 /** Validation stricte des dimensions image — côté client.
- * Vérifie que l'image a EXACTEMENT les dimensions requises (1200 × 200).
+ * Vérifie que l'image a EXACTEMENT les dimensions requises (1000 × 200).
  * Aucun redimensionnement automatique n'est appliqué.
  */
 export function validatePubliciteImageDimensionsStrict(file: File): Promise<{ ok: boolean; width: number; height: number; error: string | null }> {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { PubliciteBannerData } from "@/lib/publicite"
+import { cn } from "@/lib/utils"
 
 /**
  * Bandeau publicitaire façon panneau LED de stade de football.
@@ -79,7 +80,7 @@ export function PubliciteStadeBanner({ slot, ads: adsProp, className }: Publicit
     return (
       <div
         className={className}
-        style={{ aspectRatio: "8 / 1", width: "100%" }}
+        style={{ aspectRatio: "5 / 1", width: "100%" }}
         role="region"
         aria-label="Chargement des publicités"
       >
@@ -94,7 +95,7 @@ export function PubliciteStadeBanner({ slot, ads: adsProp, className }: Publicit
     return (
       <div
         className={className}
-        style={{ aspectRatio: "8 / 1", width: "100%" }}
+        style={{ aspectRatio: "5 / 1", width: "100%" }}
         role="region"
         aria-label="Aucune publicité disponible"
       >
@@ -107,8 +108,8 @@ export function PubliciteStadeBanner({ slot, ads: adsProp, className }: Publicit
 
   return (
     <div
-      className={className}
-      style={{ aspectRatio: "8 / 1", width: "100%" }}
+      className={cn("mx-auto max-w-[1000px] px-4", className)}
+      style={{ aspectRatio: "5 / 1", width: "100%" }}
       role="region"
       aria-label="Bandeau publicitaire"
       onMouseEnter={handleMouseEnter}
@@ -118,7 +119,7 @@ export function PubliciteStadeBanner({ slot, ads: adsProp, className }: Publicit
       tabIndex={0}
     >
       {/* Conteneur qui masque le débordement horizontal */}
-      <div className="relative w-full h-full overflow-hidden bg-white">
+      <div className="relative w-full h-full overflow-hidden bg-white rounded-2xl">
         <div
           ref={trackRef}
           className="flex h-full will-change-transform"

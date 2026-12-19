@@ -642,11 +642,11 @@ export const PubliciteForm = forwardRef<PubliciteFormRef, PubliciteFormProps>(
                   ad={previewAd}
                   interactive={false}
                   animate={false}
-                  className="h-64 w-full rounded-2xl overflow-hidden border bg-white shadow-sm"
+                  className="md:h-[200px] h-[160px] w-full rounded-2xl overflow-hidden border bg-white shadow-sm"
                   onImageError={() => {}}
                 />
               ) : (
-                <div className="h-64 w-full rounded-2xl overflow-hidden border bg-muted/50 flex flex-col items-center justify-center text-muted-foreground">
+                <div className="md:h-[200px] h-[160px] w-full rounded-2xl overflow-hidden border bg-muted/50 flex flex-col items-center justify-center text-muted-foreground">
                   <Image className="size-8 mb-2" />
                   <p className="text-sm">Aucune image importée</p>
                   <p className="text-xs text-muted-foreground/70 mt-1">L'aperçu apparaîtra après l'import (étape 2)</p>

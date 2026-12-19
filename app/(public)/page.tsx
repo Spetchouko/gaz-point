@@ -15,13 +15,26 @@ import { getApprovedAvis, type AvisPublic } from "@/lib/avis"
 import { errorMessage } from "@/lib/errors"
 import { WebPageJsonLd, LocalBusinessJsonLd } from "@/app/_components/json-ld"
 import type { Metadata } from "next"
+import { unstable_cache } from "next/cache"
+import { PUBLICITE_CACHE_TAG } from "@/lib/publicite"
 
 const now = new Date().toISOString()
 
-// Les publicités et les avis proviennent de la base de données : la page est
-// régénérée périodiquement (ISR) pour ne pas figer ces données au moment du
-// build, tout en évitant une requête DB à chaque visite.
-export const revalidate = 3600
+// Les publicités et les avis proviennent de la base de données.
+// On utilise unstable_cache avec un tag pour permettre la revalidation à la demande
+// depuis l'admin (invalidatePubliciteCache appelle revalidateTag).
+// Revalidation courte (60s) + tag pour invalidation immédiate.
+const getCachedPublicitesForHome = unstable_cache(
+  async () => getCachedPublicitesForFourSlots(),
+  ["publicite-home-four-slots"],
+  { revalidate: 60, tags: [PUBLICITE_CACHE_TAG] }
+)
+
+const getCachedAvisForHome = unstable_cache(
+  async () => getApprovedAvis(),
+  ["avis-home-approved"],
+  { revalidate: 300, tags: ["avis:approved"] }
+)
 
 export const metadata: Metadata = {
   title: "GazPoints – Trouvez votre bouteille de gaz au Cameroun",
@@ -52,8 +65,8 @@ export default async function Home() {
   // bloquer la landing. En cas d'erreur, elles sont simplement masquées.
   // Quatre emplacements : home_hero, home_search, PUBLIC_ABOVE_BENEFITS, PUBLIC_ABOVE_SUBSCRIPTION_PLANS.
   const [publicitesResult, avisResult] = await Promise.allSettled([
-    getCachedPublicitesForFourSlots(),
-    getApprovedAvis(),
+    getCachedPublicitesForHome(),
+    getCachedAvisForHome(),
   ])
   let heroPublicites: PubliciteBannerData[] = []
   let searchPublicites: PubliciteBannerData[] = []

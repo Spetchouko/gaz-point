@@ -20,6 +20,7 @@ import { Card } from "@/components/ui/card"
 import { GasBrandAutocomplete } from "@/app/_components/gas-brand-autocomplete"
 import { Input } from "@/components/ui/input"
 import { ResultatRechercheCard } from "@/app/_components/cards/resultat-recherche-card"
+import { ResultatAlternativeCard } from "@/app/_components/cards/resultat-alternative-card"
 import DisponibiliteModal from "@/app/_components/disponibilite-modal"
 import { bottleFormats } from "@/lib/gaz"
 import { useSafeSession } from "@/lib/auth-session"
@@ -31,6 +32,7 @@ import {
   type SearchCriteria,
   type SearchResultItem,
   type SearchResponse,
+  type Alternative,
 } from "@/lib/search-service"
 import { RESULTS_PATH } from "@/lib/auth-routing"
 import {
@@ -320,6 +322,7 @@ export function ResultatsRecherche() {
     totalCount: 0,
     totalPages: 0,
   })
+  const [alternatives, setAlternatives] = useState<Alternative[]>([])
 
   const requestKey = useMemo(
     () => JSON.stringify([brand, format, zone, userLat, userLng, attempt]),
@@ -356,6 +359,7 @@ export function ResultatsRecherche() {
           totalPages: response.totalPages,
           usedFallback: response.usedFallback,
         })
+        setAlternatives(response.alternatives ?? [])
         trackEvent({
           eventType: "search_results_viewed",
           path: "/resultats-recherche",
@@ -540,7 +544,49 @@ export function ResultatsRecherche() {
           </div>
         )}
 
-        {state === "empty" && (
+        {state === "empty" && alternatives.length > 0 ? (
+          <section className="space-y-4">
+            <div className="rounded-2xl border border-border bg-card px-4 py-6 shadow-sm">
+              <h2 className="font-heading text-xl font-extrabold tracking-tight text-foreground">
+                Pas de disponibilité immédiate&nbsp;? Voici d&rsquo;autres solutions&nbsp;!
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Aucun dépôt ne dispose de la bouteille recherchée pour le
+                moment. Certains points de vente proposent toutefois un service
+                compatible avec votre demande.
+              </p>
+            </div>
+            <div className="resultats-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-4 xl:gap-4">
+              {alternatives.map((alt) => (
+                <ResultatAlternativeCard
+                  key={alt.id}
+                  id={alt.id}
+                  name={alt.name}
+                  district={alt.district}
+                  address={alt.address}
+                  phone={alt.phone}
+                  services={alt.services}
+                  ratingAverage={alt.ratingAverage}
+                  ratingCount={alt.ratingCount}
+                  badge={alt.badge}
+                />
+              ))}
+            </div>
+            <div className="flex items-center justify-center gap-2 mt-4">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setFetchState("loading")
+                  setAttempt((value) => value + 1)
+                }}
+                className="h-11 w-full gap-2 rounded-xl sm:w-auto"
+              >
+                <RefreshCw className="size-4" aria-hidden />
+                Relancer la recherche
+              </Button>
+            </div>
+          </section>
+        ) : (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-4 py-12 text-center shadow-sm">
             <Search className="size-10 text-primary" aria-hidden />
             <p className="mt-4 text-base font-bold text-foreground">
@@ -608,6 +654,37 @@ export function ResultatsRecherche() {
                 )
               })}
             </div>
+            {/* Alternatives when usedFallback and alternatives available */}
+            {(pagination.usedFallback || results.length === 0) && alternatives.length > 0 && (
+              <section className="mt-8 space-y-4">
+                <div className="rounded-2xl border border-border bg-card px-4 py-6 shadow-sm">
+                  <h2 className="font-heading text-xl font-extrabold tracking-tight text-foreground">
+                    Pas de disponibilité immédiate&nbsp;? Voici d&rsquo;autres solutions&nbsp;!
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Aucun dépôt ne dispose de la bouteille recherchée pour le
+                    moment. Certains points de vente proposent toutefois un service
+                    compatible avec votre demande.
+                  </p>
+                </div>
+                <div className="resultats-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-4 xl:gap-4">
+                  {alternatives.map((alt) => (
+                    <ResultatAlternativeCard
+                      key={alt.id}
+                      id={alt.id}
+                      name={alt.name}
+                      district={alt.district}
+                      address={alt.address}
+                      phone={alt.phone}
+                      services={alt.services}
+                      ratingAverage={alt.ratingAverage}
+                      ratingCount={alt.ratingCount}
+                      badge={alt.badge}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
             {/* Pagination */}
             {pagination.totalPages > 1 && (
               <div className="mt-6 flex items-center justify-center gap-2 px-4 py-4 border-t border-border">

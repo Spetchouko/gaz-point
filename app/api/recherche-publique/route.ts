@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { and, desc, ilike, inArray, or, eq, sql, count, isNull, gt } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
-import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
+import { disponibilite, pointDeVente, trafficEvent, pointDeVenteTarif } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { isStale } from "@/lib/gaz"
 import { gasBrandMatches } from "@/lib/gas-brands"
@@ -324,9 +324,9 @@ async function fetchPointsWithFallback(
  * bouteille chargée) pour la marque ET le grammage recherchés.
  *
  * Les services ne sont retenus que s'ils sont activés ET configurés avec la
- * marque et le grammage exacts recherchés. Les tarifs proviennent des champs
- * de frais forfaitaires déjà enregistrés sur le point de vente (aucun tarif
- * n'est inventé).
+ * marque et le grammage exacts recherchés. Les tarifs proviennent de la table
+ * `pointDeVenteTarif` (prix par marque/grammage/service) en priorité, avec
+ * fallback sur les frais forfaitaires du point de vente. Aucun tarif n'est inventé.
  */
 async function fetchAlternatives(
   pointConditions: SQL[],
@@ -337,6 +337,7 @@ async function fetchAlternatives(
     return []
   }
 
+  // 1. Récupérer les points de vente avec services compatibles (échange, consigne, vente gaz)
   const serviceCondition = sql`
     (${pointDeVente.exchangeEnabled}
       AND ${pointDeVente.exchangeBrands} @> ARRAY[${brand}]::text[]
@@ -397,11 +398,52 @@ async function fetchAlternatives(
     badge: PointDeVenteBadge
   }>
 
+  if (points.length === 0) {
+    return []
+  }
+
+  // 2. Récupérer les tarifs détaillés depuis pointDeVenteTarif pour ces points
+  const pointIds = points.map((p) => p.id)
+  const tarifs = (await db
+    .select({
+      pointDeVenteId: pointDeVenteTarif.pointDeVenteId,
+      serviceType: pointDeVenteTarif.serviceType,
+      brand: pointDeVenteTarif.brand,
+      format: pointDeVenteTarif.format,
+      price: pointDeVenteTarif.price,
+    })
+    .from(pointDeVenteTarif)
+    .where(
+      and(
+        inArray(pointDeVenteTarif.pointDeVenteId, pointIds),
+        eq(pointDeVenteTarif.isActive, true),
+        eq(pointDeVenteTarif.brand, brand),
+        eq(pointDeVenteTarif.format, format),
+      )
+    )) as unknown as Array<{
+    pointDeVenteId: string
+    serviceType: "consigne" | "gas_sale"
+    brand: string
+    format: string
+    price: number
+  }>
+
+  // 3. Construire un map pour accès rapide : pointId -> serviceType -> price
+  const tarifMap = new Map<string, Map<string, number>>()
+  for (const tarif of tarifs) {
+    if (!tarifMap.has(tarif.pointDeVenteId)) {
+      tarifMap.set(tarif.pointDeVenteId, new Map())
+    }
+    tarifMap.get(tarif.pointDeVenteId)!.set(tarif.serviceType, tarif.price)
+  }
+
+  // 4. Construire les alternatives avec tarifs précis
   const alternatives: Alternative[] = []
 
   for (const point of points) {
     const services: AlternativeService[] = []
 
+    // Échange de bouteille (utilise exchangeFee forfaitaire - pas de tarif détaillé pour l'échange)
     if (
       point.exchangeEnabled &&
       point.exchangeBrands?.includes(brand) &&
@@ -416,31 +458,35 @@ async function fetchAlternatives(
       })
     }
 
+    // Consigne de bouteille (priorité au tarif détaillé pointDeVenteTarif)
     if (
       point.consigneEnabled &&
       point.consigneBrands?.includes(brand) &&
       point.consigneFormats?.includes(format)
     ) {
+      const tarifPrice = tarifMap.get(point.id)?.get("consigne") ?? point.consigneFee ?? null
       services.push({
         type: "consigne",
         label: "Consigne de bouteille",
         brand,
         format,
-        price: point.consigneFee ?? null,
+        price: tarifPrice,
       })
     }
 
+    // Achat de bouteille avec gaz (priorité au tarif détaillé pointDeVenteTarif)
     if (
       point.gasSaleEnabled &&
       point.gasSaleBrands?.includes(brand) &&
       point.gasSaleFormats?.includes(format)
     ) {
+      const tarifPrice = tarifMap.get(point.id)?.get("gas_sale") ?? point.gasSaleFee ?? null
       services.push({
         type: "gas_sale",
         label: "Achat de bouteille avec gaz",
         brand,
         format,
-        price: point.gasSaleFee ?? null,
+        price: tarifPrice,
       })
     }
 

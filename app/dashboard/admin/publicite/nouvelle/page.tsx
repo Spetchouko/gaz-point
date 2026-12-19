@@ -1,41 +1,20 @@
 "use client";
 
 import { AdminPageHeader } from "@/app/_components/dashboard/admin"
-import { PubliciteSimpleForm } from "@/app/_components/publicite/PubliciteFormSimple"
+import { PubliciteForm, type PubliciteFormValues } from "@/app/_components/publicite/PubliciteForm"
 import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 
 export default function AdminPubliciteNouvellePage() {
   const router = useRouter()
 
-  const handlePublish = async (values: {
-    title: string
-    linkUrl: string | null
-    slot: string
-    status: "draft" | "active" | "suspended"
-    displayOrder: number
-    imageDataUrl: string
-  }) => {
+  const handlePublish = async (values: PubliciteFormValues) => {
     try {
       const res = await fetch("/api/admin/publicite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          title: values.title,
-          description: null,
-          image: values.imageDataUrl,
-          linkUrl: values.linkUrl,
-          slot: values.slot,
-          status: values.status,
-          startAt: null,
-          endAt: null,
-          duration: null,
-          priority: 0,
-          displayOrder: values.displayOrder,
-          mode: "composed",
-          campaignName: null,
-        }),
+        body: JSON.stringify(values),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || "Échec de la publication")
@@ -61,13 +40,14 @@ export default function AdminPubliciteNouvellePage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Nouvelle annonce publicitaire"
-        subtitle="Format 1200 × 150 px (8:1) — import et publication simplifiés"
+        subtitle="Format 1000 × 200 px (5:1) — formulaire complet avec prévisualisation temps réel"
         icon={<span className="size-5">📢</span>}
       />
 
-      <PubliciteSimpleForm
+      <PubliciteForm
         onPublish={handlePublish}
         onCancel={handleCancel}
+        isEditing={false}
       />
     </div>
   )
