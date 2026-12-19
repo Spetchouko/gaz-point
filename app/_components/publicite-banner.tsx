@@ -71,10 +71,13 @@ function getEligiblePublicites(ads: PubliciteBannerData[]): PubliciteBannerData[
   const now = new Date()
 
   return ads.filter((ad) => {
-    if (ad.status !== "active") return false
+    if (ad.status !== "active" && ad.status !== "scheduled") return false
 
     const startMs = ad.startAt ? new Date(ad.startAt).getTime() : 0
     const endMs = ad.endAt ? new Date(ad.endAt).getTime() : Infinity
+
+    // Une publicité "scheduled" ne s'affiche que si sa date de début est atteinte
+    if (ad.status === "scheduled" && now.getTime() < startMs) return false
 
     return now.getTime() >= startMs && now.getTime() <= endMs
   })

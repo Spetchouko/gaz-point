@@ -1,6 +1,6 @@
-"use client";
+﻿"use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { HelpCircle } from "lucide-react";
 import { useOnboarding } from "./onboarding-engine";
 import type { OnboardingPathId } from "./onboarding-types";
@@ -17,20 +17,23 @@ import { cn } from "@/lib/utils";
  * État survolé (souris) :
  *  - S'étend horizontalement vers la gauche, le texte apparaît.
  *  - Ne déborde jamais du bord droit de l'écran.
- *  - Ne déclenche JAMAIS l'ouverture du guide (uniquement le clic).
+ *  - Ne déclenche jamais l'ouverture du guide (uniquement le clic).
  *
  * Clic : ouvre la présentation de bienvenue correspondant à l'espace courant.
  * Le survol ne modifie aucun état de progression ni ne déclenche de navigation.
  */
 export function OnboardingFloatButton({ pathId }: { pathId?: string }) {
   const { isActive, start, activePathId } = useOnboarding();
-  const [hovered, setHovered] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocusVisible, setIsFocusVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() => {
     if (typeof window !== "undefined") {
       return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     }
     return false;
   });
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const labelId = useId();
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -38,6 +41,8 @@ export function OnboardingFloatButton({ pathId }: { pathId?: string }) {
     media.addEventListener("change", handler);
     return () => media.removeEventListener("change", handler);
   }, []);
+
+  const expanded = isHovered || isFocusVisible;
 
   const handleOpen = useCallback(() => {
     if (isActive) return;
@@ -49,51 +54,49 @@ export function OnboardingFloatButton({ pathId }: { pathId?: string }) {
 
   const transitionClass = reduceMotion
     ? "transition-none"
-    : "transition-all duration-300 ease-in-out";
+    : "transition-[width,transform] duration-300 ease-out";
+
+  const labelTransitionClass = reduceMotion
+    ? "transition-none"
+    : "transition-opacity duration-200 ease-out";
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={handleOpen}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHovered(true)}
-      onBlur={() => setHovered(false)}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setIsHovered(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") setIsHovered(false);
+      }}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(":focus-visible")) {
+          setIsFocusVisible(true);
+        }
+      }}
+      onBlur={() => setIsFocusVisible(false)}
       aria-label="Guide GazPoints"
+      aria-describedby={labelId}
       title="Guide GazPoints"
       className={cn(
-        // Position fixed, collée au bord droit, centrée verticalement
-        "fixed right-0 top-[50%] -translate-y-[50%] z-50",
-        // Layout : flex row, icône à gauche, texte à droite
-        "flex items-center gap-2 whitespace-nowrap",
-        // Fond vert charte GazPoints, texte blanc
+        "fixed right-0 top-1/2 z-50 -translate-y-1/2",
+        "flex h-10 items-center gap-2 overflow-hidden whitespace-nowrap",
         "bg-primary text-white shadow-lg",
-        // Taille compacte en état rétracté : largeur pour l'icône seulement
-        hovered ? "w-48" : "w-12",
-        // Hauteur fixe compacte
-        "h-10",
-        // Coins arrondis : gauche arrondi, droit carré (collé au bord)
-        "rounded-l-full rounded-r-none",
-        // Transition fluide : largeur et opacité du texte
+        expanded ? "w-48" : "w-12",
+        "rounded-l-full rounded-r-none pl-3 pr-4",
         transitionClass,
-        // Pas de mise à l'échelle qui déplacerait le bouton hors du bord droit
-        "hover:scale-100 focus-visible:scale-100",
-        // Focus clavier
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       )}
     >
-      {/* Icône guide — toujours visible */}
       <HelpCircle className="size-5 shrink-0" aria-hidden="true" />
-      {/* Texte — visible uniquement quand étendu */}
       <span
+        id={labelId}
         className={cn(
-          "text-sm font-medium whitespace-nowrap overflow-hidden",
-          // Opacité et largeur du texte contrôlées par le survol/focus
-          hovered ? "opacity-100 max-w-[calc(100%-4rem)]" : "opacity-0 max-w-0",
-          transitionClass,
-          // Le texte est invisible mais garde sa place quand masqué via opacity
-          // (visibility: hidden retirerait l'espace, ce qui causerait un saut)
-          "group-hover:opacity-100 group-focus:opacity-100"
+          "text-sm font-medium whitespace-nowrap",
+          expanded ? "opacity-100" : "opacity-0",
+          labelTransitionClass
         )}
       >
         Guide GazPoints

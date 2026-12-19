@@ -90,8 +90,7 @@ const publiciteSelect = {
   id: publicite.id,
   title: publicite.title,
   description: publicite.description,
-  // image retirée : servir via route dédiée GET /api/publicite/[id]/image
-  // pour éviter de transmettre 5,5 Mo base64 à chaque page view / revalidation cache.
+  image: publicite.image,
   price: publicite.price,
   priceLabel: publicite.priceLabel,
   location: publicite.location,

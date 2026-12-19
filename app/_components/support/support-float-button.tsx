@@ -1,6 +1,6 @@
-"use client";
+﻿"use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef, useId } from "react";
 import { HelpCircle, CircleHelp, MessageCircle } from "lucide-react";
 import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine";
 import type { OnboardingPathId } from "@/app/_components/onboarding/onboarding-types";
@@ -17,32 +17,32 @@ import { cn } from "@/lib/utils";
  * État normal (rétracté) :
  *  - Icône unique (HelpCircle), fond vert, coins arrondis, taille compacte.
  *
- * État déployé (survol souris ou tactile) :
- *  - S'étend horizontalement vers la gauche.
+ * État déployé (clic/tap) :
+ *  - S'étend horizontalement vers la gauche avec un glissement fluide.
  *  - Présente deux lignes textuelles cliquables intégrées dans le conteneur vert :
  *    1. Guide GazPoints (icône CircleHelp)
  *    2. Support GazPoints (icône MessageCircle)
- *  - Le survol ne déclenche JAMAIS l'ouverture automatique d'une action :
- *    il déploye seulement le panneau. Le clic sur une action l'exécute.
  *
- * Une seule source d'état (`expanded`) gère l'ouverture et la fermeture via
- * le conteneur global uniquement. Les éléments internes n'ont aucun
- * gestionnaire de survol, ce qui élimine le clignotement lors du passage
- * de la souris de la poignée vers le panneau.
+ * Le survol ne déclenche jamais l'ouverture. Un seul clic/tap ouvre,
+ * un second ferme. Le panneau se ferme aussi au clic extérieur, avec
+ * la touche Échap, ou après l'activation d'une action.
  */
 type SupportFloatButtonProps = {
-  pathId?: string
-}
+  pathId?: string;
+};
 
 export function SupportFloatButton({ pathId }: SupportFloatButtonProps = {}) {
   const { isActive, start, activePathId } = useOnboarding();
-  const [expanded, setExpanded] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() => {
     if (typeof window !== "undefined") {
       return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     }
     return false;
   });
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const handleRef = useRef<HTMLButtonElement | null>(null);
+  const panelId = useId();
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -51,106 +51,127 @@ export function SupportFloatButton({ pathId }: SupportFloatButtonProps = {}) {
     return () => media.removeEventListener("change", handler);
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const root = rootRef.current;
+      if (!root) return;
+      if (!root.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        handleRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen]);
+
+  const handleToggle = useCallback(() => {
+    setIsOpen((prev) => !prev);
+  }, []);
+
   const handleOpenGuide = useCallback(() => {
-    if (isActive) return;
+    if (isActive) {
+      setIsOpen(false);
+      return;
+    }
     const id = (pathId ?? activePathId ?? "public") as OnboardingPathId;
     start(id);
-    setExpanded(false);
+    setIsOpen(false);
   }, [isActive, start, activePathId, pathId]);
 
   const handleOpenWhatsApp = useCallback(() => {
-    const url = buildWhatsAppSupportUrl(undefined);
-    window.open(url, "_blank", "noopener,noreferrer");
-    setExpanded(false);
+    setIsOpen(false);
   }, []);
 
-  // Transition : ouverture plus rapide, fermeture plus douce et lente.
   const transitionClass = reduceMotion
     ? "transition-none"
-    : expanded
-      ? "transition-all duration-500 ease-out" // fermeture lente et douce
-      : "transition-all duration-300 ease-in"; // ouverture rapide
+    : "transition-transform duration-300 ease-out";
+
+  const panelTransitionClass = reduceMotion
+    ? "transition-none"
+    : "transition-opacity duration-200 ease-out";
 
   return (
-    <div
-      className={cn(
-        "fixed right-0 top-[50%] -translate-y-[50%] z-50",
-        "pointer-events-none"
-      )}
-    >
+    <div className="fixed right-0 top-1/2 z-50 -translate-y-1/2">
       <div
-        className="pointer-events-auto"
-        onMouseEnter={() => setExpanded(true)}
-        onMouseLeave={() => setExpanded(false)}
-        onFocus={() => setExpanded(true)}
-        onBlur={() => setExpanded(false)}
-        onClick={() => setExpanded((prev) => !prev)}
-        role="button"
-        tabIndex={0}
-        aria-label="Guide et support GazPoints"
-        aria-expanded={expanded}
+        ref={rootRef}
+        className={cn(
+          "flex min-h-[44px] items-center rounded-l-full rounded-r-none bg-primary text-white shadow-lg",
+          transitionClass,
+          isOpen ? "translate-x-0" : "translate-x-[calc(100%-2.75rem)]"
+        )}
       >
-        {/* Conteneur vert : hauteur auto pour accueillir les deux lignes,
-            padding vertical équilibré, aucun élément ne dépasse en dessous */}
-        <div
+        <button
+          ref={handleRef}
+          type="button"
+          onClick={handleToggle}
+          aria-label="Ouvrir les raccourcis GazPoints"
+          aria-expanded={isOpen}
+          aria-controls={panelId}
           className={cn(
-            "flex flex-col items-center justify-center gap-2",
-            "bg-primary text-white shadow-lg",
-            expanded ? "w-48 h-auto min-h-[56px]" : "w-11 h-11",
-            "rounded-l-full rounded-r-none",
-            transitionClass,
+            "flex h-11 w-11 shrink-0 items-center justify-center rounded-l-full",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           )}
         >
-          {/* État rétracté : icône unique centrée */}
-          {!expanded ? (
-            <HelpCircle className="size-4.5 mx-auto my-auto shrink-0" aria-hidden="true" />
-          ) : (
-            <>
-              {/* Ligne 1 : Guide GazPoints (bouton) */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenGuide();
-                }}
-                className={cn(
-                  "flex items-center gap-2 px-2.5 py-1.5",
-                  "rounded-md",
-                  "bg-white/10 hover:bg-white/20",
-                  "transition-colors duration-200"
-                )}
-                aria-label="Guide GazPoints"
-              >
-                <CircleHelp className="size-4 shrink-0" aria-hidden="true" />
-                <span className="text-[11px] font-medium whitespace-nowrap">
-                  Guide GazPoints
-                </span>
-              </button>
+          <HelpCircle className="size-[18px]" aria-hidden="true" />
+        </button>
 
-              {/* Ligne 2 : Support GazPoints (lien WhatsApp) */}
-              <a
-                href={buildWhatsAppSupportUrl(undefined)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => {
-                  setExpanded(false);
-                }}
-                className={cn(
-                  "flex items-center gap-2 px-2.5 py-1.5",
-                  "rounded-md",
-                  "bg-white/10 hover:bg-white/20",
-                  "transition-colors duration-200"
-                )}
-                aria-label="Support GazPoints"
-              >
-                <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
-                <span className="text-[11px] font-medium whitespace-nowrap">
-                  Support GazPoints
-                </span>
-              </a>
-            </>
+        <div
+          id={panelId}
+          aria-hidden={!isOpen}
+          className={cn(
+            "flex w-[9.25rem] flex-col gap-2 py-2 pr-3",
+            panelTransitionClass,
+            isOpen ? "opacity-100" : "pointer-events-none opacity-0"
           )}
+        >
+          <button
+            type="button"
+            onClick={handleOpenGuide}
+            tabIndex={isOpen ? 0 : -1}
+            className={cn(
+              "flex items-center gap-2 rounded-md bg-white/10 px-2.5 py-1.5",
+              "transition-colors duration-200 hover:bg-white/20",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            )}
+            aria-label="Guide GazPoints"
+          >
+            <CircleHelp className="size-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap text-[11px] font-medium">
+              Guide GazPoints
+            </span>
+          </button>
+
+          <a
+            href={buildWhatsAppSupportUrl(undefined)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={handleOpenWhatsApp}
+            tabIndex={isOpen ? 0 : -1}
+            className={cn(
+              "flex items-center gap-2 rounded-md bg-white/10 px-2.5 py-1.5",
+              "transition-colors duration-200 hover:bg-white/20",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            )}
+            aria-label="Support GazPoints"
+          >
+            <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap text-[11px] font-medium">
+              Support GazPoints
+            </span>
+          </a>
         </div>
       </div>
     </div>

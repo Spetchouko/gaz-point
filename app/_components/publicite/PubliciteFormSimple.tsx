@@ -16,6 +16,8 @@ import {
   PUBLICITE_IMAGE_RECOMMENDED_MIN_BYTES,
   PUBLICITE_IMAGE_RECOMMENDED_MAX_BYTES,
   PUBLICITE_ACCEPT_ATTRIBUTE,
+  PUBLICITE_SLOTS,
+  PubliciteSlot,
   formatBytes,
   validatePubliciteImageFile,
   validatePubliciteImageDimensionsStrict,
@@ -55,6 +57,7 @@ export function PubliciteSimpleForm({
   const [title, setTitle] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [status, setStatus] = useState<Status>("draft");
+  const [slot, setSlot] = useState<PubliciteSlot>("home_hero");
   const [displayOrder, setDisplayOrder] = useState(1);
   const [publishError, setPublishError] = useState<string | null>(null);
 
@@ -146,7 +149,7 @@ export function PubliciteSimpleForm({
       await onPublish({
         title: title.trim(),
         linkUrl: linkUrl.trim() || null,
-        slot: "home_hero",
+        slot: slot,
         status,
         displayOrder,
         imageDataUrl: preview,
@@ -371,6 +374,28 @@ export function PubliciteSimpleForm({
               />
               <p className="text-xs text-muted-foreground">
                 Ordre d'affichage dans la zone (1 = premier).
+              </p>
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Emplacement publicitaire</Label>
+              <Select
+                value={slot}
+                onValueChange={(v) => setSlot(v as PubliciteSlot)}
+                disabled={isSubmitting}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Selectionner un emplacement" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PUBLICITE_SLOTS.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                L'emplacement ou la publicite sera diffusee sur le site public.
               </p>
             </div>
           </div>

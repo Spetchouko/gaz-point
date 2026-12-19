@@ -320,6 +320,33 @@ async function checkVendorAccess(
 }
 
 /**
+ * Détermine si la requête provient d'un environnement de développement
+ * local (localhost / 127.0.0.1, port 3000, NODE_ENV=development).
+ *
+ * Dans ce cas, la redirection SEO doit être neutralisée pour permettre
+ * l'accès en HTTP sur localhost:3000 :
+ * - on autorise HTTP (pas de forçage HTTPS) ;
+ * - on n'impose pas le sous-domaine www ;
+ * - on conserve le port 3000 ;
+ * - on ne redirige pas vers le domaine de production.
+ *
+ * Toutes les autres responsabilités du proxy (authentification, protection
+ * des dashboards, abonnements, CSRF…) restent opérationnelles.
+ */
+function isLocalDevelopment(req: NextRequest): boolean {
+  if (process.env.NODE_ENV !== "development") {
+    return false
+  }
+  const host = req.headers.get("host") || ""
+  const hostname = host.split(":")[0]
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1"
+  )
+}
+
+/**
  * Redirection SEO : force HTTPS et le sous-domaine www.
  * Garantit que tout le trafic arrive sur https://www.gazpoints.com.
  *
@@ -328,8 +355,18 @@ async function checkVendorAccess(
  *
  * Retourne une réponse de redirection si nécessaire, null sinon.
  * Les routes /api/ et /auth/ sont exclues (gérées par Better Auth).
+ *
+ * En développement local, la redirection SEO est neutralisée (voir
+ * `isLocalDevelopment`) : le proxy ne redirige plus vers HTTPS ni vers
+ * www.gazpoints.com sur localhost.
  */
 function redirectToCanonical(req: NextRequest): NextResponse | null {
+  // En développement local, neutraliser la redirection SEO pour laisser
+  // tourner le site en HTTP sur localhost:3000 sans www.
+  if (isLocalDevelopment(req)) {
+    return null
+  }
+
   const { pathname } = req.nextUrl
 
   // Les routes API et auth ne sont pas concernées par la redirection SEO.
