@@ -12,7 +12,7 @@ import {
 } from "better-auth/plugins";
 import { sendVerificationEmail } from "@/lib/email";
 import { recordConversionFromHeaders } from "@/lib/publicite-attribution";
-import { isBuildPhase, optionalEnv } from "@/lib/env";
+import { optionalEnv } from "@/lib/env";
 import { resolveAuthSecret } from "@/lib/auth-secret";
 import {
   createSocialSignupBeforeHook,
@@ -43,16 +43,25 @@ async function withTimeoutPerAttempt<T>(
   ])
 }
 
-const DEV_BASE_URL = "http://localhost:3000";
-
 function resolveBaseURL(): string {
+  // En production, lever une erreur si l'URL n'est pas configurée
+  if (process.env.NODE_ENV === "production") {
+    const configured = optionalEnv("BETTER_AUTH_URL") ?? optionalEnv("NEXT_PUBLIC_SITE_URL");
+    if (!configured) {
+      throw new Error(
+        "[auth] BETTER_AUTH_URL (ou NEXT_PUBLIC_SITE_URL) est requis en production."
+      )
+    }
+    return configured.replace(/\/+$/, "");
+  }
+
+  // En développement : utiliser la résolution centrale ou fallback localhost
   const configured =
     optionalEnv("BETTER_AUTH_URL") ?? optionalEnv("NEXT_PUBLIC_SITE_URL");
   if (configured) return configured.replace(/\/+$/, "");
-  if (isBuildPhase || process.env.NODE_ENV !== "production") return DEV_BASE_URL;
-  throw new Error(
-    "[auth] BETTER_AUTH_URL (ou NEXT_PUBLIC_SITE_URL) est requis en production."
-  );
+
+  // Développement sans configuration : utiliser localhost
+  return "http://localhost:3000";
 }
 
 const authBaseURL = resolveBaseURL();

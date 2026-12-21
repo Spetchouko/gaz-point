@@ -163,7 +163,7 @@ export default function AdminOverviewPage() {
                 type="date"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
-                className="admin-input admin-input--sm w-full sm:w-[150px]"
+                className="admin-input admin-input--sm w-full sm:w-[180px] lg:w-[200px]"
               />
             </div>
           </>
@@ -241,7 +241,7 @@ export default function AdminOverviewPage() {
           description="Évolution des réservations sur la période sélectionnée"
           icon={<Calendar className="size-5" />}
         >
-          <div className="h-72 w-full">
+          <div className="h-[400px] min-h-[200px] max-h-[600px] w-full">
             {stats.charts.reservationsByDay.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
                 <Calendar className="size-12 mb-2 text-muted-foreground/30" />
@@ -277,7 +277,7 @@ export default function AdminOverviewPage() {
           description="Clients, vendeurs et collaborateurs sur la période"
           icon={<Users className="size-5" />}
         >
-          <div className="h-72 w-full">
+          <div className="h-[400px] min-h-[200px] max-h-[600px] w-full">
             {stats.charts.usersByDay.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
                 <Users className="size-12 mb-2 text-muted-foreground/30" />

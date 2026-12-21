@@ -114,7 +114,7 @@ export function AdminTable<T>({
                   onRowClick && "cursor-pointer"
                 );
                 const cells = columns.map((col) => (
-                  <TableCell key={col.key} className={cn("admin-table__td", col.className)}>
+                  <TableCell key={col.key} className={cn("admin-table__td text-xs sm:text-sm", col.className)}>
                     {col.render(item, index)}
                   </TableCell>
                 ));

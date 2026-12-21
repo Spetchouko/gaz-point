@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getCachedPublicitesForSlot } from "@/lib/publicite"
+import { getCachedAdCampaignsForSlot } from "@/lib/publicite"
+import { isValidSlotId } from "@/lib/publicite-config"
 
 /**
- * GET /api/publicite/slot?slot=<slot>
- * Récupère les publicités actives d'un emplacement donné.
- * Route publique (pas d'auth requise), utilisée par le bandeau publicitaire.
+ * GET /api/publicite/slot?slot=GP-PUBLIC-01
+ * Campagnes éligibles pour un emplacement GP-* (route publique).
+ * Réponse mise en cache via unstable_cache + tag d'invalidation.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -12,15 +13,21 @@ export async function GET(req: NextRequest) {
     const slot = searchParams.get("slot")
 
     if (!slot) {
-      return NextResponse.json(
-        { error: "Paramètre 'slot' requis" },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: "Paramètre 'slot' requis" }, { status: 400 })
+    }
+    if (!isValidSlotId(slot)) {
+      return NextResponse.json({ error: "Slot publicitaire invalide" }, { status: 400 })
     }
 
-    const ads = await getCachedPublicitesForSlot(slot)
-
-    return NextResponse.json({ publicites: ads, slot })
+    const publicites = await getCachedAdCampaignsForSlot(slot)
+    return NextResponse.json(
+      { publicites, slot },
+      {
+        headers: {
+          "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
+        },
+      }
+    )
   } catch (err) {
     console.error("[publicite/slot GET] error:", err)
     return NextResponse.json(

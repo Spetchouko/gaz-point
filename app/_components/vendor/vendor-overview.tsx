@@ -27,6 +27,7 @@ import {
 import { AverageRating, RatingBadge } from "@/app/_components/star-rating"
 import { cn } from "@/lib/utils"
 import type { VendorSubscriptionDisplay } from "@/lib/vendor-subscription-display"
+import { DashboardAdSlot } from "@/app/_components/publicite/DashboardAdSlot";
 
 const RESERVATION_LABELS: Record<string, string> = {
   pending: "En attente",
@@ -198,7 +199,7 @@ export function VendorOverview({
             <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
             <div className="min-w-0 flex-1">
               <h2 className="text-sm font-semibold text-destructive">
-                Certaines données n'ont pas pu être chargées
+                Certaines données n&apos;ont pas pu être chargées
               </h2>
               <ul className="mt-1 space-y-0.5 text-sm text-destructive/80">
                 {errorMessages.map((message, index) => (
@@ -374,6 +375,9 @@ export function VendorOverview({
         </div>
       </VendorSectionCard>
 
+      {/* Emplacement publicitaire vendeur (GP-VENDOR-01) — discret, secondaire */}
+      <DashboardAdSlot slotId="GP-VENDOR-01" className="w-full" />
+
       {/* Subscription CTA - Affiché quand le vendeur n'a pas d'accès actif */}
       {(subscriptionDisplay && !subscriptionDisplay.hasAccess) && (
         <VendorSectionCard
@@ -445,7 +449,7 @@ export function VendorOverview({
             )}
             {subscriptionDisplay.kind === "paid_expired" && (
               <p className="text-xs text-center text-muted-foreground">
-                Votre abonnement a expiré. Renouvelez-le pour retrouver l'accès à votre dashboard.
+                Votre abonnement a expiré. Renouvelez-le pour retrouver l&apos;accès à votre dashboard.
               </p>
             )}
           </div>

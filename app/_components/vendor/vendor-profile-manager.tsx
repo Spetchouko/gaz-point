@@ -458,7 +458,11 @@ export function VendorProfileManager({
             </form>
           </VendorSectionCard>
 
-          <DeleteAccountCard email={profile.email} />
+          <DeleteAccountCard
+            email={profile.email}
+            userName={profile.name ?? undefined}
+            requireNameConfirmation={true}
+          />
         </div>
       </div>
 

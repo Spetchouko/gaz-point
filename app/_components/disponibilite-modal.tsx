@@ -373,7 +373,7 @@ export default function DisponibiliteModal({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-[calc(100dvh-1rem)] max-h-none w-[calc(100%-1rem)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground shadow-2xl sm:h-auto sm:max-h-[min(88dvh,44rem)] sm:w-full sm:max-w-xl md:max-w-xl"
+        className="flex h-[calc(100dvh-1rem)] max-h-[min(88dvh,44rem)] w-[calc(100%-1rem)] max-w-full sm:h-auto sm:max-h-[min(88dvh,44rem)] sm:w-full sm:max-w-xl md:max-w-xl"
       >
         <DialogHeader className="shrink-0 space-y-1 border-b border-border bg-muted/30 px-5 py-4 pr-14 text-left">
           <DialogTitle className="font-heading text-lg font-extrabold tracking-tight">

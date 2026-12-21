@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer"
+import { resolvePublicURL } from "./site"
 
 /**
  * Résolution des identifiants SMTP Gmail.
@@ -78,13 +79,13 @@ function assertMailAccepted(
 
 /**
  * Construit l'URL de verification par lien direct.
- * Utilise NEXT_PUBLIC_SITE_URL en production, sinon l'origine de la requete.
+ * Utilise la résolution centralisée de l'URL publique.
  */
 export function buildVerificationLink(
   token: string,
   siteUrl?: string | null
 ): string {
-  const base = siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const base = siteUrl ?? resolvePublicURL()
   return `${base.replace(/\/$/, "")}/api/auth/email-otp/verify-link?token=${encodeURIComponent(token)}`
 }
 
@@ -493,7 +494,7 @@ function buildNewConsignationHtml({
                 Une nouvelle réservation est disponible dans votre espace professionnel.
               </p>
               <div style="text-align:center;margin:24px 0;">
-                <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.gazpoints.com"}/dashboard/vendeur/depot/reservations" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;font-size:14px;">Voir mes réservations</a>
+                <a href="${resolvePublicURL()}/dashboard/vendeur/depot/reservations" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;font-size:14px;">Voir mes réservations</a>
               </div>
             </td>
           </tr>
@@ -593,7 +594,7 @@ export async function sendNewConsignationEmail({
  * Construit l'URL de réinitialisation de mot de passe.
  */
 export function buildPasswordResetLink(token: string): string {
-  const base = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const base = resolvePublicURL()
   return `${base.replace(/\/$/, "")}/mot-de-passe-oublie?token=${encodeURIComponent(token)}`
 }
 

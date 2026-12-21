@@ -3,6 +3,7 @@ import { getProUser } from "@/lib/session"
 import { createManualSubscriptionRequest } from "@/lib/manual-subscription"
 import { sendNewManualSubscriptionPaymentEmail } from "@/lib/email"
 import { z } from "zod"
+import { resolvePublicURL } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
 
     // Notifier l'équipe GazPoints par email (non bloquant).
     try {
-      const adminDashboardUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://gazpoints.com"}/dashboard/admin/abonnements/manuels`
+      const adminDashboardUrl = `${resolvePublicURL()}/dashboard/admin/abonnements/manuels`
       await sendNewManualSubscriptionPaymentEmail({
         vendorName: currentUser.name,
         vendorEmail: currentUser.email,

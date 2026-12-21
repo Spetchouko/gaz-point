@@ -29,13 +29,18 @@ import {
 
 type DeleteAccountCardProps = {
   email?: string | null
-  // Lorsque true (client), le nom complet doit être saisi pour activer la
-  // suppression. Lorsqufalse (vendor/admin), l'ancien comportement est conservé.
+  /** Nom complet de l'utilisateur (pour comparaison client-side optionnelle) */
+  userName?: string | null
+  /**
+   * Lorsque true (client/vendor), le nom complet doit être saisi pour activer la
+   * suppression. Lorsque false (admin), l'ancien comportement est conservé.
+   */
   requireNameConfirmation?: boolean
 }
 
 export function DeleteAccountCard({
   email,
+  userName,
   requireNameConfirmation = false,
 }: DeleteAccountCardProps) {
   const router = useRouter()
@@ -43,18 +48,27 @@ export function DeleteAccountCard({
   const [confirmation, setConfirmation] = useState("")
   const [deleting, setDeleting] = useState(false)
   const [serverError, setServerError] = useState("")
+  const [clientError, setClientError] = useState("")
 
+  /** Le bouton est activé si : pas de suppression en cours,
+   *  et (pas de confirmation requise OU le nom saisi correspond à userName si fourni). */
   const canDelete =
-    (!requireNameConfirmation || confirmation.trim().length > 0) && !deleting
+    !deleting &&
+    (!requireNameConfirmation ||
+      (confirmation.trim().length > 0 &&
+        (!userName ||
+          confirmation.trim().toLowerCase() === userName.trim().toLowerCase())))
 
   const handleDelete = async () => {
     if (!canDelete) return
     setDeleting(true)
     setServerError("")
+    setClientError("")
     try {
       const res = await fetch("/api/user/account", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ name: confirmation.trim() }),
       })
       const data = (await res.json().catch(() => ({}))) as {
@@ -85,6 +99,22 @@ export function DeleteAccountCard({
     }
   }
 
+  const handleConfirmationChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setConfirmation(e.target.value)
+    setServerError("")
+    setClientError("")
+
+    if (requireNameConfirmation && userName) {
+      if (
+        e.target.value.trim().toLowerCase() !== userName.trim().toLowerCase()
+      ) {
+        setClientError(
+          "Le nom saisi ne correspond pas au nom enregistré sur votre compte."
+        )
+      }
+    }
+  }
+
   return (
     <Card className="border-destructive/30 shadow-sm rounded-lg">
       <CardHeader>
@@ -112,6 +142,7 @@ export function DeleteAccountCard({
               if (!next) {
                 setConfirmation("")
                 setServerError("")
+                setClientError("")
               }
             }
           }}
@@ -137,18 +168,20 @@ export function DeleteAccountCard({
             </AlertDialogHeader>
 
             <div className="space-y-2">
-              <Label htmlFor="delete-account-name">Confirmez votre identité en saisissant votre nom complet.</Label>
+              <Label htmlFor="delete-account-name">
+                Confirmez votre identité en saisissant votre nom complet.
+              </Label>
               <Input
                 id="delete-account-name"
                 value={confirmation}
-                onChange={(e) => {
-                  setConfirmation(e.target.value)
-                  setServerError("")
-                }}
-                placeholder="GazPoints"
+                onChange={handleConfirmationChange}
+                placeholder={userName ? userName : "Nom complet"}
                 autoComplete="off"
                 disabled={deleting}
               />
+              {clientError && (
+                <p className="text-sm text-destructive">{clientError}</p>
+              )}
               {serverError && (
                 <p className="text-sm text-destructive">{serverError}</p>
               )}
@@ -163,6 +196,7 @@ export function DeleteAccountCard({
                     setOpen(false)
                     setConfirmation("")
                     setServerError("")
+                    setClientError("")
                   }
                 }}
               >

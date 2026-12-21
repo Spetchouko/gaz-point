@@ -274,7 +274,7 @@ export const ADMIN_NAV_GROUPS: DashboardNavGroup[] = [
     items: [
       {
         key: "publicite",
-        href: "/dashboard/admin/publicite",
+        href: "/dashboard/admin/publicite-platform",
         label: "Annonces & Publicités",
         icon: Truck,
         requiredPermission: "publicite",
@@ -370,7 +370,7 @@ export const COLLABORATEUR_NAV_GROUPS: DashboardNavGroup[] = [
     items: [
       {
         key: "publicite",
-        href: "/dashboard/admin/publicite",
+        href: "/dashboard/admin/publicite-platform",
         label: "Annonces & publicités",
         icon: Truck,
         requiredPermission: "publicite",

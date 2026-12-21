@@ -295,7 +295,7 @@ export function RechercheGaz({
                 id="recherche-format"
                 value={format}
                 onChange={(event) => setFormat(event.target.value)}
-                className="mt-1.5 h-12 w-full rounded-xl border border-input bg-background px-3 pr-10 text-sm text-foreground appearance-none pr-12 select-none outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="mt-1.5 h-12 sm:h-14 w-full rounded-xl border border-input bg-background px-3 pr-10 text-sm text-foreground appearance-none pr-12 select-none outline-none focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <option value="">Tous les formats</option>
                 {formats.map((item) => {

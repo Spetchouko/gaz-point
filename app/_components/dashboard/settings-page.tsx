@@ -295,6 +295,7 @@ export function DashboardSettingsPage({ title = "Paramètres" }: { title?: strin
               </p>
               <DeleteAccountCard
                 email={session?.user?.email ?? undefined}
+                userName={session?.user?.name ?? undefined}
                 requireNameConfirmation={true}
               />
             </div>

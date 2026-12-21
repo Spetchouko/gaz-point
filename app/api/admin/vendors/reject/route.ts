@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
 import { sendVendorApprovalResultEmail } from "@/lib/email"
 import { createNotification, buildNotificationLink } from "@/lib/notifications"
+import { resolvePublicURL } from "@/lib/site"
 
 export async function POST(req: NextRequest) {
   try {
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Send rejection email to vendor
-    const adminDashboardUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://gazpoints.com"}/dashboard/vendeur`
+    const adminDashboardUrl = `${resolvePublicURL()}/dashboard/vendeur`
     try {
       await sendVendorApprovalResultEmail({
         vendorName: vendor.name,

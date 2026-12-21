@@ -150,10 +150,7 @@ export async function POST(req: NextRequest) {
     logDiag("LINK_TOKEN_STORED")
 
     // 6) Construit le lien de verification directe.
-    const verificationLink = buildVerificationLink(
-      linkToken,
-      process.env.NEXT_PUBLIC_SITE_URL
-    )
+    const verificationLink = buildVerificationLink(linkToken)
 
     // 7) Envoi effectif. On confirme le succès QUE si l'envoi a reussi.
     try {

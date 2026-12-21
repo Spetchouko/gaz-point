@@ -66,8 +66,8 @@ export function DepotDeleteDialog({
   const handleDelete = async () => {
     if (!depot) return
 
-    if (requireNameConfirmation && deleteConfirmName !== depot.name) {
-      setDeleteError("Le nom saisi ne correspond pas au nom du point de vente.")
+    if (requireNameConfirmation && deleteConfirmName.trim().toLowerCase() !== depot.name.trim().toLowerCase()) {
+      setDeleteError("Le nom saisi ne correspond pas au nom du point de vente. Vérifiez l'orthographe.")
       return
     }
 
@@ -187,7 +187,7 @@ export function DepotDeleteDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={handleDelete}
-            disabled={deleting || (requireNameConfirmation && deleteConfirmName !== depot.name)}
+            disabled={deleting || (requireNameConfirmation && deleteConfirmName.trim().toLowerCase() !== depot.name.trim().toLowerCase())}
             className="w-full sm:w-auto px-6 py-2.5 text-sm font-semibold text-white bg-destructive hover:bg-destructive/90 focus:outline-none focus:ring-2 focus:ring-destructive focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {deleting ? (

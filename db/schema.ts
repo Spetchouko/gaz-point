@@ -469,7 +469,7 @@ export const publiciteEvent = pgTable(
     id: text("id").primaryKey(),
     publiciteId: text("publicite_id")
       .notNull()
-      .references(() => publicite.id, { onDelete: "cascade" }),
+      .references(() => adCampaign.id, { onDelete: "cascade" }),
     eventType: text("event_type").notNull(), // 'impression' | 'click' | 'conversion'
     conversionType: text("conversion_type"), // 'signup' | 'search' | 'reservation'
     slot: text("slot"), // snapshot de l'emplacement au moment de l'Ã©vÃ©nement
@@ -940,7 +940,7 @@ export const paymentTransaction = pgTable(
 )
 
 export const relations = defineRelations(
-  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, vendorPromoOffer, pointDeVenteRating, manualSubscriptionRequest, manualSubscriptionEvent, userOnboardingProgress },
+  { user, session, account, verification, pointDeVente, disponibilite, recharge, adminAction, collaborateurPermission, publicite, publiciteEvent, trafficEvent, brand, gasFormat, avis, reservation, vendorSubscription, paymentTransaction, pointDeVenteBouteille, pointDeVenteTarif, vendorOnboarding, notification, vendorPromoAccess, vendorPromoOffer, pointDeVenteRating, manualSubscriptionRequest, manualSubscriptionEvent, userOnboardingProgress },
   (r) => ({
     user: {
       sessions: r.many.session(),
@@ -1189,5 +1189,139 @@ export const relations = defineRelations(
     },
   })
 )
+
+// === NOUVEAUX TABLES PUBLICITAIRES ===
+
+/**
+ * Registre centralisé des emplacements publicitaires.
+ * Identifiants uniques et stables, utilisés par admin, API et frontend.
+ * Un slot vide ne produit aucun élément HTML visible, aucune hauteur réservée.
+ */
+export const adSlot = pgTable(
+  "ad_slot",
+  {
+    id: text("id").primaryKey(),
+    label: text("label").notNull(),
+    description: text("description"),
+    formatConfig: jsonb("format_config").$type<AdSlotFormatConfig>(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("ad_slot_id_idx").on(table.id),
+  ]
+)
+
+export type AdSlot = {
+  id: string
+  label: string
+  description: string | null
+  formatConfig: AdSlotFormatConfig
+  isActive: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface AdSlotFormatConfig {
+  presentation: "banner" | "card" | "asymmetric-grid"
+  ratio?: "5:1" | "4:3" | "16:9"
+  columns?: number
+  showTitle?: boolean
+  showDescription?: boolean
+  showCTA?: boolean
+  animation?: "carousel" | "none" | "marquee"
+  lazyLoad?: boolean
+}
+
+/**
+ * Campagnes publicitaires — interface simplifiée pour l'administration.
+ * Plus de champs texte/configuration complexe ; seule l'image importée,
+ * les emplacements ciblés, l'URL de redirection et la période de diffusion.
+ */
+export const adCampaign = pgTable(
+  "ad_campaign",
+  {
+    id: text("id").primaryKey(),
+    // Nom interne facultatif (jamais requis ni affiché côté public).
+    title: text("title"),
+    image: text("image"), // URL ou chemin du visuel (image ou vidéo)
+    mediaType: text("media_type").notNull().default("image"), // image | video
+    linkUrl: text("link_url"), // destination au clic (http/https uniquement)
+    slotIds: text("slot_ids").array().default([]), // IDs des slots ciblés
+    startAt: timestamp("start_at"), // date/heure début diffusion
+    endAt: timestamp("end_at"), // date/heure fin diffusion
+    status: text("status").notNull().default("draft"), // draft | scheduled | active | suspended | expired
+    mode: text("mode").notNull().default("full_banner"), // full_banner | composed (compatibilité)
+    priority: integer("priority").default(0), // priorité de diffusion (plus haut = plus souvent)
+    displayOrder: integer("display_order").default(0), // ordre manuel dans le carousel
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("ad_campaign_status_idx").on(table.status),
+    index("ad_campaign_slot_ids").on(table.slotIds),
+    index("ad_campaign_mode_idx").on(table.mode),
+  ]
+)
+
+export type AdCampaign = {
+  id: string
+  title: string | null
+  image: string | null
+  mediaType: AdMediaType
+  linkUrl: string | null
+  slotIds: string[]
+  startAt: Date | null
+  endAt: Date | null
+  status: AdCampaignStatus
+  mode: AdCampaignMode
+  priority: number
+  displayOrder: number
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type AdCampaignStatus = "draft" | "scheduled" | "active" | "suspended" | "expired"
+export type AdCampaignMode = "full_banner" | "composed"
+export type AdMediaType = "image" | "video"
+
+/**
+ * Table de liaison campagne ↔emplacements (beaucoup contre beaucoup).
+ * Une campagne peut être diffusée sur plusieurs slots.
+ * Un slot peut contenir plusieurs campagnes.
+ */
+export const adCampaignSlot = pgTable(
+  "ad_campaign_slot",
+  {
+    campaignId: text("campaign_id")
+      .notNull()
+      .references(() => adCampaign.id, { onDelete: "cascade" }),
+    slotId: text("slot_id")
+      .notNull()
+      .references(() => adSlot.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("ad_campaign_slot_campaign_idx").on(table.campaignId),
+    index("ad_campaign_slot_slot_idx").on(table.slotId),
+    index("ad_campaign_slot_unique_idx").on(table.campaignId, table.slotId),
+  ]
+)
+
+export type AdCampaignSlot = {
+  campaignId: string
+  slotId: string
+  createdAt: Date
+}
+
+// Fin des nouvelles tables publicitaires.
+
 
 

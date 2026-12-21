@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useSafeSession } from "@/lib/auth-session";
+import { DashboardAdSlot } from "@/app/_components/publicite/DashboardAdSlot";
 
 export function DashboardOverview() {
   const { data: session, isPending } = useSafeSession();
@@ -168,6 +169,9 @@ export function DashboardOverview() {
           </Link>
         </div>
       </section>
+
+      {/* Emplacement publicitaire client (GP-CLIENT-01) — discret, secondaire */}
+      <DashboardAdSlot slotId="GP-CLIENT-01" className="w-full" />
     </div>
   );
 }

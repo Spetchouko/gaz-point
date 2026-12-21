@@ -7,10 +7,8 @@ import { Fiabilite } from "@/app/_components/fiabilite"
 import { Solution } from "@/app/_components/solution"
 import { Storytelling } from "@/app/_components/storytelling"
 import { Temoignages } from "@/app/_components/temoignages"
-import { PubliciteCarousel, type PubliciteBannerData } from "@/app/_components/publicite-banner"
-import { PubliciteStadeBanner } from "@/app/_components/publicite-stade-banner"
-import { PubliciteWithBadge } from "@/app/_components/publicite-badge"
-import { getCachedPublicitesForFourSlots } from "@/lib/publicite"
+import { AdSlotPublic } from "@/app/_components/publicite/AdSlotPublic"
+import { getCachedAdCampaignsForFourSlots, type AdSlotBannerData } from "@/lib/publicite"
 import { getApprovedAvis, type AvisPublic } from "@/lib/avis"
 import { errorMessage } from "@/lib/errors"
 import { WebPageJsonLd, LocalBusinessJsonLd } from "@/app/_components/json-ld"
@@ -18,10 +16,13 @@ import type { Metadata } from "next"
 
 const now = new Date().toISOString()
 
-// Les publicités et les avis proviennent de la base de données : la page est
-// régénérée périodiquement (ISR) pour ne pas figer ces données au moment du
-// build, tout en évitant une requête DB à chaque visite.
-export const revalidate = 3600
+// Les publicités sont récupérées une seule fois (cache 60s via unstable_cache)
+// et réparties sur les 4 emplacements de la page publique. Une panne du
+// marketing ne doit jamais bloquer la landing : en cas d'erreur, les
+// emplacements sont simplement masqués.
+// Revalidation alignée sur le TTL publicitaire (60 s) pour que le début / la fin
+// programmés d'une campagne soient pris en compte sans attendre une heure.
+export const revalidate = 60
 
 export const metadata: Metadata = {
   title: "GazPoints – Trouvez votre bouteille de gaz au Cameroun",
@@ -39,7 +40,6 @@ export const metadata: Metadata = {
     locale: "fr_FR",
     url: "https://www.gazpoints.com/",
     siteName: "GazPoints",
-    title: "GazPoints – Trouvez votre bouteille de gaz au Cameroun",
     description: "GazPoints est la plateforme qui vous permet de rechercher et de vérifier la disponibilité des bouteilles de gaz auprès des points de vente au Cameroun.",
   },
   alternates: {
@@ -48,40 +48,33 @@ export const metadata: Metadata = {
 }
 
 export default async function Home() {
-  // Les bannières sont décoratives : une panne du marketing ne doit jamais
-  // bloquer la landing. En cas d'erreur, elles sont simplement masquées.
-  // Quatre emplacements : home_hero, home_search, PUBLIC_ABOVE_BENEFITS, PUBLIC_ABOVE_SUBSCRIPTION_PLANS.
+  // Récupération unique des campagnes pour tous les emplacements (cache 60s).
+  // Quatre emplacements de la page publique : GP-PUBLIC-01 à GP-PUBLIC-04.
+  // Les slots GP-CLIENT-01 et GP-VENDOR-01 sont réservés aux dashboards
+  // client/vendeur et n'apparaissent pas sur la page publique.
   const [publicitesResult, avisResult] = await Promise.allSettled([
-    getCachedPublicitesForFourSlots(),
+    getCachedAdCampaignsForFourSlots(),
     getApprovedAvis(),
   ])
-  let heroPublicites: PubliciteBannerData[] = []
-  let searchPublicites: PubliciteBannerData[] = []
-  let benefitsPublicites: PubliciteBannerData[] = []
-  let subscriptionPublicites: PubliciteBannerData[] = []
+
   let avis: AvisPublic[] = []
-  if (publicitesResult.status === "fulfilled") {
-    heroPublicites = publicitesResult.value.home_hero
-    searchPublicites = publicitesResult.value.home_search
-    benefitsPublicites = publicitesResult.value.PUBLIC_ABOVE_BENEFITS
-    subscriptionPublicites = publicitesResult.value.PUBLIC_ABOVE_SUBSCRIPTION_PLANS
-  } else {
-    console.warn(
-      "Impossible de charger les publicités (groupées):",
-      errorMessage(publicitesResult.reason)
-    )
-  }
   if (avisResult.status === "fulfilled") {
     avis = avisResult.value
   } else {
     console.warn("Impossible de charger les avis :", errorMessage(avisResult.reason))
   }
 
+  // Répartition des campagnes par slot (chacun reçoit uniquement les siennes)
+  const campaignsBySlot: Record<string, AdSlotBannerData[]> | undefined =
+    publicitesResult.status === "fulfilled"
+      ? (publicitesResult.value as Record<string, AdSlotBannerData[]>)
+      : undefined
+
   return (
     <>
       <WebPageJsonLd
         name="GazPoints – Trouvez votre bouteille de gaz au Cameroun"
-        description="GazPoints est la plateforme qui vous permet de rechercher et de vérifier la disponibilité des bouteilles de gaz auprès des points de vente au Cameroun."
+        description="GazPoints est la plateforme qui vous permet de rechercher et de vérifier la disponibilité des bouteilles de gaz domestique auprès des points de vente au Cameroun."
         url="https://www.gazpoints.com/"
         datePublished={now}
         dateModified={now}
@@ -95,32 +88,39 @@ export default async function Home() {
         url="https://www.gazpoints.com/"
       />
       <Hero />
-      {searchPublicites.length > 0 && (
-        <PubliciteWithBadge className="py-6 md:py-8">
-          <PubliciteCarousel publicites={searchPublicites} />
-        </PubliciteWithBadge>
-      )}
-      {heroPublicites.length > 0 && (
-        <PubliciteStadeBanner ads={heroPublicites} slot="home_hero" className="py-8 md:py-12" />
-      )}
+
+      {/* GP-PUBLIC-01 : après la zone principale de recherche — Format bannière */}
+      <AdSlotPublic
+        slotId="GP-PUBLIC-01"
+        format="banner"
+        ads={campaignsBySlot?.["GP-PUBLIC-01"]}
+        priority
+      />
+
       <Storytelling />
-      {benefitsPublicites.length > 0 && (
-        <PubliciteWithBadge className="py-6 md:py-8">
-          <PubliciteCarousel publicites={benefitsPublicites} />
-        </PubliciteWithBadge>
-      )}
       <Benefices />
+
+      {/* GP-PUBLIC-03 : entre les sections informatives — Format grille asymétrique */}
+      <AdSlotPublic
+        slotId="GP-PUBLIC-03"
+        format="grid"
+        ads={campaignsBySlot?.["GP-PUBLIC-03"]}
+      />
+
       <Solution />
       <Fiabilite />
+
       <Faq />
       <Temoignages avis={avis} />
-      {subscriptionPublicites.length > 0 && (
-        <PubliciteWithBadge className="py-6 md:py-8">
-          <PubliciteCarousel publicites={subscriptionPublicites} />
-        </PubliciteWithBadge>
-      )}
       <Acces />
       <CtaFinal />
+
+      {/* GP-PUBLIC-04 : avant le pied de page — Format carrousel */}
+      <AdSlotPublic
+        slotId="GP-PUBLIC-04"
+        format="carousel"
+        ads={campaignsBySlot?.["GP-PUBLIC-04"]}
+      />
     </>
   )
 }

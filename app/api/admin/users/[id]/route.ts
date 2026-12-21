@@ -4,8 +4,15 @@ import {
   user,
   adminAction,
   collaborateurPermission,
+  pointDeVente,
+  disponibilite,
+  pointDeVenteTarif,
+  pointDeVenteBouteille,
+  pointDeVenteRating,
+  reservation,
+  avis,
 } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { eq, and, inArray } from "drizzle-orm"
 import {
   requireModuleApi,
   canModifyUserRole,
@@ -314,10 +321,46 @@ export async function DELETE(
       }
     }
 
-    // Suppression effective en base. Les dépendances sont gérées par les
-    // contraintes de clé étrangère du schéma (CASCADE / SET NULL) afin de
-    // ne jamais laisser de données orphelines. Aucun verrou métier (abonnement,
-    // points de vente, disponibilités, réservations) ne bloque la suppression.
+    // Suppression effective en base.
+    // Si l'utilisateur est un vendeur, supprimer d'abord ses points de vente
+    // et toutes leurs données associées (les dépôts utilisent onDelete: "set
+    // null" sur vendorId, ils doivent être supprimés explicitement pour éviter
+    // les orphelins).
+    if (existing.role === "vendor") {
+      const vendorDepots = await db
+        .select({ id: pointDeVente.id, name: pointDeVente.name })
+        .from(pointDeVente)
+        .where(eq(pointDeVente.vendorId, id))
+
+      for (const depot of vendorDepots) {
+        const depotId = depot.id
+
+        // Compter et supprimer les données associées au dépôt.
+        await db.delete(disponibilite).where(eq(disponibilite.pointId, depotId))
+        await db
+          .delete(pointDeVenteTarif)
+          .where(eq(pointDeVenteTarif.pointDeVenteId, depotId))
+        await db
+          .delete(pointDeVenteBouteille)
+          .where(eq(pointDeVenteBouteille.pointDeVenteId, depotId))
+        await db.delete(pointDeVenteRating).where(eq(pointDeVenteRating.pointId, depotId))
+
+        const avisIds = await db
+          .select({ id: avis.id })
+          .from(avis)
+          .innerJoin(reservation, eq(avis.reservationId, reservation.id))
+          .where(eq(reservation.pointId, depotId))
+        if (avisIds.length > 0) {
+          await db.delete(avis).where(
+            inArray(avis.id, avisIds.map((a) => a.id))
+          )
+        }
+
+        await db.delete(reservation).where(eq(reservation.pointId, depotId))
+        await db.delete(pointDeVente).where(eq(pointDeVente.id, depotId))
+      }
+    }
+
     await db.delete(user).where(eq(user.id, id))
 
     // Traçabilité de l'opération

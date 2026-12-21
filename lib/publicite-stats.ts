@@ -1,6 +1,6 @@
 import { and, count, eq, gte, lte } from "drizzle-orm"
 import { db } from "@/db"
-import { publicite, publiciteEvent } from "@/db/schema"
+import { adCampaign, publicite, publiciteEvent } from "@/db/schema"
 import {
   buildDayBuckets,
   computeRates,
@@ -16,6 +16,66 @@ import {
   type PubliciteSourceStat,
   type PubliciteStats,
 } from "@/lib/publicite-analytics"
+
+type StatsAd = { id: string; title: string; slot: string; status: string }
+
+/**
+ * Charge les publicités des deux générations : les campagnes actuelles
+ * (`ad_campaign`) et les éventuelles publicités historiques (`publicite`).
+ * Chaque requête est isolée pour ne jamais bloquer les statistiques si une
+ * table n'est pas encore migrée.
+ */
+async function loadAdsForStats(): Promise<StatsAd[]> {
+  const byId = new Map<string, StatsAd>()
+
+  try {
+    const legacy = await db
+      .select({
+        id: publicite.id,
+        title: publicite.title,
+        slot: publicite.slot,
+        status: publicite.status,
+      })
+      .from(publicite)
+    for (const row of legacy) {
+      byId.set(row.id, {
+        id: row.id,
+        title: row.title,
+        slot: row.slot,
+        status: row.status,
+      })
+    }
+  } catch (error) {
+    console.error("[publicite-stats] lecture publicite impossible:", error)
+  }
+
+  try {
+    const modern = await db
+      .select({
+        id: adCampaign.id,
+        title: adCampaign.title,
+        slotIds: adCampaign.slotIds,
+        status: adCampaign.status,
+      })
+      .from(adCampaign)
+    for (const row of modern) {
+      if (byId.has(row.id)) continue
+      const slot = Array.isArray(row.slotIds) && row.slotIds.length > 0
+        ? row.slotIds[0]
+        : ""
+      byId.set(row.id, {
+        id: row.id,
+        title: row.title ?? row.id.slice(0, 8),
+        slot,
+        status: row.status,
+      })
+    }
+  } catch {
+    // Table ad_campaign pas encore migrée : les publicités historiques restent.
+  }
+
+  return Array.from(byId.values())
+}
 
 /**
  * Agrégation des performances publicitaires, entièrement côté serveur.
@@ -63,14 +123,7 @@ export async function getPubliciteStats(range: AnalyticsRange): Promise<Publicit
         .from(publiciteEvent)
         .where(and(inRange, eq(publiciteEvent.eventType, "conversion")))
         .groupBy(publiciteEvent.conversionType),
-      db
-        .select({
-          id: publicite.id,
-          title: publicite.title,
-          slot: publicite.slot,
-          status: publicite.status,
-        })
-        .from(publicite),
+      loadAdsForStats(),
     ])
 
   const totals = { impressions: 0, clicks: 0, conversions: 0 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { sql } from "drizzle-orm";
+import { resolvePublicURL } from "@/lib/site";
 
 export async function GET() {
   try {
@@ -17,7 +18,7 @@ export async function GET() {
       },
       auth: {
         secretConfigured: !!process.env.BETTER_AUTH_SECRET,
-        baseUrl: process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL,
+        baseUrl: resolvePublicURL(),
         nodeEnv: process.env.NODE_ENV,
       },
     });
@@ -31,7 +32,7 @@ export async function GET() {
       },
       auth: {
         secretConfigured: !!process.env.BETTER_AUTH_SECRET,
-        baseUrl: process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_SITE_URL,
+        baseUrl: resolvePublicURL(),
         nodeEnv: process.env.NODE_ENV,
       },
     }, { status: 503 });

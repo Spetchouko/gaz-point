@@ -684,7 +684,7 @@ export default function AdminProfilPage() {
         </CardContent>
       </Card>
 
-      <DeleteAccountCard email={userProfile.email} />
+      <DeleteAccountCard email={userProfile.email} userName={userProfile.name} />
     </div>
   )
 }

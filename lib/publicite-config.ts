@@ -1,124 +1,270 @@
 /**
  * Configuration partagée des publicités GazPoints.
  *
- * Ce module est volontairement sans dépendance serveur : il est importé à la
- * fois par les Server Actions (validation) et par les composants client
- * (formulaire, aperçus). Les emplacements, les statuts et les limites y sont
- * définis une seule fois pour éviter toute divergence.
+ * Module volontairement sans dépendance serveur : importable depuis les
+ * composants client, les routes API et les tests. Source de vérité unique
+ * pour les 6 emplacements GP-*, les statuts, les formats et les validateurs
+ * d'URL / de médias.
  */
 
-/**
- * Emplacements réellement affichés sur la landing page — EXACTEMENT 4 SLOTS.
- * Source de vérité unique : admin, API, frontend, base de données.
- */
-export const PUBLICITE_SLOTS = [
+export const AD_SLOT_IDS = [
+  "GP-PUBLIC-01",
+  "GP-PUBLIC-02",
+  "GP-PUBLIC-03",
+  "GP-PUBLIC-04",
+  "GP-CLIENT-01",
+  "GP-VENDOR-01",
+] as const
+
+export type GpSlotId = (typeof AD_SLOT_IDS)[number]
+
+/** Conservé pour compatibilité avec les imports existants. */
+export type PublicSlotId = GpSlotId
+
+export const GP_PUBLIC_SLOT_VALUES: readonly GpSlotId[] = AD_SLOT_IDS
+
+export type AdFormat = "banner" | "card" | "grid" | "carousel"
+
+export interface AdSlotDefinition {
+  id: GpSlotId
+  label: string
+  short: string
+  description: string
+  /** Page sur laquelle l'emplacement est rendu. */
+  surface: "public" | "client" | "vendor"
+  /** Présentation Yango-inspired responsive. */
+  format: AdFormat
+  /** true = affichage discret (dashboards). */
+  discreet: boolean
+}
+
+export const AD_SLOTS: readonly AdSlotDefinition[] = [
   {
-    value: "home_hero",
-    label: "Accueil — sous la bannière d'accueil",
-    short: "Sous la bannière d'accueil",
-    hint: "Juste sous la section d'accueil, en haut de la page.",
+    id: "GP-PUBLIC-01",
+    label: "Accueil — sous la zone de recherche",
+    short: "Sous la recherche",
+    description: "Après la zone principale de recherche (bannière large).",
+    surface: "public",
+    format: "banner",
+    discreet: false,
   },
   {
-    value: "home_search",
-    label: "Accueil — au-dessus de « Trouver mon Gaz »",
-    short: "Au-dessus de « Trouver mon Gaz »",
-    hint: "Juste avant la recherche de points de vente.",
+    id: "GP-PUBLIC-02",
+    label: "Accueil — après résultats de recherche",
+    short: "Après résultats",
+    description: "Après la zone des résultats de recherche (carte promo).",
+    surface: "public",
+    format: "card",
+    discreet: false,
   },
   {
-    value: "PUBLIC_ABOVE_BENEFITS",
-    label: "Au-dessus de « Ce que cela vous apporte »",
-    short: "Au-dessus de Ce que cela vous apporte",
-    hint: "Juste avant la section Ce que cela vous apporte.",
+    id: "GP-PUBLIC-03",
+    label: "Entre sections informatives",
+    short: "Entre sections",
+    description: "Entre les sections informatives (grille asymétrique).",
+    surface: "public",
+    format: "grid",
+    discreet: false,
   },
   {
-    value: "PUBLIC_ABOVE_SUBSCRIPTION_PLANS",
-    label: "Au-dessus de « Nos profils d'abonnement »",
-    short: "Au-dessus de Nos profils d'abonnement",
-    hint: "Juste avant la section Nos profils d'abonnement.",
+    id: "GP-PUBLIC-04",
+    label: "Accueil — avant le footer",
+    short: "Avant le footer",
+    description: "Avant le pied de page (carrousel discret).",
+    surface: "public",
+    format: "carousel",
+    discreet: false,
+  },
+  {
+    id: "GP-CLIENT-01",
+    label: "Dashboard client",
+    short: "Dashboard client",
+    description: "Vue d'ensemble client — affichage discret.",
+    surface: "client",
+    format: "banner",
+    discreet: true,
+  },
+  {
+    id: "GP-VENDOR-01",
+    label: "Dashboard vendeur",
+    short: "Dashboard vendeur",
+    description: "Vue d'ensemble vendeur — affichage discret.",
+    surface: "vendor",
+    format: "banner",
+    discreet: true,
   },
 ] as const
 
-export type PubliciteSlot = (typeof PUBLICITE_SLOTS)[number]["value"]
+export const AD_SLOT_MAP: Record<GpSlotId, AdSlotDefinition> = Object.fromEntries(
+  AD_SLOTS.map((slot) => [slot.id, slot])
+) as Record<GpSlotId, AdSlotDefinition>
 
-export const PUBLICITE_SLOT_VALUES: readonly string[] = PUBLICITE_SLOTS.map(
-  (slot) => slot.value
-)
+/** Alias historiques (ancien nommage conservé pour les imports existants). */
+export const PUBLICITE_SLOTS = AD_SLOTS
+export type PubliciteSlot = GpSlotId
+export const PUBLICITE_SLOT_VALUES: readonly string[] = AD_SLOT_IDS
+export const ALL_PUBLICITE_SLOT_VALUES: readonly string[] = AD_SLOT_IDS
 
-/** Anciens emplacements conservés en base mais plus jamais affichés. */
-const LEGACY_SLOT_LABELS: Record<string, string> = {
-  apropos: "À propos (emplacement retiré)",
-  PUBLIC_ABOVE_CURRENT_SITUATION: "Au-dessus de Situation courante (retiré)",
-  PUBLIC_ABOVE_RELIABILITY: "Au-dessus de Fiabilité des informations (retiré)",
+export function isPubliciteSlot(value: string): value is GpSlotId {
+  return (AD_SLOT_IDS as readonly string[]).includes(value)
 }
 
-export function isPubliciteSlot(value: string): value is PubliciteSlot {
-  return PUBLICITE_SLOT_VALUES.includes(value)
+export function isValidSlotId(value: string): value is GpSlotId {
+  return isPubliciteSlot(value)
+}
+
+export function isAnyPubliciteSlot(value: string): value is GpSlotId {
+  return isPubliciteSlot(value)
 }
 
 export function publiciteSlotLabel(value: string): string {
-  const slot = PUBLICITE_SLOTS.find((item) => item.value === value)
-  return slot?.label ?? LEGACY_SLOT_LABELS[value] ?? value
+  return AD_SLOT_MAP[value as GpSlotId]?.label ?? value
 }
 
 export function publiciteSlotShort(value: string): string {
-  const slot = PUBLICITE_SLOTS.find((item) => item.value === value)
-  return slot?.short ?? LEGACY_SLOT_LABELS[value] ?? value
+  return AD_SLOT_MAP[value as GpSlotId]?.short ?? value
+}
+
+export const anyPubliciteSlotShort = publiciteSlotShort
+
+export function getSlotInfo(slotId: string): AdSlotDefinition {
+  return (
+    AD_SLOT_MAP[slotId as GpSlotId] ?? {
+      id: slotId as GpSlotId,
+      label: slotId,
+      short: slotId,
+      description: "",
+      surface: "public",
+      format: "banner",
+      discreet: false,
+    }
+  )
+}
+
+export function getSlotFormat(slotId: string): AdFormat {
+  return getSlotInfo(slotId).format
+}
+
+/** Statuts d'une campagne. */
+export const PUBLICITE_STATUSES = [
+  "draft",
+  "scheduled",
+  "active",
+  "suspended",
+  "expired",
+] as const
+export const AD_CAMPAIGN_STATUSES = PUBLICITE_STATUSES
+export type PubliciteStatus = (typeof PUBLICITE_STATUSES)[number]
+export type AdCampaignStatus = PubliciteStatus
+
+/** Statuts « publiés » par l'administration (hors suspension/brouillon). */
+export function isPublishedStatus(status: string): boolean {
+  return status === "active" || status === "scheduled"
+}
+
+/** Statut calculé à partir des dates de diffusion. */
+export function computeCampaignStatus(
+  startAt: Date | string | null | undefined,
+  endAt: Date | string | null | undefined,
+  now: Date = new Date()
+): "scheduled" | "active" | "expired" {
+  const nowMs = now.getTime()
+  const startMs = startAt ? new Date(startAt).getTime() : null
+  const endMs = endAt ? new Date(endAt).getTime() : null
+  if (endMs !== null && Number.isFinite(endMs) && endMs <= nowMs) return "expired"
+  if (startMs !== null && Number.isFinite(startMs) && startMs > nowMs) return "scheduled"
+  return "active"
+}
+
+/** Types de média acceptés. */
+export const AD_MEDIA_TYPES = ["image", "video"] as const
+export type AdMediaType = (typeof AD_MEDIA_TYPES)[number]
+
+/** Tailles maximales d'import. Aucune dimension imposée. */
+export const PUBLICITE_IMAGE_MAX_BYTES = 5 * 1024 * 1024 // 5 Mo
+export const PUBLICITE_VIDEO_MAX_BYTES = 20 * 1024 * 1024 // 20 Mo
+
+export const PUBLICITE_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const
+export const PUBLICITE_VIDEO_MIME_TYPES = [
+  "video/mp4",
+  "video/webm",
+  "video/ogg",
+] as const
+
+/** Alias de compatibilité. */
+export const PUBLICITE_ACCEPTED_MIME = PUBLICITE_IMAGE_MIME_TYPES
+export const PUBLICITE_IMAGE_RECOMMENDED_MIN_BYTES = 50 * 1024
+export const PUBLICITE_IMAGE_RECOMMENDED_MAX_BYTES = 1 * 1024 * 1024
+export const PUBLICITE_ACCEPT_ATTRIBUTE =
+  "accept='image/jpeg,image/png,image/webp,video/mp4,video/webm,video/ogg'"
+
+export const AD_ACCEPTED_MIME_TYPES = [
+  ...PUBLICITE_IMAGE_MIME_TYPES,
+  ...PUBLICITE_VIDEO_MIME_TYPES,
+] as const
+
+export const AD_UPLOAD_ACCEPT = AD_ACCEPTED_MIME_TYPES.join(",")
+
+export function isImageMime(mime: string): boolean {
+  return (PUBLICITE_IMAGE_MIME_TYPES as readonly string[]).includes(mime)
+}
+
+export function isVideoMime(mime: string): boolean {
+  return (PUBLICITE_VIDEO_MIME_TYPES as readonly string[]).includes(mime)
+}
+
+/** URL de redirection : http(s) publiques uniquement, pas de protocoles dangereux. */
+export const DANGEROUS_PROTOCOLS = [
+  "javascript:",
+  "data:",
+  "vbscript:",
+  "file:",
+  "blob:",
+] as const
+
+function isPrivateHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal")
+  ) {
+    return true
+  }
+  if (host.startsWith("127.") || host === "::1" || host === "[::1]") return true
+  if (host.startsWith("10.") || host.startsWith("192.168.")) return true
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true
+  if (host.startsWith("169.254.")) return true
+  return false
 }
 
 /**
- * Recommandations d'image selon le mode et le slot.
- * Utilisé pour guider l'admin avant l'import.
+ * Valide une URL de redirection publicitaire.
+ * Retourne null si valide, un message d'erreur sinon.
  */
-export interface ImageRecommendation {
-  dimensions: string
-  ratio: string
-  description: string
-  minWidth: number
-  minHeight: number
-}
-
-/** Largeur obligatoire de l'image publicitaire (pixels). */
-export const PUBLICITE_IMAGE_WIDTH = 1200
-
-/** Hauteur obligatoire de l'image publicitaire (pixels). */
-export const PUBLICITE_IMAGE_HEIGHT = 150
-
-/** Ratio obligatoire de l'image publicitaire. */
-export const PUBLICITE_IMAGE_RATIO = "8:1"
-
-/** Poids recommandé minimum (octets). */
-export const PUBLICITE_IMAGE_RECOMMENDED_MIN_BYTES = 100 * 1024
-
-/** Poids recommandé maximum (octets). */
-export const PUBLICITE_IMAGE_RECOMMENDED_MAX_BYTES = 500 * 1024
-
-export function getImageRecommendation(mode: "composed" | "full_banner", slot: PubliciteSlot): ImageRecommendation {
-  // Toutes les publicités utilisent le même format horizontal 1200 × 150 (ratio 8:1),
-  // quel que soit le mode ou l'emplacement.
-  return {
-    dimensions: `${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px`,
-    ratio: PUBLICITE_IMAGE_RATIO,
-    description: `Bannière horizontale obligatoire de ${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px (ratio ${PUBLICITE_IMAGE_RATIO}). Poids recommandé : 100–500 Ko. Maximum : 1 Mo.`,
-    minWidth: PUBLICITE_IMAGE_WIDTH,
-    minHeight: PUBLICITE_IMAGE_HEIGHT,
-  }
-}
-
-/** Validation stricte d'URL — partagée client/serveur. */
-export const DANGEROUS_PROTOCOLS = ["javascript:", "data:", "vbscript:", "file:", "blob:"] as const
-
 export function validatePubliciteUrl(url: string | null | undefined): string | null {
-  if (!url || url.trim() === "") return null
+  if (url == null || url.trim() === "") return null
+  const trimmed = url.trim()
+  if (trimmed.length > 2048) return "URL trop longue"
   try {
-    const parsed = new URL(url.trim())
-    if (DANGEROUS_PROTOCOLS.some((p) => parsed.protocol.startsWith(p.replace(":", "")))) {
+    const parsed = new URL(trimmed)
+    if (
+      DANGEROUS_PROTOCOLS.some((p) =>
+        parsed.protocol.toLowerCase().startsWith(p.replace(":", ""))
+      )
+    ) {
       return "Protocole non autorisé (javascript:, data:, etc.)"
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return "Seuls les protocoles http:// et https:// sont acceptés"
     }
-    if (!parsed.hostname || parsed.hostname === "localhost" || parsed.hostname.startsWith("127.") || parsed.hostname.startsWith("192.168.") || parsed.hostname.startsWith("10.")) {
-      return "Nom de domaine invalide (localhost et IPs privées refusées)"
+    if (!parsed.hostname || isPrivateHostname(parsed.hostname)) {
+      return "Nom de domaine invalide (localhost et adresses privées refusées)"
     }
     return null
   } catch {
@@ -126,214 +272,121 @@ export function validatePubliciteUrl(url: string | null | undefined): string | n
   }
 }
 
-/** Validation de l'image (taille, type) — côté client. */
-export function validatePubliciteImageFile(file: File): string | null {
-  const acceptedTypes = ["image/jpeg", "image/png", "image/webp"]
-  if (!acceptedTypes.includes(file.type)) {
-    return "Format non pris en charge. Formats acceptés : JPG, PNG, WebP."
-  }
-  if (file.size > PUBLICITE_IMAGE_MAX_BYTES) {
-    return `L'image dépasse 1 Mo (${formatBytes(file.size)}). Poids maximum : 1 Mo.`
-  }
-  return null
+/** URL sûre à rendre dans un lien (null si invalide/dangereuse). */
+export function sanitizeCampaignUrl(url: string | null | undefined): string | null {
+  if (!url) return null
+  const trimmed = url.trim()
+  return validatePubliciteUrl(trimmed) === null ? trimmed : null
 }
 
-/** Validation des dimensions image — warning seulement (Promise). */
-export function validatePubliciteImageDimensions(file: File): Promise<{ warning: string | null; width: number; height: number }> {
-  return new Promise((resolve) => {
-    if (typeof window === "undefined") {
-      resolve({ warning: null, width: 0, height: 0 })
-      return
-    }
-    const img = new window.Image()
-    img.onload = () => {
-      const { width, height } = img
-      let warning: string | null = null
-      if (width < 200 || height < 200) {
-        warning = `Dimensions trop petites (${width}×${height}px). Minimum recommandé : 200×200px.`
-      }
-      resolve({ warning, width, height })
-    }
-    img.onerror = () => resolve({ warning: "Impossible de lire les dimensions de l'image", width: 0, height: 0 })
-    img.src = URL.createObjectURL(file)
-  })
-}
-
-/** Validation stricte des dimensions image — côté client.
- * Vérifie que l'image a EXACTEMENT les dimensions requises (1200 × 200).
- * Aucun redimensionnement automatique n'est appliqué.
+/**
+ * Valide le chemin/URL d'un média importé.
+ * Accepte : URL http(s), chemin local `/uploads/publicite/...`, ou data-URL
+ * d'image (héritage). Refuse tout le reste.
  */
-export function validatePubliciteImageDimensionsStrict(file: File): Promise<{ ok: boolean; width: number; height: number; error: string | null }> {
-  return new Promise((resolve) => {
-    if (typeof window === "undefined") {
-      resolve({ ok: false, width: 0, height: 0, error: "Impossible de valider les dimensions côté serveur" })
-      return
+export function validateMediaValue(
+  value: string | null | undefined,
+  mediaType: AdMediaType = "image"
+): string | null {
+  if (value == null || value.trim() === "") {
+    return "Un visuel est requis"
+  }
+  const trimmed = value.trim()
+  if (trimmed.startsWith("/uploads/publicite/")) {
+    // Pas de traversée de chemin ni de caractères de contrôle.
+    if (trimmed.includes("..") || /[\\\0-\x1f]/.test(trimmed)) {
+      return "Chemin de média invalide"
     }
-    const img = new window.Image()
-    img.onload = () => {
-      const { width, height } = img
-      if (width !== PUBLICITE_IMAGE_WIDTH || height !== PUBLICITE_IMAGE_HEIGHT) {
-        resolve({
-          ok: false,
-          width,
-          height,
-          error: `Dimensions invalides : ${width}×${height}px. Dimensions obligatoires : ${PUBLICITE_IMAGE_WIDTH} × ${PUBLICITE_IMAGE_HEIGHT} px (ratio ${PUBLICITE_IMAGE_RATIO}).`,
-        })
-        return
+    return null
+  }
+  if (trimmed.startsWith("data:")) {
+    if (mediaType === "video") return "Les vidéos ne peuvent pas être intégrées en data-URL"
+    return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+      ? null
+      : "Data-URL d'image invalide"
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return "URL de média invalide"
       }
-      resolve({ ok: true, width, height, error: null })
+      return null
+    } catch {
+      return "URL de média invalide"
     }
-    img.onerror = () => resolve({ ok: false, width: 0, height: 0, error: "Impossible de lire les dimensions de l'image" })
-    img.src = URL.createObjectURL(file)
-  })
+  }
+  return "URL de média invalide"
 }
 
-/** Validation du texte de description d'une publicité. */
-export function validatePubliciteDescription(
-  description: string | null | undefined
-): string | null {
-  if (description == null || description.trim() === "") {
+export function inferMediaType(value: string | null | undefined): AdMediaType {
+  if (!value) return "image"
+  return /\.(mp4|webm|ogg)(\?|#|$)/i.test(value) ? "video" : "image"
+}
+
+/** Validation d'un fichier média côté client. */
+export function validateMediaFile(file: File): string | null {
+  if (!file || file.size === 0) return "Fichier vide"
+  if (isImageMime(file.type)) {
+    if (file.size > PUBLICITE_IMAGE_MAX_BYTES) {
+      return `L'image dépasse ${formatBytes(PUBLICITE_IMAGE_MAX_BYTES)}.`
+    }
     return null
   }
-  if (typeof description !== "string") {
-    return "La description doit être une chaîne de caractères"
-  }
-  if (description.trim().length > 500) {
-    return "La description ne doit pas dépasser 500 caractères"
-  }
-  return null
-}
-
-/** Validation de l'ordre d'affichage d'une publicité. */
-export function validatePubliciteDisplayOrder(
-  displayOrder: number | null | undefined
-): string | null {
-  if (displayOrder == null || displayOrder === undefined) {
+  if (isVideoMime(file.type)) {
+    if (file.size > PUBLICITE_VIDEO_MAX_BYTES) {
+      return `La vidéo dépasse ${formatBytes(PUBLICITE_VIDEO_MAX_BYTES)}.`
+    }
     return null
   }
-  if (typeof displayOrder !== "number") {
-    return "L'ordre d'affichage doit être un nombre"
-  }
-  if (!Number.isInteger(displayOrder)) {
-    return "L'ordre d'affichage doit être un entier"
-  }
-  if (displayOrder < 1) {
-    return "L'ordre d'affichage doit être supérieur ou égal à 1"
-  }
-  return null
+  return "Format non pris en charge. Images : JPEG, PNG, WebP. Vidéos : MP4, WebM, OGG."
 }
 
-/** Validation de la durée d'affichage d'une publicité (en secondes). */
-export function validatePubliciteDuration(
-  duration: number | null | undefined
-): string | null {
-  if (duration == null || duration === undefined) {
-    return null
-  }
-  if (typeof duration !== "number") {
-    return "La durée doit être un nombre"
-  }
-  if (!Number.isInteger(duration)) {
-    return "La durée doit être un entier"
-  }
-  if (duration < 1) {
-    return "La durée doit être supérieure ou égale à 1 seconde"
-  }
-  if (duration > 60) {
-    return "La durée ne doit pas dépasser 60 secondes"
-  }
-  return null
+/** Alias de compatibilité : aucune contrainte de dimensions n'est imposée. */
+export function validatePubliciteImageFile(file: File): string | null {
+  return validateMediaFile(file)
 }
 
-/** Validation de l'image d'une publicité. */
-export function validatePubliciteImage(
-  image: string | null | undefined
-): string | null {
-  if (image == null || image === "") {
-    return null
-  }
-  if (typeof image !== "string") {
-    return "L'image doit être une chaîne de caractères"
-  }
-  if (!image.startsWith("http://") && !image.startsWith("https://")) {
-    return "L'image doit être une URL valide (http:// ou https://)"
-  }
-  return null
+export interface ImageRecommendation {
+  dimensions: string
+  ratio: string
+  description: string
 }
 
-/** Validation de la priorité d'une publicité. */
-export function validatePublicitePriority(
-  priority: number | null | undefined
-): string | null {
-  if (priority == null || priority === undefined) {
-    return null
+/** Recommandations indicatives (jamais bloquantes). */
+export function getImageRecommendation(
+  slot: string = "GP-PUBLIC-01"
+): ImageRecommendation {
+  const format = getSlotFormat(slot)
+  if (format === "card") {
+    return {
+      dimensions: "Format libre (recommandé 1200 × 900 px)",
+      ratio: "4:3 conseillé",
+      description:
+        "Carte promotionnelle : le visuel est affiché en entier, sans recadrage forcé.",
+    }
   }
-  if (typeof priority !== "number") {
-    return "La priorité doit être un nombre"
+  if (format === "grid") {
+    return {
+      dimensions: "Format libre (recommandé 1200 × 900 px)",
+      ratio: "4:3 ou 1:1 conseillé",
+      description:
+        "Grille asymétrique : le visuel est affiché en entier, sans recadrage forcé.",
+    }
   }
-  if (!Number.isInteger(priority)) {
-    return "La priorité doit être un entier"
+  return {
+    dimensions: "Format libre (recommandé 1600 × 400 px)",
+    ratio: "Large conseillé",
+    description:
+      "Bannière horizontale responsive : le visuel est affiché en entier, sans recadrage forcé. Aucune dimension n'est imposée.",
   }
-  if (priority < 1) {
-    return "La priorité doit être supérieure ou égale à 1"
-  }
-  if (priority > 10) {
-    return "La priorité ne doit pas dépasser 10"
-  }
-  return null
 }
 
-/** Validation du titre d'une publicité. */
-export function validatePubliciteTitle(
-  title: string | null | undefined
-): string | null {
-  if (title == null || title === "") {
-    return null
-  }
-  if (typeof title !== "string") {
-    return "Le titre doit être une chaîne de caractères"
-  }
-  if (title.trim().length < 1) {
-    return "Le titre ne peut pas être vide"
-  }
-  if (title.trim().length > 60) {
-    return "Le titre ne doit pas dépasser 60 caractères"
-  }
-  return null
-}
-
-/** Statuts possibles pour une publicité. */
-export const PUBLICITE_STATUSES = ["draft", "active", "scheduled", "suspended", "expired"] as const
-
-export type PubliciteStatus = (typeof PUBLICITE_STATUSES)[number]
-
-/** Limites de durée d'affichage (secondes). */
-export const PUBLICITE_DURATION_MIN = 5
-export const PUBLICITE_DURATION_MAX = 30
-export const PUBLICITE_DURATION_DEFAULT = 8
-
-/** Limites de priorité. */
-export const PUBLICITE_PRIORITY_MIN = 0
-export const PUBLICITE_PRIORITY_MAX = 100
-
-/** Limites d'ordre d'affichage. */
-export const PUBLICITE_DISPLAY_ORDER_MIN = 0
-export const PUBLICITE_DISPLAY_ORDER_MAX = 1000
-
-/** Taille maximale d'image autorisée (1 Mo). */
-export const PUBLICITE_IMAGE_MAX_BYTES = 1024 * 1024
-
-/** Formats d'image acceptés. */
-export const PUBLICITE_ACCEPTED_MIME = ["image/jpeg", "image/png", "image/webp"]
-
-/** Attribut d'acceptation pour les champs file input. */
-export const PUBLICITE_ACCEPT_ATTRIBUTE = "accept='image/jpeg,image/png,image/webp'"
-
-/** Formatage de la taille d'un fichier en lecture humaine. */
-export function formatBytes(bytes: number, decimals: number = 2): string {
-  if (!+bytes) return '0 Byte';
+/** Formatage lisible d'une taille en octets. */
+export function formatBytes(bytes: number, decimals = 0): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 Octet"
   const k = 1024
-  const sizes = ['Octets', 'Ko', 'Mo', 'Go']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return Math.round(bytes / Math.pow(k, i)) + ' ' + sizes[i]
+  const sizes = ["Octets", "Ko", "Mo", "Go"]
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1)
+  return `${(bytes / Math.pow(k, i)).toFixed(decimals)} ${sizes[i]}`
 }

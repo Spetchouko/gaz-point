@@ -16,10 +16,7 @@ export function Hero() {
       {/* Image de fond avec aspect-ratio réservé pour éviter CLS */}
       <div
         className="absolute inset-0 bg-cover bg-center bg-no-repeat"
-        style={{
-          backgroundImage: 'url("/brand/hero.webp")',
-          aspectRatio: "16 / 9",
-        }}
+        style={{ backgroundImage: 'url("/brand/hero.webp")' }}
         aria-hidden="true"
       />
 

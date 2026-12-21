@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useDebouncedValue } from "@/lib/use-debounced-value"
 import Link from "next/link"
 import { Search, Calendar, AlertCircle, ArrowLeft, Package, Truck, User, Clock, Trash2 } from "lucide-react"
@@ -67,6 +67,20 @@ const statusVariant = (status: string) => {
   }
 }
 
+function SkeletonRow() {
+  return (
+    <tr className="border-b animate-pulse">
+      <td className="py-3 px-4"><div className="h-4 w-24 rounded bg-muted" /></td>
+      <td className="py-3 px-4"><div className="h-4 w-32 rounded bg-muted" /></td>
+      <td className="py-3 px-4"><div className="h-4 w-24 rounded bg-muted" /></td>
+      <td className="py-3 px-4"><div className="h-4 w-32 rounded bg-muted" /></td>
+      <td className="py-3 px-4"><div className="h-5 w-16 rounded-full bg-muted" /></td>
+      <td className="py-3 px-4"><div className="h-4 w-24 rounded bg-muted" /></td>
+      <td className="py-3 px-4 text-right"><div className="h-4 w-20 rounded bg-muted" /></td>
+    </tr>
+  )
+}
+
 export default function AdminReservationsPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all")
   const [searchQuery, setSearchQuery] = useState("")
@@ -78,40 +92,52 @@ export default function AdminReservationsPage() {
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState<TablePaginationData>({ page: 1, pageSize: 50, total: 0, totalPages: 1 })
 
-  useEffect(() => {
-    let cancelled = false
-    async function loadReservations() {
-      try {
-        setLoading(true)
-        const params = new URLSearchParams()
-        if (filterStatus !== "all") params.set("status", filterStatus)
-        if (debouncedSearch) params.set("search", debouncedSearch)
-        params.set("page", String(page))
-        params.set("pageSize", "50")
+  const abortControllerRef = useRef<AbortController | null>(null)
 
-        const res = await fetch(`/api/admin/reservations?${params.toString()}`, {
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-          credentials: "include",
-        })
-        if (!res.ok) throw new Error("Impossible de charger les réservations")
-        const data = await res.json()
-        if (!cancelled) {
-          setReservations(data.reservations ?? [])
-          setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
-          setError(null)
-        }
-      } catch {
-        if (!cancelled) setError("Impossible de charger les réservations")
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
+  const loadReservations = useCallback(async () => {
+    // Annuler la requête précédente
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
     }
-    loadReservations()
-    return () => {
-      cancelled = true
+    abortControllerRef.current = new AbortController()
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      const params = new URLSearchParams()
+      if (filterStatus !== "all") params.set("status", filterStatus)
+      if (debouncedSearch) params.set("search", debouncedSearch)
+      params.set("page", String(page))
+      params.set("pageSize", "50")
+
+      const res = await fetch(`/api/admin/reservations?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        credentials: "include",
+        signal: abortControllerRef.current.signal,
+      })
+      if (!res.ok) throw new Error("Impossible de charger les réservations")
+      const data = await res.json()
+      setReservations(data.reservations ?? [])
+      setPagination(data.pagination ?? { page, pageSize: 50, total: 0, totalPages: 1 })
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return
+      setError(err instanceof Error ? err.message : "Impossible de charger les réservations")
+      console.error("[admin/reservations] load error:", err)
+    } finally {
+      setLoading(false)
     }
   }, [filterStatus, debouncedSearch, page])
+
+  useEffect(() => {
+    loadReservations()
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+    }
+  }, [loadReservations])
 
   const updateStatus = async (id: string, status: string) => {
     setSaving((prev) => new Set([...prev, id]))
@@ -160,19 +186,6 @@ export default function AdminReservationsPage() {
     }
   }
 
-  const filteredReservations = reservations.filter((r) => {
-    if (debouncedSearch) {
-      const q = debouncedSearch.toLowerCase()
-      return (
-        r.reservationCode.toLowerCase().includes(q) ||
-        r.clientName.toLowerCase().includes(q) ||
-        r.pointName?.toLowerCase().includes(q) ||
-        r.brand.toLowerCase().includes(q)
-      )
-    }
-    return true
-  })
-
   const formatDate = (dateString: string | null) => {
     if (!dateString) return "—"
     return new Date(dateString).toLocaleDateString("fr-FR", {
@@ -181,16 +194,9 @@ export default function AdminReservationsPage() {
     })
   }
 
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-12">
-        <Spinner size="lg" />
-      </div>
-    )
-  }
-
   return (
     <div className="space-y-6">
+      {/* En-tête toujours visible, même pendant le chargement */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight">Gestion des réservations</h1>
         <Link href="/dashboard/admin">
@@ -225,9 +231,10 @@ export default function AdminReservationsPage() {
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setPage(1) }}
                 className="pl-10"
+                disabled={loading}
               />
             </div>
-            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }}>
+            <Select value={filterStatus} onValueChange={(value) => { setFilterStatus(value ?? "all"); setPage(1) }} disabled={loading}>
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Tous les statuts" />
               </SelectTrigger>
@@ -256,14 +263,18 @@ export default function AdminReservationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredReservations.length === 0 ? (
+                {loading ? (
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <SkeletonRow key={i} />
+                  ))
+                ) : reservations.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-muted-foreground">
                       Aucune réservation trouvée
                     </td>
                   </tr>
                 ) : (
-                  filteredReservations.map((r) => (
+                  reservations.map((r) => (
                     <tr key={r.id} className="border-b">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
@@ -312,7 +323,7 @@ export default function AdminReservationsPage() {
                           <Select
                             value={r.status}
                             onValueChange={(value) => updateStatus(r.id, value ?? r.status)}
-                            disabled={saving.has(r.id)}
+                            disabled={saving.has(r.id) || loading}
                           >
                             <SelectTrigger className="w-[130px]">
                               <SelectValue placeholder={statusLabel(r.status)} />
@@ -327,7 +338,7 @@ export default function AdminReservationsPage() {
                           <Button
                             size="xs"
                             variant="destructive"
-                            disabled={saving.has(r.id)}
+                            disabled={saving.has(r.id) || loading}
                             onClick={() => deleteReservation(r.id, r.reservationCode)}
                           >
                             <Trash2 className="size-3.5" aria-hidden />

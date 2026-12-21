@@ -1,91 +1,88 @@
 import { NextRequest, NextResponse } from "next/server"
+import { randomUUID } from "node:crypto"
 import { db } from "@/db"
-import { publicite, adminAction } from "@/db/schema"
-import { eq, desc, ilike, or, and, count } from "drizzle-orm"
+import { adCampaign, adminAction } from "@/db/schema"
+import { and, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
-import { z } from "zod"
 import { invalidatePubliciteCache } from "@/lib/publicite"
 import {
-  PUBLICITE_SLOT_VALUES,
-  validatePubliciteUrl,
-  PUBLICITE_STATUSES,
+  AD_CAMPAIGN_STATUSES,
+  computeCampaignStatus,
+  inferMediaType,
+  isAnyPubliciteSlot,
 } from "@/lib/publicite-config"
+import { campaignCreateSchema } from "@/lib/publicite-validation"
+
+const MAX_PAGE_SIZE = 100
 
 /**
- * Schéma de validation complet pour le formulaire de création d'annonce.
- * Inclut tous les champs des deux modes.
+ * Filtre SQL sur le statut effectif calculé à partir des dates de diffusion.
+ * Permet à la liste admin de rester exacte même entre deux exécutions du cron.
  */
-const publiciteFormSchema = z.object({
-  // Champs communs
-  title: z.string().max(60).nullable().optional(),
-  description: z.string().max(160).nullable().optional(),
-  image: z.string().nullable().optional(),
-  linkUrl: z.string().nullable().optional().refine((val) => !val || validatePubliciteUrl(val) === null, {
-    message: "URL invalide ou protocole non autorisé",
-  }),
-  slot: z.enum(PUBLICITE_SLOT_VALUES as [string, ...string[]]),
-  startAt: z.string().nullable().optional(),
-  endAt: z.string().nullable().optional(),
-  duration: z.number().int().min(5).max(30).nullable().optional(),
-  priority: z.number().int().min(0).max(100).nullable().optional(),
-  mode: z.enum(["composed", "full_banner"]),
-  status: z.enum(PUBLICITE_STATUSES).optional(),
-  // Mode composed - Positionnement titre
-  titleHAlign: z.enum(["left", "center", "right"]).default("left"),
-  titleVAlign: z.enum(["top", "middle", "bottom"]).default("top"),
-  titleFontSize: z.number().int().min(12).max(48).default(28),
-  titleColor: z.string().default("#FFFFFF"),
-  titleVisible: z.boolean().default(true),
-  // Mode composed - Positionnement description
-  descHAlign: z.enum(["left", "center", "right"]).default("left"),
-  descVAlign: z.enum(["top", "middle", "bottom"]).default("bottom"),
-  descFontSize: z.number().int().min(10).max(32).default(18),
-  descColor: z.string().default("#FFFFFF"),
-  descVisible: z.boolean().default(true),
-  // Mode composed - Bouton CTA
-  ctaText: z.string().max(30).default("En savoir plus"),
-  ctaHAlign: z.enum(["left", "center", "right"]).default("left"),
-  ctaVAlign: z.enum(["top", "middle", "bottom"]).default("bottom"),
-  ctaBgColor: z.string().default("#22C55E"),
-  ctaTextColor: z.string().default("#FFFFFF"),
-  ctaVisible: z.boolean().default(true),
-  // Mode composed - Global
-  backgroundOverlay: z.string().default("rgba(0,0,0,0.35)"),
-  imageFit: z.enum(["cover", "contain"]).default("cover"),
-  // Compatibilité anciens champs
-  textAlign: z.enum(["left", "center", "right"]).default("left"),
-  textColor: z.string().default("#FFFFFF"),
-  titlePosition: z.string().default("top-left"),
-  descriptionPosition: z.string().default("bottom-left"),
-  // Mode full_banner
-  campaignName: z.string().max(60).nullable().optional(),
-}).refine((data) => {
-  // Validation croisée : si composed, title requis ; si full_banner, campaignName requis
-  if (data.mode === "composed" && (!data.title || !data.title.trim())) {
-    return false
+function effectiveStatusWhere(status: string, now: Date): SQL {
+  if (status === "draft") return eq(adCampaign.status, "draft")
+  if (status === "suspended") return eq(adCampaign.status, "suspended")
+  const published = inArray(adCampaign.status, ["active", "scheduled"])
+  if (status === "expired") {
+    return or(
+      eq(adCampaign.status, "expired"),
+      and(published, isNotNull(adCampaign.endAt), lte(adCampaign.endAt, now))
+    ) as SQL
   }
-  if (data.mode === "full_banner" && (!data.campaignName || !data.campaignName?.trim())) {
-    return false
+  if (status === "active") {
+    return and(
+      published,
+      or(isNull(adCampaign.startAt), lte(adCampaign.startAt, now)),
+      or(isNull(adCampaign.endAt), gt(adCampaign.endAt, now))
+    ) as SQL
   }
-  // Validation croisée : date de fin doit être postérieure à la date de début
-  if (data.startAt && data.endAt) {
-    const startMs = new Date(data.startAt).getTime()
-    const endMs = new Date(data.endAt).getTime()
-    if (endMs <= startMs) {
-      return false
-    }
-  }
-  return true
-}, {
-  message: "La date de fin doit être postérieure à la date de début",
-  path: ["endAt"],
-})
+  // scheduled
+  return and(
+    published,
+    isNotNull(adCampaign.startAt),
+    gt(adCampaign.startAt, now),
+    or(isNull(adCampaign.endAt), gt(adCampaign.endAt, now))
+  ) as SQL
+}
 
-type PubliciteFormValues = z.infer<typeof publiciteFormSchema>
+function effectiveStatus(
+  storedStatus: string,
+  startAt: Date | null,
+  endAt: Date | null,
+  now: Date
+) {
+  if (storedStatus === "suspended" || storedStatus === "draft") {
+    return storedStatus
+  }
+  return computeCampaignStatus(startAt, endAt, now)
+}
+
+async function logAdminAction(input: {
+  adminId: string
+  targetId: string
+  action: string
+  details: unknown
+}) {
+  try {
+    await db.insert(adminAction).values({
+      id: randomUUID(),
+      adminId: input.adminId,
+      targetType: "publicite",
+      targetId: input.targetId,
+      action: input.action,
+      details: JSON.stringify(input.details),
+      ipAddress: null,
+      userAgent: null,
+    })
+  } catch (error) {
+    console.warn("[admin/publicite] audit log ignoré:", error instanceof Error ? error.message : error)
+  }
+}
 
 /**
  * GET /api/admin/publicite
- * Liste les annonces avec filtres (statut, emplacement, recherche).
+ * Liste paginée des campagnes avec filtres statut / emplacement / recherche
+ * et compteurs réels d'impressions / clics.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -95,65 +92,89 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url)
-    const page = parseInt(searchParams.get("page") ?? "1", 10) || 1
-    const pageSize = parseInt(searchParams.get("pageSize") ?? "20", 10) || 1
-    const search = searchParams.get("search") ?? ""
+    const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1)
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "20", 10) || 20)
+    )
+    const search = (searchParams.get("search") ?? "").trim().slice(0, 100)
     const status = searchParams.get("status") ?? ""
     const slot = searchParams.get("slot") ?? ""
 
-    const conditions = []
+    if (status && !(AD_CAMPAIGN_STATUSES as readonly string[]).includes(status)) {
+      return NextResponse.json({ error: "Statut invalide" }, { status: 400 })
+    }
+    if (slot && !isAnyPubliciteSlot(slot)) {
+      return NextResponse.json({ error: "Slot publicitaire invalide" }, { status: 400 })
+    }
 
+    const now = new Date()
+    const conditions: SQL[] = []
     if (search) {
+      const pattern = `%${search}%`
       conditions.push(
-        or(ilike(publicite.title, `%${search}%`), ilike(publicite.description, `%${search}%`))
+        or(ilike(adCampaign.id, pattern), ilike(adCampaign.linkUrl, pattern)) as SQL
       )
     }
-    if (status) {
-      conditions.push(eq(publicite.status, status))
-    }
-    if (slot) {
-      conditions.push(eq(publicite.slot, slot))
-    }
+    if (status) conditions.push(effectiveStatusWhere(status, now))
+    if (slot) conditions.push(sql`${adCampaign.slotIds} && ARRAY[${slot}]::text[]`)
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
     const [totalResult] = await db
       .select({ count: count() })
-      .from(publicite)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .catch(() => [{ count: 0 }])
-
-    const total = totalResult.count ?? 0
-
-    const includeImage = searchParams.get("includeImage") === "1"
+      .from(adCampaign)
+      .where(whereClause)
+    const total = Number(totalResult?.count ?? 0)
 
     const items = await db
       .select({
-        id: publicite.id,
-        title: publicite.title,
-        description: publicite.description,
-        slot: publicite.slot,
-        status: publicite.status,
-        startAt: publicite.startAt,
-        endAt: publicite.endAt,
-        duration: publicite.duration,
-        mode: publicite.mode,
-        priority: publicite.priority,
-        displayOrder: publicite.displayOrder,
-        ...(includeImage ? { image: publicite.image } : {}),
+        id: adCampaign.id,
+        image: adCampaign.image,
+        mediaType: adCampaign.mediaType,
+        linkUrl: adCampaign.linkUrl,
+        slotIds: adCampaign.slotIds,
+        status: adCampaign.status,
+        mode: adCampaign.mode,
+        priority: adCampaign.priority,
+        displayOrder: adCampaign.displayOrder,
+        startAt: adCampaign.startAt,
+        endAt: adCampaign.endAt,
+        createdAt: adCampaign.createdAt,
+        updatedAt: adCampaign.updatedAt,
+        impressions: sql<number>`(
+          select count(*)::int from publicite_event e
+          where e.publicite_id = ${adCampaign.id} and e.event_type = 'impression'
+        )`,
+        clicks: sql<number>`(
+          select count(*)::int from publicite_event e
+          where e.publicite_id = ${adCampaign.id} and e.event_type = 'click'
+        )`,
       })
-      .from(publicite)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(publicite.createdAt))
-      .limit(Math.max(pageSize, 1))
+      .from(adCampaign)
+      .where(whereClause)
+      .orderBy(desc(adCampaign.createdAt))
+      .limit(pageSize)
       .offset((page - 1) * pageSize)
 
     return NextResponse.json({
-      publicites: items,
-      pagination: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) },
+      publicites: items.map((item) => ({
+        ...item,
+        status: effectiveStatus(item.status, item.startAt, item.endAt, now),
+        impressions: Number(item.impressions ?? 0),
+        clicks: Number(item.clicks ?? 0),
+      })),
+      pagination: {
+        total,
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      },
     })
   } catch (err) {
     console.error("[admin/publicite GET] error:", err)
     return NextResponse.json(
-      { error: "Erreur lors de la récupération des annonces" },
+      { error: "Erreur lors de la récupération des campagnes" },
       { status: 500 }
     )
   }
@@ -161,7 +182,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/admin/publicite
- * Crée une annonce publicitaire avec tous les champs.
+ * Crée une campagne : visuel (image/vidéo), un ou plusieurs slots,
+ * URL de redirection, dates de début/fin. Aucun titre ni texte requis.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -169,394 +191,80 @@ export async function POST(req: NextRequest) {
     if (!staff) {
       return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
     }
-    const admin = staff.user
 
-    const body = (await req.json().catch(() => null)) as PubliciteFormValues | null
-
-    if (!body) {
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
     }
 
-    // Validation avec Zod
-    const result = publiciteFormSchema.safeParse(body)
-    if (!result.success) {
+    const parsed = campaignCreateSchema.safeParse(body)
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Données invalides", details: result.error.format() },
+        {
+          error: "Données invalides",
+          details: parsed.error.flatten().fieldErrors,
+        },
         { status: 400 }
       )
     }
 
-    const values = result.data
+    const values = parsed.data
+    const now = new Date()
+    const startAt = values.startAt ? new Date(values.startAt) : null
+    const endAt = values.endAt ? new Date(values.endAt) : null
+    const mediaType = values.mediaType ?? inferMediaType(values.image ?? "")
+    const status = computeCampaignStatus(startAt, endAt, now)
+    const id = randomUUID()
 
-    // RÈGLE MÉTIER : une publicité nouvellement créée doit avoir une image
-    if (!values.image || values.image === "") {
-      return NextResponse.json(
-        { error: "Une image est requise pour créer une publicité" },
-        { status: 400 }
-      )
-    }
-
-    // Déduire le statut effectif si non fourni
-    let status: string
-    if (values.status) {
-      status = values.status
-    } else {
-      const now = new Date()
-      const startMs = values.startAt ? new Date(values.startAt).getTime() : 0
-      const endMs = values.endAt ? new Date(values.endAt).getTime() : 0
-      const nowMs = now.getTime()
-      if (startMs > nowMs) status = "scheduled"
-      else if (endMs > 0 && endMs <= nowMs) status = "expired"
-      else status = "active"
-    }
-
-    // RÈGLE MÉTIER : maximum 4 publicités actives simultanément par slot
-    if (status === "active") {
-      const [activeCountRow] = await db
-        .select({ count: count() })
-        .from(publicite)
-        .where(
-          and(
-            eq(publicite.slot, values.slot),
-            eq(publicite.status, "active")
-          )
-        )
-      const activeCount = Number(activeCountRow?.count ?? 0)
-      if (activeCount >= 4) {
-        return NextResponse.json(
-          {
-            error: "Limite de publicités actives atteinte",
-            details: `Le slot "${values.slot}" compte déjà 4 publicités actives. Mettez-en une en pause ou supprimez-en une avant d'en publier une nouvelle.`,
-          },
-          { status: 400 }
-        )
-      }
-    }
-
-    // Validation mode full_banner : campaignName requis
-    if (values.mode === "full_banner" && (!values.campaignName || !values.campaignName.trim())) {
-      return NextResponse.json({ error: "Le nom de la campagne est requis en mode bannière complète" }, { status: 400 })
-    }
-
-    const id = crypto.randomUUID()
-
-    // Préparer les données d'insertion selon le mode
-    const insertData: Record<string, unknown> = {
+    await db.insert(adCampaign).values({
       id,
-      title: values.mode === "full_banner" ? (values.campaignName ?? "") : (values.title ?? ""),
-      description: values.mode === "composed" ? values.description : null,
-      image: values.image ?? null,
-      linkUrl: values.linkUrl ?? null,
-      slot: values.slot,
+      title: null,
+      image: (values.image ?? "").trim(),
+      mediaType,
+      linkUrl: values.linkUrl,
+      slotIds: values.slotIds,
+      startAt,
+      endAt,
       status,
-      startAt: values.startAt ? new Date(values.startAt) : null,
-      endAt: values.endAt ? new Date(values.endAt) : null,
-      duration: values.mode === "composed" ? (values.duration ?? 8) : null,
-      priority: values.priority ?? 0,
+      mode: "full_banner",
+      priority: 0,
       displayOrder: 0,
-      mode: values.mode,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }
+      createdAt: now,
+      updatedAt: now,
+    })
 
-    // Champs mode composed - Nouveaux champs de positionnement
-    if (values.mode === "composed") {
-      insertData.titleHAlign = values.titleHAlign
-      insertData.titleVAlign = values.titleVAlign
-      insertData.titleFontSize = values.titleFontSize
-      insertData.titleColor = values.titleColor
-      insertData.titleVisible = values.titleVisible
-      insertData.descHAlign = values.descHAlign
-      insertData.descVAlign = values.descVAlign
-      insertData.descFontSize = values.descFontSize
-      insertData.descColor = values.descColor
-      insertData.descVisible = values.descVisible
-      insertData.ctaText = values.ctaText
-      insertData.ctaHAlign = values.ctaHAlign
-      insertData.ctaVAlign = values.ctaVAlign
-      insertData.ctaBgColor = values.ctaBgColor
-      insertData.ctaTextColor = values.ctaTextColor
-      insertData.ctaVisible = values.ctaVisible
-      insertData.backgroundOverlay = values.backgroundOverlay
-      insertData.imageFit = values.imageFit
-      // Compatibilité anciens champs
-      insertData.textAlign = values.textAlign
-      insertData.textColor = values.textColor
-      insertData.titlePosition = values.titlePosition
-      insertData.descriptionPosition = values.descriptionPosition
-    }
-
-    // Champs mode full_banner
-    if (values.mode === "full_banner") {
-      insertData.campaignName = values.campaignName ?? values.title
-    }
-
-    await db.insert(publicite).values(insertData as unknown as typeof publicite.$inferInsert)
-
-    // Invalider le cache publicités
     await invalidatePubliciteCache()
-
-    // Traçabilité
-    try {
-      await db.insert(adminAction).values({
-        id: crypto.randomUUID(),
-        adminId: admin.id,
-        targetType: "publicite",
-        targetId: id,
-        action: "create",
-        details: JSON.stringify({
-          title: insertData.title,
-          slot: values.slot,
-          status,
-          mode: values.mode,
-        }),
-        ipAddress: null,
-        userAgent: null,
-      })
-    } catch {
-      // ignore
-    }
+    await logAdminAction({
+      adminId: staff.user.id,
+      targetId: id,
+      action: "create",
+      details: {
+        slotIds: values.slotIds,
+        mediaType,
+        status,
+        startAt,
+        endAt,
+      },
+    })
 
     return NextResponse.json({
       ok: true,
-      message: "Annonce créée avec succès",
-      publicite: { id, title: insertData.title as string, slot: values.slot, status, mode: values.mode },
+      message: "Campagne créée avec succès",
+      publicite: {
+        id,
+        image: values.image.trim(),
+        mediaType,
+        linkUrl: values.linkUrl,
+        slotIds: values.slotIds,
+        status,
+        startAt,
+        endAt,
+      },
     })
   } catch (err) {
     console.error("[admin/publicite POST] error:", err)
     return NextResponse.json(
-      { error: "Erreur lors de la création de l'annonce" },
-      { status: 500 }
-    )
-  }
-}
-
-/**
- * PATCH /api/admin/publicite/[id]
- * Modifie une annonce publicitaire.
- */
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id?: string }> }
-) {
-  try {
-    const staff = await requireModuleApi("publicite")
-    if (!staff) {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
-    }
-    const admin = staff.user
-
-    const { id } = await params
-
-    if (!id) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
-    }
-
-    const [existing] = await db
-      .select({
-        id: publicite.id,
-        title: publicite.title,
-        status: publicite.status,
-        slot: publicite.slot,
-        mode: publicite.mode,
-      })
-      .from(publicite)
-      .where(eq(publicite.id, id))
-      .limit(1)
-
-    if (!existing) {
-      return NextResponse.json({ error: "Annonce introuvable" }, { status: 404 })
-    }
-
-    const body = (await req.json().catch(() => null)) as Partial<PubliciteFormValues> | null
-
-    if (!body) {
-      return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
-    }
-
-    // Validation partielle avec Zod
-    const result = publiciteFormSchema.partial().safeParse(body)
-    if (!result.success) {
-      return NextResponse.json(
-        { error: "Données invalides", details: result.error.format() },
-        { status: 400 }
-      )
-    }
-
-    const updates = result.data
-
-    const existingMode = existing.mode
-    const mode = updates.mode ?? existingMode
-
-    // Validation mode full_banner
-    if (mode === "full_banner" && updates.campaignName !== undefined) {
-      if (!updates.campaignName || !updates.campaignName.trim()) {
-        return NextResponse.json({ error: "Le nom de la campagne est requis en mode bannière complète" }, { status: 400 })
-      }
-    }
-
-    // Mettre à jour uniquement les champs fournis
-    const updateData: Record<string, unknown> = {
-      updatedAt: new Date(),
-    }
-
-    // Titre / campaignName selon le mode
-    if (mode === "full_banner") {
-      if (updates.campaignName !== undefined && updates.campaignName !== "") updateData.title = updates.campaignName
-      else if (updates.title !== undefined) updateData.title = updates.title
-    } else {
-      if (updates.title !== undefined) updateData.title = updates.title
-    }
-
-    if (updates.description !== undefined) updateData.description = updates.description
-    if (updates.image !== undefined) updateData.image = updates.image
-    if (updates.linkUrl !== undefined) updateData.linkUrl = updates.linkUrl ?? null
-    if (updates.slot !== undefined) updateData.slot = updates.slot
-    if (updates.status !== undefined && PUBLICITE_STATUSES.includes(updates.status)) {
-      updateData.status = updates.status
-    }
-    if (updates.startAt !== undefined) updateData.startAt = updates.startAt ? new Date(updates.startAt) : null
-    if (updates.endAt !== undefined) updateData.endAt = updates.endAt ? new Date(updates.endAt) : null
-    if (updates.duration !== undefined) updateData.duration = updates.duration
-    if (updates.priority !== undefined) updateData.priority = updates.priority
-    if (updates.mode !== undefined) updateData.mode = updates.mode
-
-    // Champs mode composed - Nouveaux champs de positionnement
-    if (mode === "composed" || existingMode === "composed") {
-      if (updates.titleHAlign !== undefined) updateData.titleHAlign = updates.titleHAlign
-      if (updates.titleVAlign !== undefined) updateData.titleVAlign = updates.titleVAlign
-      if (updates.titleFontSize !== undefined) updateData.titleFontSize = updates.titleFontSize
-      if (updates.titleColor !== undefined) updateData.titleColor = updates.titleColor
-      if (updates.titleVisible !== undefined) updateData.titleVisible = updates.titleVisible
-      if (updates.descHAlign !== undefined) updateData.descHAlign = updates.descHAlign
-      if (updates.descVAlign !== undefined) updateData.descVAlign = updates.descVAlign
-      if (updates.descFontSize !== undefined) updateData.descFontSize = updates.descFontSize
-      if (updates.descColor !== undefined) updateData.descColor = updates.descColor
-      if (updates.descVisible !== undefined) updateData.descVisible = updates.descVisible
-      if (updates.ctaText !== undefined) updateData.ctaText = updates.ctaText
-      if (updates.ctaHAlign !== undefined) updateData.ctaHAlign = updates.ctaHAlign
-      if (updates.ctaVAlign !== undefined) updateData.ctaVAlign = updates.ctaVAlign
-      if (updates.ctaBgColor !== undefined) updateData.ctaBgColor = updates.ctaBgColor
-      if (updates.ctaTextColor !== undefined) updateData.ctaTextColor = updates.ctaTextColor
-      if (updates.ctaVisible !== undefined) updateData.ctaVisible = updates.ctaVisible
-      if (updates.backgroundOverlay !== undefined) updateData.backgroundOverlay = updates.backgroundOverlay
-      if (updates.imageFit !== undefined) updateData.imageFit = updates.imageFit
-      // Compatibilité anciens champs
-      if (updates.textAlign !== undefined) updateData.textAlign = updates.textAlign
-      if (updates.textColor !== undefined) updateData.textColor = updates.textColor
-      if (updates.titlePosition !== undefined) updateData.titlePosition = updates.titlePosition
-      if (updates.descriptionPosition !== undefined) updateData.descriptionPosition = updates.descriptionPosition
-    }
-
-    // Champs mode full_banner
-    if (mode === "full_banner" && updates.campaignName !== undefined) {
-      updateData.campaignName = updates.campaignName
-    }
-
-    await db.update(publicite).set(updateData).where(eq(publicite.id, id))
-
-    // Invalider le cache publicités
-    await invalidatePubliciteCache()
-
-    // Traçabilité
-    try {
-      await db.insert(adminAction).values({
-        id: crypto.randomUUID(),
-        adminId: admin.id,
-        targetType: "publicite",
-        targetId: id,
-        action: "update",
-        details: JSON.stringify({
-          title: updateData.title,
-          slot: updateData.slot,
-          status: updateData.status,
-        }),
-        ipAddress: null,
-        userAgent: null,
-      })
-    } catch {
-      // ignore
-    }
-
-    return NextResponse.json({
-      ok: true,
-      message: "Annonce mise à jour avec succès",
-      publicite: {
-        id,
-        title: (updateData.title ?? existing.title) as string,
-        slot: (updateData.slot ?? existing.slot) as string,
-        status: (updateData.status ?? existing.status) as string,
-      },
-    })
-  } catch (err) {
-    console.error("[admin/publicite/[id] PATCH] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la modification de l'annonce" },
-      { status: 500 }
-    )
-  }
-}
-
-/**
- * DELETE /api/admin/publicite/[id]
- * Supprime une annonce publicitaire.
- */
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id?: string }> }
-) {
-  try {
-    const staff = await requireModuleApi("publicite")
-    if (!staff) {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
-    }
-    const admin = staff.user
-
-    const { id } = await params
-
-    if (!id) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
-    }
-
-    const [existing] = await db
-      .select({ id: publicite.id, title: publicite.title })
-      .from(publicite)
-      .where(eq(publicite.id, id))
-      .limit(1)
-
-    if (!existing) {
-      return NextResponse.json({ error: "Annonce introuvable" }, { status: 404 })
-    }
-
-    await db.delete(publicite).where(eq(publicite.id, id))
-
-    // Invalider le cache publicités
-    await invalidatePubliciteCache()
-
-    // Traçabilité
-    try {
-      await db.insert(adminAction).values({
-        id: crypto.randomUUID(),
-        adminId: admin.id,
-        targetType: "publicite",
-        targetId: id,
-        action: "delete",
-        details: JSON.stringify({ title: existing.title }),
-        ipAddress: null,
-        userAgent: null,
-      })
-    } catch {
-      // ignore
-    }
-
-    return NextResponse.json({
-      ok: true,
-      message: "Annonce supprimée avec succès",
-    })
-  } catch (err) {
-    console.error("[admin/publicite/[id] DELETE] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la suppression de l'annonce" },
+      { error: "Erreur lors de la création de la campagne" },
       { status: 500 }
     )
   }
