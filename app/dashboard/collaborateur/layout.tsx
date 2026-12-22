@@ -1,5 +1,5 @@
-import { requireCollaborator } from "@/lib/session"
-import type { SessionUser } from "@/lib/session"
+﻿import { requireCollaborator } from "@/lib/session"
+import type { SessionUser } from "@/lib/session-types"
 import { DashboardCollaborateurClientLayout } from "./collaborateur-client-layout"
 
 export const dynamic = "force-dynamic"

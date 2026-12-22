@@ -1,16 +1,9 @@
-import Link from "next/link"
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableCell,
-  TableHead,
-} from "@/components/ui/table"
-import { StatKpi } from "@/components/publicite/StatKpi"
-import { getAdminStats } from "@/lib/publicite-admin"
-import { getSlotInfo } from "@/lib/publicite-config"
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from "@/components/ui/table";
+import { StatKpi } from "@/components/publicite/StatKpi";
 import {
   TrendingUp,
   Loader2,
@@ -20,89 +13,177 @@ import {
   MessageCircle,
   MousePointerClick,
   Percent,
-} from "lucide-react"
-import { cn } from "@/lib/utils"
-
-export const dynamic = "force-dynamic"
+  RefreshCw,
+  AlertCircle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const RANGES = [
   { value: "7d", label: "7 jours" },
   { value: "30d", label: "30 jours" },
   { value: "90d", label: "90 jours" },
-] as const
+] as const;
 
-type Stats = Awaited<ReturnType<typeof getAdminStats>>
+interface SlotStat {
+  slotId: string;
+  label: string;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
 
-export default async function StatistiquesPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ range?: string; campagne?: string }>
-}) {
-  const params = await searchParams
-  const rangeParam = params.range ?? "30d"
+interface CampaignStat {
+  id: string;
+  image: string | null;
+  mediaType: string;
+  linkUrl: string | null;
+  slotIds: string[];
+  startAt: string | null;
+  endAt: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+}
 
-  let stats: Stats | null = null
-  let loadError: string | null = null
-  try {
-    stats = await getAdminStats(rangeParam)
-  } catch (err) {
-    console.error("[publicite-platform/statistiques] Erreur chargement:", err)
-    loadError =
-      "Impossible de charger les statistiques publicitaires pour le moment."
+interface StatsResponse {
+  range: string;
+  from: string;
+  to: string;
+  totals: {
+    impressions: number;
+    clicks: number;
+    ctr: number;
+    campaigns: number;
+  };
+  campaigns: CampaignStat[];
+  bySlot: SlotStat[];
+}
+
+type FetchState<T> = {
+  data: T | null;
+  loading: boolean;
+  error: string | null;
+};
+
+function emptyState<T>(): FetchState<T> {
+  return { data: null, loading: true, error: null };
+}
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+export default function StatistiquesPage() {
+  const [range, setRange] = useState<"7d" | "30d" | "90d">("30d");
+  const [statsState, setStatsState] = useState<FetchState<StatsResponse>>(
+    emptyState()
+  );
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const cache = useRef(new Map<string, unknown>());
+
+  const fetchStats = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set("range", range);
+    const cacheKey = `/api/admin/publicite/statistiques?${params.toString()}`;
+    const cached = cache.current.get(cacheKey);
+    if (cached && refreshKey === 0) {
+      const data = cached as StatsResponse;
+      setStatsState({ data, loading: false, error: null });
+      return;
+    }
+
+    const controller = new AbortController();
+    setStatsState((current) => ({
+      data: current.data,
+      loading: true,
+      error: null,
+    }));
+
+    fetch(`/api/admin/publicite/statistiques?${params.toString()}`, {
+      signal: controller.signal,
+      headers: { accept: "application/json" },
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null);
+          throw new Error(
+            payload?.error ?? `Erreur ${response.status} lors du chargement`
+          );
+        }
+        const payload = (await response.json()) as StatsResponse;
+        cache.current.set(cacheKey, payload);
+        setStatsState({ data: payload, loading: false, error: null });
+        setLastUpdated(new Date());
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setStatsState((current) => ({
+          data: current.data,
+          loading: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : "Impossible de charger les statistiques",
+        }));
+      });
+
+    return () => controller.abort();
+  }, [range, refreshKey]);
+
+  useEffect(() => {
+    return fetchStats();
+  }, [fetchStats]);
+
+  const refresh = useCallback(() => {
+    cache.current.clear();
+    setRefreshKey((value) => value + 1);
+  }, []);
+
+  if (statsState.loading && !statsState.data) {
+    return (
+      <Card className="h-96 flex flex-col items-center justify-center">
+        <CardContent className="flex flex-col items-center justify-center gap-3">
+          <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">Chargement…</p>
+        </CardContent>
+      </Card>
+    );
   }
 
-  const selectedCampaign = params.campagne
-    ? stats?.campaigns.find((c) => c.id === params.campagne) ?? null
-    : null
+  if (statsState.error && !statsState.data) {
+    return (
+      <Card className="border-destructive/20 bg-destructive/5">
+        <CardContent className="flex flex-wrap items-center gap-3 p-4">
+          <AlertCircle className="size-4 text-destructive" aria-hidden />
+          <p className="text-sm text-destructive">{statsState.error}</p>
+          <Button variant="outline" size="sm" onClick={refresh}>
+            Réessayer
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
-  const kpis = stats
-    ? [
-        {
-          titre: "Campagnes totales",
-          nombre: stats.totals.campaigns,
-          icône: TrendingUp,
-          couleur: "primary" as const,
-        },
-        {
-          titre: "En cours",
-          nombre: stats.totals.active,
-          icône: Loader2,
-          couleur: "success" as const,
-        },
-        {
-          titre: "Programmées",
-          nombre: stats.totals.scheduled,
-          icône: Calendar,
-          couleur: "info" as const,
-        },
-        {
-          titre: "Suspendues",
-          nombre: stats.totals.suspended,
-          icône: Pause,
-          couleur: "warning" as const,
-        },
-        {
-          titre: "Terminées",
-          nombre: stats.totals.expired,
-          icône: X,
-          couleur: "destructive" as const,
-        },
-        {
-          titre: "Brouillons",
-          nombre: stats.totals.draft,
-          icône: Calendar,
-          couleur: "primary" as const,
-        },
-      ]
-    : []
+  const stats = statsState.data!;
 
   return (
-    <section className="p-6 space-y-8">
+    <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold">
-            Statistiques publicitaires
-          </h1>
+          <h1 className="text-2xl font-extrabold">Statistiques publicitaires</h1>
           <p className="text-sm text-muted-foreground">
             Impressions, clics et CTR par campagne et par emplacement — données
             réelles issues de <code>publicite_event</code>
@@ -110,15 +191,12 @@ export default async function StatistiquesPage({
         </div>
         <nav className="flex items-center gap-1" aria-label="Période">
           {RANGES.map((r) => {
-            const active = (stats?.range ?? rangeParam) === r.value
-            const query = new URLSearchParams()
-            query.set("range", r.value)
-            if (params.campagne) query.set("campagne", params.campagne)
+            const active = range === r.value;
             return (
-              <Link
+              <button
                 key={r.value}
-                href={`/dashboard/admin/publicite-platform/statistiques?${query.toString()}`}
-                aria-current={active ? "page" : undefined}
+                type="button"
+                onClick={() => setRange(r.value as "7d" | "30d" | "90d")}
                 className={cn(
                   "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
                   active
@@ -127,213 +205,171 @@ export default async function StatistiquesPage({
                 )}
               >
                 {r.label}
-              </Link>
-            )
+              </button>
+            );
           })}
         </nav>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={statsState.loading}
+            aria-label="Actualiser"
+          >
+            <RefreshCw className={cn("size-4", statsState.loading && "animate-spin")} />
+            <span className="ml-2 hidden sm:inline">Actualiser</span>
+          </Button>
+          <span className="text-[11px] text-muted-foreground">
+            {lastUpdated
+              ? `Actualisé à ${lastUpdated.toLocaleTimeString("fr-FR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`
+              : "Chargement…"}
+          </span>
+        </div>
       </div>
 
-      {loadError ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          {loadError}
+      {stats.totals.campaigns > 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <StatKpi
+            titre="Campagnes totales"
+            nombre={stats.totals.campaigns}
+            icône={TrendingUp}
+            couleur="primary"
+          />
+          <StatKpi
+            titre={`Impressions (${range === "7d" ? "7 j" : range === "30d" ? "30 j" : "90 j"})`}
+            nombre={stats.totals.impressions}
+            icône={MessageCircle}
+            couleur="info"
+          />
+          <StatKpi
+            titre={`Clics (${range === "7d" ? "7 j" : range === "30d" ? "30 j" : "90 j"})`}
+            nombre={stats.totals.clicks}
+            icône={MousePointerClick}
+            couleur="success"
+          />
+          <StatKpi
+            titre="CTR global"
+            nombre={Math.round(stats.totals.ctr * 100) / 100}
+            icône={Percent}
+            couleur="primary"
+            description="Clics / impressions en %"
+          />
         </div>
       ) : null}
 
-      {selectedCampaign ? (
-        <Card className="border-primary/40 bg-primary/5">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">
-              Campagne sélectionnée : {selectedCampaign.id.slice(0, 8)}…
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">Impressions</p>
-              <p className="text-2xl font-bold tabular-nums">
-                {selectedCampaign.impressions}
-              </p>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Statistiques par emplacement</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {stats.bySlot.length === 0 ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">
+              Aucune donnée d'emplacement pour le moment.
             </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Clics</p>
-              <p className="text-2xl font-bold tabular-nums">
-                {selectedCampaign.clicks}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">CTR</p>
-              <p className="text-2xl font-bold tabular-nums">
-                {selectedCampaign.ctr.toFixed(2)} %
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      ) : params.campagne && stats ? (
-        <p className="text-sm text-muted-foreground">
-          La campagne demandée est introuvable.
-        </p>
-      ) : null}
-
-      {stats ? (
-        <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {kpis.map((kpi) => (
-              <StatKpi
-                key={kpi.titre}
-                titre={kpi.titre}
-                nombre={kpi.nombre}
-                icône={kpi.icône}
-                couleur={kpi.couleur}
-              />
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <StatKpi
-              titre={`Impressions (${stats.days} j)`}
-              nombre={stats.totals.impressions}
-              icône={MessageCircle}
-              couleur="info"
-            />
-            <StatKpi
-              titre={`Clics (${stats.days} j)`}
-              nombre={stats.totals.clicks}
-              icône={MousePointerClick}
-              couleur="success"
-            />
-            <StatKpi
-              titre="CTR global"
-              nombre={Math.round(stats.totals.ctr * 100) / 100}
-              icône={Percent}
-              couleur="primary"
-              description="Clics / impressions en %"
-            />
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">
-                Statistiques par emplacement
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Emplacement</TableHead>
-                      <TableHead className="text-right">Impressions</TableHead>
-                      <TableHead className="text-right">Clics</TableHead>
-                      <TableHead className="text-right">CTR</TableHead>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Emplacement</TableHead>
+                    <TableHead className="text-right">Impressions</TableHead>
+                    <TableHead className="text-right">Clics</TableHead>
+                    <TableHead className="text-right">CTR</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {stats.bySlot.map((slot) => (
+                    <TableRow key={slot.slotId}>
+                      <TableCell>
+                        <div className="font-medium">{slot.slotId}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {slot.label}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {slot.impressions}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {slot.clicks}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {slot.ctr.toFixed(2)} %
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {stats.bySlot.map((slot) => (
-                      <TableRow key={slot.slotId}>
-                        <TableCell>
-                          <div className="font-medium">{slot.slotId}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {slot.label}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {slot.impressions}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {slot.clicks}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {slot.ctr.toFixed(2)} %
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">
-                Performances par campagne
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Campagne</TableHead>
-                      <TableHead>Emplacements</TableHead>
-                      <TableHead className="text-right">Impressions</TableHead>
-                      <TableHead className="text-right">Clics</TableHead>
-                      <TableHead className="text-right">CTR</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {stats.campaigns.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={5}
-                          className="text-center text-sm text-muted-foreground"
-                        >
-                          Aucune campagne enregistrée.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      stats.campaigns.map((camp) => (
-                        <TableRow
-                          key={camp.id}
-                          className={cn(
-                            params.campagne === camp.id && "bg-primary/5"
-                          )}
-                        >
-                          <TableCell>
-                            <Link
-                              href={`/dashboard/admin/publicite-platform/campagnes/${encodeURIComponent(camp.id)}/modifier`}
-                              className="font-medium text-primary hover:underline"
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Performances par campagne</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {stats.campaigns.length === 0 ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">
+              Aucune campagne enregistrée.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Campagne</TableHead>
+                    <TableHead>Emplacements</TableHead>
+                    <TableHead className="text-right">Impressions</TableHead>
+                    <TableHead className="text-right">Clics</TableHead>
+                    <TableHead className="text-right">CTR</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {stats.campaigns.map((camp) => (
+                    <TableRow key={camp.id}>
+                      <TableCell>
+                        <div className="font-medium text-muted-foreground">
+                          {camp.id.slice(0, 8)}…
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {camp.status}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {camp.slotIds.map((slotId) => (
+                            <span
+                              key={slotId}
+                              className="rounded border border-border px-1.5 py-0.5 text-[11px]"
                             >
-                              {camp.id.slice(0, 8)}…
-                            </Link>
-                            <div className="text-xs text-muted-foreground">
-                              {camp.status}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1">
-                              {camp.slotIds.map((slotId) => (
-                                <span
-                                  key={slotId}
-                                  title={getSlotInfo(slotId).label}
-                                  className="rounded border border-border px-1.5 py-0.5 text-[11px]"
-                                >
-                                  {slotId}
-                                </span>
-                              ))}
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {camp.impressions}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {camp.clicks}
-                          </TableCell>
-                          <TableCell className="text-right tabular-nums">
-                            {camp.ctr.toFixed(2)} %
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
-        </>
-      ) : null}
+                              {slotId}
+                            </span>
+                          ))}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {camp.impressions}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {camp.clicks}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {camp.ctr.toFixed(2)} %
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </section>
-  )
+  );
 }

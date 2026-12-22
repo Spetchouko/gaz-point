@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -10,7 +10,7 @@ import {
   useDashboardSession,
 } from "@/lib/auth-session";
 import type { DashboardUser } from "@/lib/auth-session";
-import type { SessionUser } from "@/lib/session";
+import type { SessionUser } from "@/lib/session-types";
 
 interface AdminClientLayoutProps {
   sessionUser: SessionUser;
@@ -34,9 +34,9 @@ export function DashboardAdminClientLayout({
     () => new Set<string>()
   );
 
-  // Charger les permissions réelles depuis l'API protégée (collaborateur a des
-  // permissions assignées, admin a tous les modules). Les permissions admin sont
-  // dérivées du rôle pour éviter un sidebar vide pendant l'aller-retour vers l'API.
+  // Charger les permissions rÃ©elles depuis l'API protÃ©gÃ©e (collaborateur a des
+  // permissions assignÃ©es, admin a tous les modules). Les permissions admin sont
+  // dÃ©rivÃ©es du rÃ´le pour Ã©viter un sidebar vide pendant l'aller-retour vers l'API.
   const permissions = useMemo(() => {
     if (sessionUser.role !== "admin") {
       return apiPermissions;
@@ -59,7 +59,7 @@ export function DashboardAdminClientLayout({
           console.error(`[admin] permissions: HTTP ${res.status}`);
         }
       } catch (error) {
-        // Modules masqués en secours, mais l'erreur reste visible en console.
+        // Modules masquÃ©s en secours, mais l'erreur reste visible en console.
         console.error("[admin] permissions:", error);
       }
     }
@@ -69,12 +69,12 @@ export function DashboardAdminClientLayout({
     };
   }, []);
 
-  // Aucune redirection côté client : la protection de route est assurée
-  // côté serveur par requireAdmin() dans AdminLayout. Un redirect client
-  // supplémentaire provoquerait un flicker vers /connexion-admin à chaque
-  // rechargement transitoire de la session Better Auth (focus fenêtre,
-  // navigation entre pages). Si la session expire réellement, les appels API
-  // suivants renverront 401/403 et pourront être gérés au cas par cas.
+  // Aucune redirection cÃ´tÃ© client : la protection de route est assurÃ©e
+  // cÃ´tÃ© serveur par requireAdmin() dans AdminLayout. Un redirect client
+  // supplÃ©mentaire provoquerait un flicker vers /connexion-admin Ã  chaque
+  // rechargement transitoire de la session Better Auth (focus fenÃªtre,
+  // navigation entre pages). Si la session expire rÃ©ellement, les appels API
+  // suivants renverront 401/403 et pourront Ãªtre gÃ©rÃ©s au cas par cas.
   const dashboardUser: DashboardUser | undefined = sessionUser
     ? {
         id: sessionUser.id,

@@ -1,3 +1,5 @@
+﻿import "server-only"
+
 import { cache } from "react"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
@@ -16,7 +18,7 @@ import { withTransientRetry } from "@/lib/transient-retry"
 
 /**
  * next/headers et next/navigation sont des API Server Components.
- * Elles sont importées de façon dynamique à l'intérieur des fonctions qui en
+ * Elles sont importÃ©es de faÃ§on dynamique Ã  l'intÃ©rieur des fonctions qui en
  * ont besoin afin que ce module reste importable depuis des composants client
  * (ex. le layout collaborateur) sans bloquer le build Turbopack.
  */
@@ -32,31 +34,12 @@ async function getRedirect() {
 
 export type ProRole = "vendor" | "admin" | "collaborateur"
 
-export type SessionUser = {
-  id: string
-  name: string
-  email: string
-  emailVerified: boolean
-  image?: string | null
-  role?: string | null
-  phoneNumber?: string | null
-  phoneVerified?: boolean | null
-  phoneNumberVerified?: boolean | null
-  isActive?: boolean | null
-  mustChangePassword?: boolean | null
-  approvalStatus?: string
-  approvalRequestedAt?: Date | null
-  approvalProcessedAt?: Date | null
-  approvalProcessedBy?: string | null
-  rejectionReason?: string | null
-  createdAt?: Date
-  updatedAt?: Date
-  lastLoginAt?: Date | null
-}
+import type { SessionUser } from "@/lib/session-types"
+export type { SessionUser }
 
 /**
- * Wrapper avec timeout pour éviter les blocages infinis sur Neon/WSL
- * Applique le timeout à CHAQUE tentative, pas au total des retentatives.
+ * Wrapper avec timeout pour Ã©viter les blocages infinis sur Neon/WSL
+ * Applique le timeout Ã  CHAQUE tentative, pas au total des retentatives.
  */
 async function withTimeoutPerAttempt<T>(
   operation: () => Promise<T>,
@@ -65,23 +48,23 @@ async function withTimeoutPerAttempt<T>(
   return Promise.race([
     operation(),
     new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`Timeout après ${ms}ms`)), ms)
+      setTimeout(() => reject(new Error(`Timeout aprÃ¨s ${ms}ms`)), ms)
     ),
   ])
 }
 
 /**
- * Résolution de session mémoïsée par requête React.
+ * RÃ©solution de session mÃ©moÃ¯sÃ©e par requÃªte React.
  *
  * Les layouts et les pages appellent tous deux requireUser()/requireAdmin()/
- * requireVendor() : sans ce cache, la même résolution Better Auth + le même
- * SELECT sur la table user sont rejoués à chaque niveau de l'arbre RSC.
- * cache() est propre à une requête : aucune donnée de session n'est partagée
- * entre deux visiteurs ou entre deux requêtes.
+ * requireVendor() : sans ce cache, la mÃªme rÃ©solution Better Auth + le mÃªme
+ * SELECT sur la table user sont rejouÃ©s Ã  chaque niveau de l'arbre RSC.
+ * cache() est propre Ã  une requÃªte : aucune donnÃ©e de session n'est partagÃ©e
+ * entre deux visiteurs ou entre deux requÃªtes.
  */
 const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
-  // Cookie de session présent ⇒ l'utilisateur EST probablement connecté.
-  // Sert à distinguer « session non vérifiable » de « session absente » dans
+  // Cookie de session prÃ©sent â‡’ l'utilisateur EST probablement connectÃ©.
+  // Sert Ã  distinguer Â« session non vÃ©rifiable Â» de Â« session absente Â» dans
   // le catch ci-dessous (voir plus bas).
   let hasSessionCookie = false
 
@@ -91,13 +74,13 @@ const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
       headers.get("cookie")?.includes("better-auth.session_token") === true
 
     // Timeout de 8s et UNE SEULE relance pour respecter le budget
-    // Vercel (10s total). La relance n'intervient qu'après un échec : une
-    // requête SELECT by PK saine prend < 100ms en local, mais peut prendre
+    // Vercel (10s total). La relance n'intervient qu'aprÃ¨s un Ã©chec : une
+    // requÃªte SELECT by PK saine prend < 100ms en local, mais peut prendre
     // plusieurs secondes sur Neon/WSL en cas de latence ou de cold start.
     //
     // SANS cette relance, un blip Neon (fetch failed / timeout) faisait
-    // retourner `null`, donc redirect("/connexion") : un vendeur connecté
-    // était déconnecté involontairement à la moindre anomalie transitoire.
+    // retourner `null`, donc redirect("/connexion") : un vendeur connectÃ©
+    // Ã©tait dÃ©connectÃ© involontairement Ã  la moindre anomalie transitoire.
     const session = await withTransientRetry(
       async () => withTimeoutPerAttempt(() => auth.api.getSession({ headers }), 8000),
       { attempts: 2, delayMs: 150, retryOnTimeout: true }
@@ -147,14 +130,14 @@ const getCurrentUserCached = cache(async (): Promise<SessionUser | null> => {
     }
   } catch (err) {
     console.error("[session] getCurrentUser error:", err)
-    // Une erreur de lecture (réseau, timeout, DB indisponible) n'est PAS une
+    // Une erreur de lecture (rÃ©seau, timeout, DB indisponible) n'est PAS une
     // preuve d'absence de session : retourner `null` provoquerait
-    // redirect("/connexion") et déconnecterait un utilisateur connecté.
+    // redirect("/connexion") et dÃ©connecterait un utilisateur connectÃ©.
     //
-    // - Cookie de session présent : on remonte l'erreur, la route affiche une
-    //   page « réessayez » et la session reste intacte (jamais de déconnexion
+    // - Cookie de session prÃ©sent : on remonte l'erreur, la route affiche une
+    //   page Â« rÃ©essayez Â» et la session reste intacte (jamais de dÃ©connexion
     //   involontaire).
-    // - Aucun cookie : l'utilisateur n'est de toute façon pas connecté, on
+    // - Aucun cookie : l'utilisateur n'est de toute faÃ§on pas connectÃ©, on
     //   retourne `null` pour que la redirection de connexion reste propre.
     if (hasSessionCookie) throw err
     return null
@@ -170,10 +153,10 @@ export async function revokeUserSessions(userId: string): Promise<void> {
 }
 
 /**
- * Vérifie si un collaborateur doit changer son mot de passe temporaire.
+ * VÃ©rifie si un collaborateur doit changer son mot de passe temporaire.
  * Redirige uniquement les collaborateurs (role === 'collaborateur') qui ont
  * mustChangePassword = true vers la page obligatoire de changement de mot de passe.
- * Les comptes administrateurs, vendeurs et clients ne sont jamais impactés.
+ * Les comptes administrateurs, vendeurs et clients ne sont jamais impactÃ©s.
  */
 export async function requirePasswordChangeIfNeeded(user: SessionUser): Promise<void> {
   if (user.role === "collaborateur" && user.mustChangePassword === true) {
@@ -184,8 +167,8 @@ export async function requirePasswordChangeIfNeeded(user: SessionUser): Promise<
 
 /**
  * Variantes pour les Route Handlers : ne redirigent jamais (un redirect()
- * lève NEXT_REDIRECT et serait avalé par le try/catch du handler '500).
- * Retournent null si l'utilisateur n'est pas authentifié / n'a pas le rôle.
+ * lÃ¨ve NEXT_REDIRECT et serait avalÃ© par le try/catch du handler '500).
+ * Retournent null si l'utilisateur n'est pas authentifiÃ© / n'a pas le rÃ´le.
  */
 export async function getProUser(): Promise<{ user: SessionUser; role: ProRole } | null> {
   const user = await getCurrentUser()
@@ -205,8 +188,8 @@ export async function getAdminUser(): Promise<SessionUser | null> {
 
 /**
  * Variantes pour les Route Handlers : ne redirigent jamais (un redirect()
- * lève NEXT_REDIRECT et serait avalé par le try/catch du handler '500).
- * Retournent null si l'utilisateur n'est pas authentifié / n'a pas le rôle.
+ * lÃ¨ve NEXT_REDIRECT et serait avalÃ© par le try/catch du handler '500).
+ * Retournent null si l'utilisateur n'est pas authentifiÃ© / n'a pas le rÃ´le.
  */
 export async function requireUser() {
   const user = await getCurrentUser()
@@ -214,8 +197,8 @@ export async function requireUser() {
     const redirect = await getRedirect()
     return redirect("/connexion")
   }
-  // Seul un collaborateur avec mot de passe temporaire est redirigé.
-  // Les admins, vendeurs et clients ne sont jamais impactés.
+  // Seul un collaborateur avec mot de passe temporaire est redirigÃ©.
+  // Les admins, vendeurs et clients ne sont jamais impactÃ©s.
   await requirePasswordChangeIfNeeded(user)
   return user
 }
@@ -231,10 +214,10 @@ export async function requireVendor() {
     )
   }
 
-  // La vérification des droits d'accès (abonnement payé OU accès promotionnel)
-  // est effectuée dans le layout vendeur via checkVendorAccess(). Le résultat
-  // est transmis à DashboardShell qui verrouille les fonctionnalités et affiche
-  // un warning si !hasAccess. requireVendor ne redirige pas ici pour éviter
+  // La vÃ©rification des droits d'accÃ¨s (abonnement payÃ© OU accÃ¨s promotionnel)
+  // est effectuÃ©e dans le layout vendeur via checkVendorAccess(). Le rÃ©sultat
+  // est transmis Ã  DashboardShell qui verrouille les fonctionnalitÃ©s et affiche
+  // un warning si !hasAccess. requireVendor ne redirige pas ici pour Ã©viter
   // toute boucle sur la page /dashboard/vendeur/abonnement qui doit rester
   // accessible aux vendeurs sans abonnement.
   return user
@@ -370,9 +353,9 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/dashboard/admin", label: "Vue d'ensemble", icon: "LayoutDashboard", module: "statistiques" },
   { href: "/dashboard/admin/utilisateurs", label: "Gestion des utilisateurs", icon: "Users", module: "utilisateurs" },
   { href: "/dashboard/admin/vendeurs", label: "Gestion des vendeurs", icon: "Store", module: "vendeurs" },
-  { href: "/dashboard/admin/reservations", label: "Gestion des réservations", icon: "Calendar", module: "reservations" },
-  { href: "/dashboard/admin/disponibilites", label: "Disponibilités", icon: "Package", module: "disponibilites" },
-  { href: "/dashboard/admin/publicite", label: "Annonces & publicités", icon: "Truck", module: "publicite" },
+  { href: "/dashboard/admin/reservations", label: "Gestion des rÃ©servations", icon: "Calendar", module: "reservations" },
+  { href: "/dashboard/admin/disponibilites", label: "DisponibilitÃ©s", icon: "Package", module: "disponibilites" },
+  { href: "/dashboard/admin/publicite", label: "Annonces & publicitÃ©s", icon: "Truck", module: "publicite" },
   { href: "/dashboard/admin/points-de-vente", label: "Points de vente", icon: "Package", module: "vendeurs" },
   { href: "/dashboard/admin/statistiques", label: "Statistiques et Analytics", icon: "BarChart3", module: "statistiques" },
   { href: "/dashboard/admin/collaborateurs", label: "Collaborateurs & permissions", icon: "ShieldUser", module: "collaborateurs" },
@@ -395,7 +378,7 @@ export async function canModifyUserRole(
   desiredRole?: string
 ): Promise<{ allowed: boolean; reason?: string }> {
   if (desiredRole !== undefined && !isAuthRole(desiredRole)) {
-    return { allowed: false, reason: "Le rôle demandé n'est pas valide." }
+    return { allowed: false, reason: "Le rÃ´le demandÃ© n'est pas valide." }
   }
 
   if (actor.role !== "admin") {
@@ -413,7 +396,7 @@ export async function canModifyUserRole(
       return {
         allowed: false,
         reason:
-          "Un collaborateur ne peut pas attribuer un rôle administrateur ou collaborateur.",
+          "Un collaborateur ne peut pas attribuer un rÃ´le administrateur ou collaborateur.",
       }
     }
   }
@@ -426,7 +409,7 @@ export async function canModifyUserRole(
   ) {
     return {
       allowed: false,
-      reason: "L'administrateur principal ne peut pas être rétrogradé.",
+      reason: "L'administrateur principal ne peut pas Ãªtre rÃ©trogradÃ©.",
     }
   }
 
@@ -467,7 +450,7 @@ export async function requireStaffApi(): Promise<StaffUser | null> {
 export async function requireModuleApi(module: AdminModule): Promise<StaffUser | null> {
   const staff = await getStaffApi()
   if (!staff || !canAccessModule(staff, module)) {
-    console.error("[requireModuleApi] Accès refusé - module:", module, "staff:", staff?.role, "permissions:", staff?.permissions)
+    console.error("[requireModuleApi] AccÃ¨s refusÃ© - module:", module, "staff:", staff?.role, "permissions:", staff?.permissions)
     return null
   }
   return staff
@@ -488,3 +471,4 @@ export async function requireCollaboratorApi(): Promise<SessionUser | null> {
   if (role === "collaborateur" && user.mustChangePassword === true) return null
   return user
 }
+

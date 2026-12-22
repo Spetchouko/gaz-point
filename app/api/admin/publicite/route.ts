@@ -1,6 +1,6 @@
-import { NextRequest, NextResponse } from "next/server"
+﻿import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
-import { db } from "@/db"
+import { db, getNeonSql } from "@/db"
 import { adCampaign, adminAction } from "@/db/schema"
 import { and, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
@@ -12,6 +12,7 @@ import {
   isAnyPubliciteSlot,
 } from "@/lib/publicite-config"
 import { campaignCreateSchema } from "@/lib/publicite-validation"
+import { logPubliciteApiError, publiciteApiErrorResponse } from "@/lib/publicite-api-errors"
 
 const MAX_PAGE_SIZE = 100
 
@@ -172,11 +173,9 @@ export async function GET(req: NextRequest) {
       },
     })
   } catch (err) {
-    console.error("[admin/publicite GET] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la récupération des campagnes" },
-      { status: 500 }
-    )
+    logPubliciteApiError("admin/publicite GET", err)
+    const safe = publiciteApiErrorResponse("admin/publicite GET", err, "Erreur lors de la récupération des campagnes.")
+    return NextResponse.json(safe.body, { status: safe.status })
   }
 }
 
@@ -186,23 +185,27 @@ export async function GET(req: NextRequest) {
  * URL de redirection, dates de début/fin. Aucun titre ni texte requis.
  */
 export async function POST(req: NextRequest) {
+  const route = "admin/publicite POST"
+  let body: unknown = null
   try {
     const staff = await requireModuleApi("publicite")
     if (!staff) {
       return NextResponse.json({ error: "Non autorisé" }, { status: 403 })
     }
 
-    const body = await req.json().catch(() => null)
+    body = await req.json().catch(() => null)
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
     }
 
     const parsed = campaignCreateSchema.safeParse(body)
     if (!parsed.success) {
+      const details = parsed.error.flatten().fieldErrors
       return NextResponse.json(
         {
-          error: "Données invalides",
-          details: parsed.error.flatten().fieldErrors,
+          error: "Données invalides. Vérifiez les champs du formulaire.",
+          code: "VALIDATION_ERROR",
+          details,
         },
         { status: 400 }
       )
@@ -215,25 +218,30 @@ export async function POST(req: NextRequest) {
     const mediaType = values.mediaType ?? inferMediaType(values.image ?? "")
     const status = computeCampaignStatus(startAt, endAt, now)
     const id = randomUUID()
+    const image = (values.image ?? "").trim()
 
-    await db.insert(adCampaign).values({
-      id,
-      title: null,
-      image: (values.image ?? "").trim(),
-      mediaType,
-      linkUrl: values.linkUrl,
-      slotIds: values.slotIds,
-      startAt,
-      endAt,
-      status,
-      mode: "full_banner",
-      priority: 0,
-      displayOrder: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
+    // Transaction atomique : la campagne et ses associations d'emplacements
+    // sont créées ensemble. En cas d'échec, rien n'est partiellement enregistré.
+    const neon = getNeonSql()
+    const slotIdsArray = `{${values.slotIds.map((s) => '"' + s.replace(/["\\\\]/g, "") + '"').join(",")}}`
+    const statements = [
+      neon`INSERT INTO ad_campaign (id, title, image, media_type, link_url, slot_ids, start_at, end_at, status, mode, priority, display_order, created_at, updated_at)
+           VALUES (${id}, NULL, ${image}, ${mediaType}, ${values.linkUrl ?? null}, ${slotIdsArray}::text[], ${startAt}, ${endAt}, ${status}, 'full_banner', 0, 0, ${now}, ${now})`,
+      ...values.slotIds.map(
+        (slotId) =>
+          neon`INSERT INTO ad_campaign_slot (campaign_id, slot_id, created_at)
+               VALUES (${id}, ${slotId}, ${now})
+               ON CONFLICT (campaign_id, slot_id) DO NOTHING`
+      ),
+    ]
+    await neon.transaction(statements)
 
-    await invalidatePubliciteCache()
+    try {
+      await invalidatePubliciteCache()
+    } catch (cacheError) {
+      console.warn("[admin/publicite POST] cache invalidation failed:", cacheError)
+    }
+
     await logAdminAction({
       adminId: staff.user.id,
       targetId: id,
@@ -252,7 +260,7 @@ export async function POST(req: NextRequest) {
       message: "Campagne créée avec succès",
       publicite: {
         id,
-        image: values.image.trim(),
+        image,
         mediaType,
         linkUrl: values.linkUrl,
         slotIds: values.slotIds,
@@ -262,10 +270,15 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (err) {
-    console.error("[admin/publicite POST] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la création de la campagne" },
-      { status: 500 }
-    )
+    const bodyObj = (body && typeof body === "object" ? (body as Record<string, unknown>) : null)
+    logPubliciteApiError(route, err, {
+      slotIds: bodyObj?.slotIds,
+      hasImage: Boolean(bodyObj?.image),
+      startAt: bodyObj?.startAt ?? null,
+      endAt: bodyObj?.endAt ?? null,
+      linkUrlPresent: typeof bodyObj?.linkUrl === "string" && bodyObj.linkUrl.length > 0,
+    })
+    const safe = publiciteApiErrorResponse(route, err, "Impossible de créer la campagne pour le moment. Réessayez.")
+    return NextResponse.json(safe.body, { status: safe.status })
   }
 }

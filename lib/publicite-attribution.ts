@@ -1,7 +1,8 @@
+import "server-only"
+
 import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
-import { headers } from "next/headers"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { adCampaign, publicite, publiciteEvent } from "@/db/schema"
@@ -176,6 +177,7 @@ export async function recordConversionFromHeaders(
   opts?: { userId?: string | null; path?: string | null }
 ): Promise<boolean> {
   try {
+    const { headers } = await import("next/headers")
     const headerList = await headers()
     const cookieHeader = headerList.get("cookie") ?? ""
     const match = cookieHeader.match(

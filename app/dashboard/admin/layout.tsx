@@ -1,5 +1,5 @@
-import { requireAdmin } from "@/lib/session"
-import type { SessionUser } from "@/lib/session"
+﻿import { requireAdmin } from "@/lib/session"
+import type { SessionUser } from "@/lib/session-types"
 import { DashboardAdminClientLayout } from "./admin-client-layout"
 
 export const dynamic = "force-dynamic"

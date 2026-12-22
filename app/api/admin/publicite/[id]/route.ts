@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
-import { db } from "@/db"
+import { db, getNeonSql } from "@/db"
 import { adCampaign, adminAction } from "@/db/schema"
 import { eq, sql } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
@@ -17,6 +17,7 @@ import {
   toOptionalDate,
   toOptionalUrl,
 } from "@/lib/publicite-validation"
+import { logPubliciteApiError, publiciteApiErrorResponse } from "@/lib/publicite-api-errors"
 
 async function logAdminAction(input: {
   adminId: string
@@ -79,6 +80,7 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const route = "admin/publicite/[id] GET"
   try {
     const staff = await requireModuleApi("publicite")
     if (!staff) {
@@ -86,7 +88,7 @@ export async function GET(
     }
     const { id } = await context.params
     if (!id) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+      return NextResponse.json({ error: "Identifiant de campagne manquant" }, { status: 400 })
     }
     const item = await loadCampaign(id)
     if (!item) {
@@ -94,11 +96,9 @@ export async function GET(
     }
     return NextResponse.json({ publicite: item })
   } catch (err) {
-    console.error("[admin/publicite/[id] GET] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la récupération de la campagne" },
-      { status: 500 }
-    )
+    logPubliciteApiError(route, err)
+    const safe = publiciteApiErrorResponse(route, err, "Erreur lors de la récupération de la campagne.")
+    return NextResponse.json(safe.body, { status: safe.status })
   }
 }
 
@@ -107,6 +107,8 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const route = "admin/publicite/[id] PATCH"
+  let body: unknown = null
   try {
     const staff = await requireModuleApi("publicite")
     if (!staff) {
@@ -114,21 +116,25 @@ export async function PATCH(
     }
     const { id } = await context.params
     if (!id) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+      return NextResponse.json({ error: "Identifiant de campagne manquant" }, { status: 400 })
     }
     const existing = await loadCampaign(id)
     if (!existing) {
       return NextResponse.json({ error: "Campagne introuvable" }, { status: 404 })
     }
 
-    const body = await req.json().catch(() => null)
+    body = await req.json().catch(() => null)
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Corps de requête invalide" }, { status: 400 })
     }
     const parsed = campaignUpdateSchema.safeParse(body)
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Données invalides", details: parsed.error.flatten().fieldErrors },
+        {
+          error: "Données invalides. Vérifiez les champs du formulaire.",
+          code: "VALIDATION_ERROR",
+          details: parsed.error.flatten().fieldErrors,
+        },
         { status: 400 }
       )
     }
@@ -145,7 +151,7 @@ export async function PATCH(
     if (nextImage) {
       const mediaError = validateMediaValue(nextImage, nextMediaType)
       if (mediaError) {
-        return NextResponse.json({ error: mediaError }, { status: 400 })
+        return NextResponse.json({ error: mediaError, code: "INVALID_MEDIA" }, { status: 400 })
       }
     }
 
@@ -156,13 +162,14 @@ export async function PATCH(
 
     if (nextStartAt && nextEndAt && nextEndAt.getTime() <= nextStartAt.getTime()) {
       return NextResponse.json(
-        { error: "La date de fin doit être postérieure à la date de début" },
+        { error: "La date de fin doit être postérieure à la date de début." },
         { status: 400 }
       )
     }
 
     const nextLinkUrl = toOptionalUrl(values.linkUrl)
     const mode = existing.mode
+    const nextSlotIds = (values.slotIds ?? existing.slotIds ?? []).filter((s): s is string => typeof s === "string")
 
     let nextStatus: AdCampaignStatus
     if (values.action === "suspend") {
@@ -178,29 +185,33 @@ export async function PATCH(
     }
 
     const updatedAt = new Date()
-    await db
-      .update(adCampaign)
-      .set({
-        image: nextImage,
-        mediaType: nextMediaType,
-        linkUrl: nextLinkUrl === undefined ? existing.linkUrl : nextLinkUrl,
-        slotIds: values.slotIds ?? existing.slotIds,
-        startAt: nextStartAt,
-        endAt: nextEndAt,
-        status: nextStatus,
-        mode,
-        updatedAt,
-      })
-      .where(eq(adCampaign.id, id))
+    const nextLink = nextLinkUrl === undefined ? existing.linkUrl : nextLinkUrl
+    const slotIdsArray = `{${nextSlotIds.map((s) => '"' + s.replace(/["\\]/g, "") + '"').join(",")}}`
+    const neon = getNeonSql()
+    const statements = [
+      neon`UPDATE ad_campaign
+           SET image = ${nextImage}, media_type = ${nextMediaType}, link_url = ${nextLink ?? null},
+               slot_ids = ${slotIdsArray}::text[], start_at = ${nextStartAt}, end_at = ${nextEndAt},
+               status = ${nextStatus}, mode = ${mode}, updated_at = ${updatedAt}
+           WHERE id = ${id}`,
+      neon`DELETE FROM ad_campaign_slot WHERE campaign_id = ${id}`,
+      ...nextSlotIds.map(
+        (slotId) =>
+          neon`INSERT INTO ad_campaign_slot (campaign_id, slot_id, created_at)
+               VALUES (${id}, ${slotId}, ${updatedAt})
+               ON CONFLICT (campaign_id, slot_id) DO NOTHING`
+      ),
+    ]
+    await neon.transaction(statements)
 
-    await invalidatePubliciteCache()
+    try { await invalidatePubliciteCache() } catch (cacheError) { console.warn("[admin/publicite/[id] PATCH] cache invalidation failed:", cacheError) }
     await logAdminAction({
       adminId: staff.user.id,
       targetId: id,
       action: values.action ?? "update",
       details: {
         status: nextStatus,
-        slotIds: values.slotIds ?? existing.slotIds,
+        slotIds: nextSlotIds,
         mediaType: nextMediaType,
         startAt: nextStartAt,
         endAt: nextEndAt,
@@ -219,11 +230,10 @@ export async function PATCH(
       publicite: updated,
     })
   } catch (err) {
-    console.error("[admin/publicite/[id] PATCH] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la modification de la campagne" },
-      { status: 500 }
-    )
+    const bodyObj = (body && typeof body === "object" ? (body as Record<string, unknown>) : null)
+    logPubliciteApiError(route, err, { slotIds: bodyObj?.slotIds, hasImage: bodyObj?.image !== undefined })
+    const safe = publiciteApiErrorResponse(route, err, "Impossible de modifier la campagne pour le moment. Réessayez.")
+    return NextResponse.json(safe.body, { status: safe.status })
   }
 }
 
@@ -232,6 +242,7 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const route = "admin/publicite/[id] DELETE"
   try {
     const staff = await requireModuleApi("publicite")
     if (!staff) {
@@ -239,7 +250,7 @@ export async function DELETE(
     }
     const { id } = await context.params
     if (!id) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 })
+      return NextResponse.json({ error: "Identifiant de campagne manquant" }, { status: 400 })
     }
     const existing = await db
       .select({ id: adCampaign.id })
@@ -251,7 +262,7 @@ export async function DELETE(
     }
 
     await db.delete(adCampaign).where(eq(adCampaign.id, id))
-    await invalidatePubliciteCache()
+    try { await invalidatePubliciteCache() } catch (cacheError) { console.warn("[admin/publicite/[id] DELETE] cache invalidation failed:", cacheError) }
     await logAdminAction({
       adminId: staff.user.id,
       targetId: id,
@@ -261,10 +272,8 @@ export async function DELETE(
 
     return NextResponse.json({ ok: true, message: "Campagne supprimée" })
   } catch (err) {
-    console.error("[admin/publicite/[id] DELETE] error:", err)
-    return NextResponse.json(
-      { error: "Erreur lors de la suppression de la campagne" },
-      { status: 500 }
-    )
+    logPubliciteApiError(route, err)
+    const safe = publiciteApiErrorResponse(route, err, "Impossible de supprimer la campagne pour le moment.")
+    return NextResponse.json(safe.body, { status: safe.status })
   }
 }

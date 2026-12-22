@@ -160,7 +160,7 @@ export async function getEligibleCampaignsForSlot(
 
     return rows
   } catch (error) {
-    console.error(
+    console.warn(
       `[ad-delivery] getEligibleCampaignsForSlot(${slotId}) error:`,
       errorMessage(error)
     )
@@ -215,7 +215,7 @@ export async function getEligibleCampaignsForSlots(
     }
     return result
   } catch (error) {
-    console.error(
+    console.warn(
       "[ad-delivery] getEligibleCampaignsForSlots error:",
       errorMessage(error)
     )

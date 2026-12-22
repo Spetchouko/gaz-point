@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardShell } from "@/app/_components/dashboard/dashboard-shell";
 import { COLLABORATEUR_NAV_GROUPS } from "@/app/_components/dashboard/dashboard-nav";
 import type { DashboardUser } from "@/lib/auth-session";
-import type { SessionUser } from "@/lib/session";
+import type { SessionUser } from "@/lib/session-types";
 
 interface CollaborateurClientLayoutProps {
   sessionUser: SessionUser;
@@ -18,8 +18,8 @@ export function DashboardCollaborateurClientLayout({
   const router = useRouter();
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
 
-  // La session a déjà été résolue côté serveur (requireCollaborator dans le
-  // layout dédié). Pas besoin de rappel getSession côté client.
+  // La session a dÃ©jÃ  Ã©tÃ© rÃ©solue cÃ´tÃ© serveur (requireCollaborator dans le
+  // layout dÃ©diÃ©). Pas besoin de rappel getSession cÃ´tÃ© client.
   const isAuthenticated = Boolean(sessionUser);
   const status: "loading" | "authenticated" | "unauthenticated" = isAuthenticated
     ? "authenticated"
@@ -41,7 +41,7 @@ export function DashboardCollaborateurClientLayout({
       }
     : undefined;
 
-  // Charger les permissions réelles depuis l'API protégée.
+  // Charger les permissions rÃ©elles depuis l'API protÃ©gÃ©e.
   useEffect(() => {
     let cancelled = false;
     async function loadPermissions() {
@@ -59,8 +59,8 @@ export function DashboardCollaborateurClientLayout({
           );
         }
       } catch {
-        // En cas d'erreur, l'ensemble vide est utilisé et les modules
-        // restent masqués pour le collaborateur.
+        // En cas d'erreur, l'ensemble vide est utilisÃ© et les modules
+        // restent masquÃ©s pour le collaborateur.
       }
     }
     loadPermissions();
@@ -69,7 +69,7 @@ export function DashboardCollaborateurClientLayout({
     };
   }, []);
 
-  // Si la session est définitivement invalide (expiration en cours de navigation),
+  // Si la session est dÃ©finitivement invalide (expiration en cours de navigation),
   // rediriger vers la connexion admin.
   useEffect(() => {
     if (!isAuthenticated || !sessionUser) {

@@ -1,3 +1,5 @@
+import "server-only"
+
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
@@ -11,7 +13,6 @@ import {
   type PhoneNumberOptions,
 } from "better-auth/plugins";
 import { sendVerificationEmail } from "@/lib/email";
-import { recordConversionFromHeaders } from "@/lib/publicite-attribution";
 import { optionalEnv } from "@/lib/env";
 import { resolveAuthSecret } from "@/lib/auth-secret";
 import {
@@ -286,11 +287,14 @@ export const auth = betterAuth({
                     }
                     // Attribution publicitaire : inscription dans les 30 jours après un clic.
                     try {
-                        await recordConversionFromHeaders("signup", {
-                            userId: String(user.id ?? ""),
-                        })
+                      const { recordConversionFromHeaders } = await import(
+                        "@/lib/publicite-attribution"
+                      )
+                      await recordConversionFromHeaders("signup", {
+                        userId: String(user.id ?? ""),
+                      })
                     } catch (e) {
-                        console.error("publicite signup conversion failed", e)
+                      console.error("publicite signup conversion failed", e)
                     }
                     
                     // Notifier les administrateurs de la nouvelle inscription

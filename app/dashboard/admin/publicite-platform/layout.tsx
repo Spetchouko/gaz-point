@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/session"
+import { requireModule } from "@/lib/session"
 import { PubliciteNav } from "@/components/publicite/PlateformeNav"
 
 export const dynamic = "force-dynamic"
@@ -8,7 +8,7 @@ export default async function PublicitePlatformLayout({
 }: {
   children: React.ReactNode
 }) {
-  await requireAdmin()
+  await requireModule("publicite")
 
   return (
     <div className="min-h-full">

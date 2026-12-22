@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation"
 import Link from "next/link"
-import { requireAdmin } from "@/lib/session"
+import { requireModule } from "@/lib/session"
 import { getAdminCampaignById, type AdminCampaignEditorData } from "@/lib/publicite-admin"
 import { CreationWizard } from "@/components/publicite/creation/CreationWizard"
 import { AD_SLOTS } from "@/lib/publicite-config"
@@ -12,7 +12,7 @@ export default async function ModifierCampagnePage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  await requireAdmin()
+  await requireModule("publicite")
   const { id } = await params
 
   let campaign: AdminCampaignEditorData | null = null

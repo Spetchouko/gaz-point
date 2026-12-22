@@ -3,6 +3,7 @@ import { db } from "@/db"
 import { adCampaign, publiciteEvent } from "@/db/schema"
 import { and, count, desc, eq, gte, lte } from "drizzle-orm"
 import { requireModuleApi } from "@/lib/session"
+import { getSlotInfo } from "@/lib/publicite-config"
 
 /**
  * GET /api/admin/publicite/statistiques?range=7d|30d|90d
@@ -85,19 +86,27 @@ export async function GET(req: NextRequest) {
     const totalImpressions = stats.reduce((sum, item) => sum + item.impressions, 0)
     const totalClicks = stats.reduce((sum, item) => sum + item.clicks, 0)
 
-    const bySlot: Record<string, { impressions: number; clicks: number; ctr: number }> = {}
+    const slotMap = new Map<string, { impressions: number; clicks: number }>()
     for (const row of slotRows) {
       const key = row.slot ?? "inconnu"
-      bySlot[key] ??= { impressions: 0, clicks: 0, ctr: 0 }
-      if (row.eventType === "impression") bySlot[key].impressions = Number(row.count)
-      if (row.eventType === "click") bySlot[key].clicks = Number(row.count)
+      const entry = slotMap.get(key) ?? { impressions: 0, clicks: 0 }
+      if (row.eventType === "impression") entry.impressions = Number(row.count)
+      if (row.eventType === "click") entry.clicks = Number(row.count)
+      slotMap.set(key, entry)
     }
-    for (const slotStats of Object.values(bySlot)) {
-      slotStats.ctr =
-        slotStats.impressions > 0
-          ? Math.round((slotStats.clicks / slotStats.impressions) * 10000) / 100
-          : 0
-    }
+
+    const bySlot = Array.from(slotMap.entries())
+      .map(([slotId, value]) => ({
+        slotId,
+        label: getSlotInfo(slotId).label,
+        impressions: value.impressions,
+        clicks: value.clicks,
+        ctr:
+          value.impressions > 0
+            ? Math.round((value.clicks / value.impressions) * 10000) / 100
+            : 0,
+      }))
+      .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks)
 
     return NextResponse.json({
       range,
