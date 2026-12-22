@@ -32,10 +32,18 @@ export interface AdSlotDefinition {
   description: string
   /** Page sur laquelle l'emplacement est rendu. */
   surface: "public" | "client" | "vendor"
-  /** Présentation Yango-inspired responsive. */
+  /** Présentation responsive (rendu réel des composants publicitaires). */
   format: AdFormat
   /** true = affichage discret (dashboards). */
   discreet: boolean
+  /** Dimensions recommandées (export visuel), basées sur le rendu réel. */
+  recommended: {
+    width: number
+    height: number
+    ratio: string
+    ratioCss: string
+    note: string
+  }
 }
 
 export const AD_SLOTS: readonly AdSlotDefinition[] = [
@@ -47,6 +55,13 @@ export const AD_SLOTS: readonly AdSlotDefinition[] = [
     surface: "public",
     format: "banner",
     discreet: false,
+    recommended: {
+      width: 1600,
+      height: 500,
+      ratio: "16:5 (responsive)",
+      ratioCss: "16/5",
+      note: "Bannière horizontale pleine largeur. Rendu réel : aspect 16:7 (mobile), 16:5 (tablette), 16:4 (desktop). Affichage object-contain, sans recadrage.",
+    },
   },
   {
     id: "GP-PUBLIC-02",
@@ -56,6 +71,13 @@ export const AD_SLOTS: readonly AdSlotDefinition[] = [
     surface: "public",
     format: "card",
     discreet: false,
+    recommended: {
+      width: 1200,
+      height: 900,
+      ratio: "4:3",
+      ratioCss: "4/3",
+      note: "Carte promotionnelle. Rendu réel : aspect 4:3, largeur max ~448px en conteneur, object-contain sans recadrage.",
+    },
   },
   {
     id: "GP-PUBLIC-03",
@@ -65,6 +87,13 @@ export const AD_SLOTS: readonly AdSlotDefinition[] = [
     surface: "public",
     format: "grid",
     discreet: false,
+    recommended: {
+      width: 1200,
+      height: 900,
+      ratio: "4:3 (principal) / 16:10 (secondaires)",
+      ratioCss: "4/3",
+      note: "Grille asymétrique. Rendu réel : carte principale aspect 4:3, cartes secondaires aspect 16:10, object-contain sans recadrage.",
+    },
   },
   {
     id: "GP-PUBLIC-04",
@@ -74,6 +103,13 @@ export const AD_SLOTS: readonly AdSlotDefinition[] = [
     surface: "public",
     format: "carousel",
     discreet: false,
+    recommended: {
+      width: 1600,
+      height: 1000,
+      ratio: "16:10",
+      ratioCss: "16/10",
+      note: "Carrousel de cartes. Rendu réel : aspect 16:10, object-contain sans recadrage.",
+    },
   },
   {
     id: "GP-CLIENT-01",
@@ -83,6 +119,13 @@ export const AD_SLOTS: readonly AdSlotDefinition[] = [
     surface: "client",
     format: "banner",
     discreet: true,
+    recommended: {
+      width: 1200,
+      height: 900,
+      ratio: "4:3 (ou 16:10 en carrousel)",
+      ratioCss: "4/3",
+      note: "Encart dashboard discret. Rendu réel : carte 4:3 (1 campagne) ou carrousel 16:10 (plusieurs), max largeur ~448px, object-contain.",
+    },
   },
   {
     id: "GP-VENDOR-01",
@@ -92,6 +135,13 @@ export const AD_SLOTS: readonly AdSlotDefinition[] = [
     surface: "vendor",
     format: "banner",
     discreet: true,
+    recommended: {
+      width: 1200,
+      height: 900,
+      ratio: "4:3 (ou 16:10 en carrousel)",
+      ratioCss: "4/3",
+      note: "Encart dashboard discret. Rendu réel : carte 4:3 (1 campagne) ou carrousel 16:10 (plusieurs), max largeur ~448px, object-contain.",
+    },
   },
 ] as const
 
@@ -137,6 +187,13 @@ export function getSlotInfo(slotId: string): AdSlotDefinition {
       surface: "public",
       format: "banner",
       discreet: false,
+      recommended: {
+        width: 1600,
+        height: 500,
+        ratio: "16:5",
+        ratioCss: "16/5",
+        note: "Format libre recommandé.",
+      },
     }
   )
 }
@@ -238,7 +295,7 @@ function isPrivateHostname(hostname: string): boolean {
   }
   if (host.startsWith("127.") || host === "::1" || host === "[::1]") return true
   if (host.startsWith("10.") || host.startsWith("192.168.")) return true
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true
+  if (/^172.(1[6-9]|2d|3[01])./.test(host)) return true
   if (host.startsWith("169.254.")) return true
   return false
 }
@@ -294,7 +351,7 @@ export function validateMediaValue(
   const trimmed = value.trim()
   if (trimmed.startsWith("/uploads/publicite/")) {
     // Pas de traversée de chemin ni de caractères de contrôle.
-    if (trimmed.includes("..") || /[\\\0-\x1f]/.test(trimmed)) {
+    if (trimmed.includes("..") || /[\u0000-\u001f]/.test(trimmed)) {
       return "Chemin de média invalide"
     }
     return null
@@ -353,32 +410,15 @@ export interface ImageRecommendation {
   description: string
 }
 
-/** Recommandations indicatives (jamais bloquantes). */
+/** Recommandations indicatives (jamais bloquantes) — dérivées du registre des emplacements. */
 export function getImageRecommendation(
   slot: string = "GP-PUBLIC-01"
 ): ImageRecommendation {
-  const format = getSlotFormat(slot)
-  if (format === "card") {
-    return {
-      dimensions: "Format libre (recommandé 1200 × 900 px)",
-      ratio: "4:3 conseillé",
-      description:
-        "Carte promotionnelle : le visuel est affiché en entier, sans recadrage forcé.",
-    }
-  }
-  if (format === "grid") {
-    return {
-      dimensions: "Format libre (recommandé 1200 × 900 px)",
-      ratio: "4:3 ou 1:1 conseillé",
-      description:
-        "Grille asymétrique : le visuel est affiché en entier, sans recadrage forcé.",
-    }
-  }
+  const info = getSlotInfo(slot)
   return {
-    dimensions: "Format libre (recommandé 1600 × 400 px)",
-    ratio: "Large conseillé",
-    description:
-      "Bannière horizontale responsive : le visuel est affiché en entier, sans recadrage forcé. Aucune dimension n'est imposée.",
+    dimensions: `Format libre (recommandé ${info.recommended.width} × ${info.recommended.height} px)`,
+    ratio: info.recommended.ratio,
+    description: info.recommended.note,
   }
 }
 

@@ -7,7 +7,6 @@ import {
   CardTitle,
   CardContent,
   CardDescription,
-  CardFooter,
 } from "@/components/ui/card";
 import {
   Table,
@@ -18,7 +17,7 @@ import {
   TableHead,
 } from "@/components/ui/table";
 import {
-  AD_SLOT_IDS,
+  AD_SLOTS,
   PUBLICITE_IMAGE_MAX_BYTES,
   PUBLICITE_IMAGE_MIME_TYPES,
   PUBLICITE_VIDEO_MAX_BYTES,
@@ -27,7 +26,6 @@ import {
 } from "@/lib/publicite-config";
 import { PUBLICITE_CACHE_TAG, PUBLICITE_CACHE_TTL } from "@/lib/publicite";
 import {
-  TrendingUp,
   MapPin,
   Save,
   RefreshCw,
@@ -83,12 +81,37 @@ function emptyState<T>(): FetchState<T> {
   return { data: null, loading: true, error: null };
 }
 
+const SURFACE_LABELS: Record<string, string> = {
+  public: "Site public",
+  client: "Dashboard client",
+  vendor: "Dashboard vendeur",
+};
+
+const FORMAT_LABELS: Record<string, string> = {
+  banner: "Bannière",
+  card: "Carte promo",
+  grid: "Grille asymétrique",
+  carousel: "Carrousel",
+};
+
+function acceptedFormatsForSlot(): string {
+  // Contraintes réelles du système d'upload (lib/publicite-config.ts + route upload)
+  const images = "JPG, PNG, WebP";
+  const videos = "MP4, WebM, OGG";
+  return `Images : ${images}. Vidéos : ${videos}.`;
+}
+
+function visualTypeForSlot(format: string): string {
+  if (format === "banner") return "Bannière horizontale (image ou vidéo courte)";
+  if (format === "card") return "Visuel carte promo (image ou vidéo courte)";
+  if (format === "grid") return "Visuel grille (image ou vidéo courte)";
+  if (format === "carousel") return "Visuel carrousel (image ou vidéo courte)";
+  return "Image ou vidéo";
+}
+
 export default function ParametresPage() {
-  const [slotsState, setSlotsState] = useState<FetchState<AdSlot[]>>(
-    emptyState()
-  );
+  const [slotsState, setSlotsState] = useState<FetchState<AdSlot[]>>(emptyState());
   const [refreshKey, setRefreshKey] = useState(0);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const cache = useRef(new Map<string, unknown>());
 
   // État de modification d'un slot
@@ -125,24 +148,18 @@ export default function ParametresPage() {
       .then(async (response) => {
         if (!response.ok) {
           const payload = await response.json().catch(() => null);
-          throw new Error(
-            payload?.error ?? `Erreur ${response.status} lors du chargement`
-          );
+          throw new Error(payload?.error ?? `Erreur ${response.status} lors du chargement`);
         }
         const payload = (await response.json()) as SlotsResponse;
         cache.current.set(cacheKey, payload);
         setSlotsState({ data: payload.slots, loading: false, error: null });
-        setLastUpdated(new Date());
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setSlotsState((current) => ({
           data: current.data,
           loading: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Impossible de charger les emplacements",
+          error: error instanceof Error ? error.message : "Impossible de charger les emplacements",
         }));
       });
 
@@ -197,11 +214,9 @@ export default function ParametresPage() {
       }
 
       closeEdit();
-      void refresh();
+      refresh();
     } catch (err) {
-      setSaveError(
-        err instanceof Error ? err.message : "Erreur inconnue lors de l'enregistrement"
-      );
+      setSaveError(err instanceof Error ? err.message : "Erreur inconnue lors de l'enregistrement");
     } finally {
       setSavingSlotId(null);
     }
@@ -209,7 +224,7 @@ export default function ParametresPage() {
 
   if (slotsState.loading && !slotsState.data) {
     return (
-      <Card className="h-96 flex flex-col items-center justify-center">
+      <Card className="flex h-96 flex-col items-center justify-center">
         <CardContent className="flex flex-col items-center justify-center gap-3">
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
           <p className="text-sm text-muted-foreground">Chargement…</p>
@@ -240,8 +255,7 @@ export default function ParametresPage() {
         <div>
           <h1 className="text-2xl font-extrabold">Paramètres publicitaires</h1>
           <p className="text-sm text-muted-foreground">
-            Configuration active du moteur publicitaire GazPoints. Les
-            modifications sont enregistrées en base de données et persistantes.
+            Configuration active du moteur publicitaire GazPoints. Les modifications sont enregistrées en base de données et persistantes.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -264,8 +278,7 @@ export default function ParametresPage() {
         <CardHeader>
           <CardTitle className="text-base">Registre des emplacements</CardTitle>
           <CardDescription>
-            Six emplacements stables. Le nom, la description et le statut
-            (actif/inactif) sont modifiables.
+            Six emplacements stables. Le nom, la description et le statut (actif/inactif) sont modifiables.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -283,24 +296,18 @@ export default function ParametresPage() {
               <TableBody>
                 {slots.map((slot) => (
                   <TableRow key={slot.id}>
-                    <TableCell className="font-mono text-xs">
-                      {slot.id}
-                    </TableCell>
+                    <TableCell className="font-mono text-xs">{slot.id}</TableCell>
                     <TableCell>
                       <span className="font-medium">{slot.label}</span>
                     </TableCell>
                     <TableCell>
-                      <span className="text-xs text-muted-foreground">
-                        {slot.description ?? "—"}
-                      </span>
+                      <span className="text-xs text-muted-foreground">{slot.description ?? "—"}</span>
                     </TableCell>
                     <TableCell>
                       <span
                         className={cn(
                           "inline-flex items-center rounded px-2 py-1 text-xs font-medium",
-                          slot.isActive
-                            ? "bg-success/15 text-success"
-                            : "bg-muted text-muted-foreground"
+                          slot.isActive ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
                         )}
                       >
                         {slot.isActive ? "Actif" : "Inactif"}
@@ -329,55 +336,111 @@ export default function ParametresPage() {
         </CardContent>
       </Card>
 
+      {/* Dimensions recommandées */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Dimensions recommandées des visuels publicitaires</CardTitle>
+          <CardDescription>
+            Respectez les dimensions recommandées pour garantir un affichage optimal de vos annonces sur GazPoints. Préparez vos visuels aux dimensions indiquées avant de les importer.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Les visuels sont affichés en <span className="font-medium text-foreground">object-contain</span> (entiers, sans recadrage ni déformation). Les dimensions ci-dessous sont des recommandations d&apos;export pour un rendu net ; le système n&apos;impose pas de dimension fixe à l&apos;import.
+          </p>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="min-w-[180px]">Emplacement</TableHead>
+                  <TableHead>Catégorie</TableHead>
+                  <TableHead className="text-right">Largeur (px)</TableHead>
+                  <TableHead className="text-right">Hauteur (px)</TableHead>
+                  <TableHead>Ratio L/H</TableHead>
+                  <TableHead className="min-w-[180px]">Type de visuel adapté</TableHead>
+                  <TableHead className="min-w-[180px]">Formats acceptés</TableHead>
+                  <TableHead className="min-w-[140px]">Aperçu ratio</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {AD_SLOTS.map((slot) => (
+                  <TableRow key={slot.id}>
+                    <TableCell>
+                      <div className="font-medium text-foreground">{slot.label}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{slot.id}</div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-sm">{SURFACE_LABELS[slot.surface] ?? slot.surface}</span>
+                      <div className="text-[11px] text-muted-foreground">{FORMAT_LABELS[slot.format] ?? slot.format}</div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{slot.recommended.width}</TableCell>
+                    <TableCell className="text-right tabular-nums">{slot.recommended.height}</TableCell>
+                    <TableCell>
+                      <span className="font-medium">{slot.recommended.ratio}</span>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{visualTypeForSlot(slot.format)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {acceptedFormatsForSlot()}
+                      <div className="mt-1 text-[11px]">Max image {formatBytes(PUBLICITE_IMAGE_MAX_BYTES)} · vidéo {formatBytes(PUBLICITE_VIDEO_MAX_BYTES)}</div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="rounded border border-primary/30 bg-primary/10"
+                          style={{ width: 56, aspectRatio: slot.recommended.ratioCss }}
+                          aria-hidden
+                        />
+                        <span className="text-[11px] text-muted-foreground">{slot.recommended.ratioCss.replace("/", ":")}</span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">Notes par emplacement</p>
+            <ul className="mt-2 list-disc space-y-1 pl-4">
+              {AD_SLOTS.map((slot) => (
+                <li key={slot.id}>
+                  <span className="font-mono">{slot.id}</span> — {slot.recommended.note}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Exportation des données */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Exportation des données</CardTitle>
           <CardDescription>
-            Extraire les données publicitaires au format CSV. L'export est
-            généré côté serveur et ne contient aucune donnée sensible.
+            Extraire les données publicitaires au format CSV. L&apos;export est généré côté serveur et ne contient aucune donnée sensible.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {["campaigns", "slots", "stats", "media"].map((type) => {
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {(["campaigns", "slots", "stats", "media"] as const).map((type) => {
               const labels: Record<string, { title: string; desc: string; icon: React.ElementType }> = {
-                campaigns: {
-                  title: "Campagnes",
-                  desc: "Toutes les campagnes",
-                  icon: BarChart2 as React.ElementType,
-                },
-                slots: {
-                  title: "Emplacements",
-                  desc: "Registre des emplacements",
-                  icon: MapPin as React.ElementType,
-                },
-                stats: {
-                  title: "Statistiques",
-                  desc: "Impressions et clics",
-                  icon: FileText as React.ElementType,
-                },
-                media: {
-                  title: "Médias",
-                  desc: "Visuels et vidéos",
-                  icon: Database as React.ElementType,
-                },
+                campaigns: { title: "Campagnes", desc: "Toutes les campagnes", icon: BarChart2 as React.ElementType },
+                slots: { title: "Emplacements", desc: "Registre des emplacements", icon: MapPin as React.ElementType },
+                stats: { title: "Statistiques", desc: "Impressions et clics", icon: FileText as React.ElementType },
+                media: { title: "Médias", desc: "Visuels et vidéos", icon: Database as React.ElementType },
               };
               const info = labels[type];
               return (
-                <Card key={type} className="p-4 border border-border rounded-xl">
-                  <div className="flex items-center gap-2 mb-3">
-                    <div className="size-8 rounded bg-muted flex items-center justify-center">
+                <Card key={type} className="rounded-xl border border-border p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <div className="flex size-8 items-center justify-center rounded bg-muted">
                       <info.icon className="size-4 text-primary" aria-hidden />
                     </div>
                     <h3 className="font-semibold text-foreground">{info.title}</h3>
                   </div>
-                  <p className="text-xs text-muted-foreground mb-4">
-                    {info.desc}
-                  </p>
+                  <p className="mb-4 text-xs text-muted-foreground">{info.desc}</p>
                   <a
                     href={`/api/admin/publicite/export?type=${type}`}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium text-primary hover:bg-primary/50 transition-colors"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <Download className="size-3.5" aria-hidden />
                     Exporter CSV
@@ -389,47 +452,38 @@ export default function ParametresPage() {
         </CardContent>
       </Card>
 
-      {/* Règles de diffusion (documentation) */}
+      {/* Règles de diffusion */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Règles de diffusion</CardTitle>
-          <CardDescription>
-            Règles appliquées automatiquement côté serveur et affichage.
-          </CardDescription>
+          <CardDescription>Règles appliquées automatiquement côté serveur et affichage.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
-          <p>
-            <ShieldCheck className="size-3.5 shrink-0 text-success mt-0.5" />
-            Une campagne n'est diffusée que si elle est publiée (active ou
-            programmée), non suspendue, dans sa fenêtre de dates et munie d'un
-            visuel valide.
+          <p className="flex items-start gap-2">
+            <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" aria-hidden />
+            Une campagne n&apos;est diffusée que si elle est publiée (active ou programmée), non suspendue, dans sa fenêtre de dates et munie d&apos;un visuel valide.
           </p>
-          <p>
-            <MapPin className="size-3.5 shrink-0 text-info mt-0.5" />
-            Chaque emplacement est indépendant : une campagne multi-emplacements
-            apparaît sur chacun des emplacements ciblés.
+          <p className="flex items-start gap-2">
+            <MapPin className="mt-0.5 size-3.5 shrink-0 text-info" aria-hidden />
+            Chaque emplacement est indépendant : une campagne multi-emplacements apparaît sur chacun des emplacements ciblés.
           </p>
-          <p>
-            <Clock className="size-3.5 shrink-0 text-warning mt-0.5" />
-            Les redirections n'acceptent que les URL publiques http/https.
+          <p className="flex items-start gap-2">
+            <Clock className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+            Les redirections n&apos;acceptent que les URL publiques http/https.
           </p>
         </CardContent>
       </Card>
 
-      {/* Cache et performances (documentation) */}
+      {/* Cache et performances */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Cache et performances</CardTitle>
-          <CardDescription>
-            Paramètres de cache et comportement de chargement.
-          </CardDescription>
+          <CardDescription>Paramètres de cache et comportement de chargement.</CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <p className="text-xs font-medium text-foreground">TTL du cache</p>
-            <p className="text-sm text-muted-foreground">
-              {PUBLICITE_CACHE_TTL} secondes
-            </p>
+            <p className="text-sm text-muted-foreground">{PUBLICITE_CACHE_TTL} secondes</p>
           </div>
           <div>
             <p className="text-xs font-medium text-foreground">Tag de cache</p>
@@ -438,10 +492,7 @@ export default function ParametresPage() {
             </p>
           </div>
           <p className="col-span-full text-sm text-muted-foreground">
-            Les campagnes sont mises en cache et invalidées immédiatement à
-            chaque création, modification, suspension, réactivation ou
-            suppression. Une seule requête serveur alimente tous les emplacements
-            de la page publique.
+            Les campagnes sont mises en cache et invalidées immédiatement à chaque création, modification, suspension, réactivation ou suppression. Une seule requête serveur alimente tous les emplacements de la page publique.
           </p>
         </CardContent>
       </Card>
@@ -449,47 +500,43 @@ export default function ParametresPage() {
       {/* Limites d'import */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Limites d'import</CardTitle>
+          <CardTitle className="text-base">Limites d&apos;import</CardTitle>
           <CardDescription>
-            Aucune dimension n'est imposée aux visuels ; seuls le format et le
-            poids sont contrôlés.
+            Aucune dimension n&apos;est imposée aux visuels ; seuls le format et le poids sont contrôlés.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
           <div>
             <p className="font-medium text-foreground">Images</p>
             <p className="text-muted-foreground">
-              {PUBLICITE_IMAGE_MIME_TYPES.join(", ")} — max{" "}
-              {formatBytes(PUBLICITE_IMAGE_MAX_BYTES)}
+              {PUBLICITE_IMAGE_MIME_TYPES.join(", ")} — max {formatBytes(PUBLICITE_IMAGE_MAX_BYTES)}
             </p>
           </div>
           <div>
             <p className="font-medium text-foreground">Vidéos</p>
             <p className="text-muted-foreground">
-              {PUBLICITE_VIDEO_MIME_TYPES.join(", ")} — max{" "}
-              {formatBytes(PUBLICITE_VIDEO_MAX_BYTES)}
+              {PUBLICITE_VIDEO_MIME_TYPES.join(", ")} — max {formatBytes(PUBLICITE_VIDEO_MAX_BYTES)}
             </p>
           </div>
         </CardContent>
       </Card>
 
       {/* Dialog de modification d'emplacement */}
-      <Dialog open={Boolean(editingSlot)} onOpenChange={closeEdit}>
+      <Dialog open={Boolean(editingSlot)} onOpenChange={(open) => { if (!open) closeEdit(); }}>
         <DialogContent className="sm:max-w-[480px]">
           <DialogHeader>
-            <DialogTitle>Modifier l'emplacement</DialogTitle>
+            <DialogTitle>Modifier l&apos;emplacement</DialogTitle>
             <DialogDescription>
-              Modifiez le nom, la description et le statut de
-              <span className="font-mono">{editingSlot?.id}</span>.
+              Modifiez le nom, la description et le statut de <span className="font-mono">{editingSlot?.id}</span>.
             </DialogDescription>
           </DialogHeader>
           <Separator className="my-4" />
-          <form className="space-y-4">
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void handleSave(); }}>
             <div className="space-y-2">
-              <Label htmlFor="slot-label">Nom de l'emplacement</Label>
+              <Label htmlFor="slot-label">Nom de l&apos;emplacement</Label>
               <Input
                 id="slot-label"
-                defaultValue={formLabel}
+                value={formLabel}
                 onChange={(e) => setFormLabel(e.target.value)}
                 disabled={savingSlotId === editingSlot?.id}
               />
@@ -498,7 +545,7 @@ export default function ParametresPage() {
               <Label htmlFor="slot-description">Description</Label>
               <Input
                 id="slot-description"
-                defaultValue={formDescription}
+                value={formDescription}
                 onChange={(e) => setFormDescription(e.target.value)}
                 disabled={savingSlotId === editingSlot?.id}
               />
@@ -514,17 +561,17 @@ export default function ParametresPage() {
                 <Label htmlFor="slot-is-active">Emplacement actif</Label>
               </div>
             </div>
-            {saveError && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/50 p-3 text-sm text-destructive">
+            {saveError ? (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
                 {saveError}
               </div>
-            )}
+            ) : null}
           </form>
           <DialogFooter>
-            <Button variant="outline" onClick={closeEdit} disabled={savingSlotId === editingSlot?.id}>
+            <Button type="button" variant="outline" onClick={closeEdit} disabled={savingSlotId === editingSlot?.id}>
               Annuler
             </Button>
-            <Button onClick={handleSave} disabled={savingSlotId === editingSlot?.id}>
+            <Button type="button" onClick={() => void handleSave()} disabled={savingSlotId === editingSlot?.id}>
               {savingSlotId === editingSlot?.id ? "Enregistrement…" : "Enregistrer"}
             </Button>
           </DialogFooter>
