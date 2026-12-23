@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2017",
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -19,7 +23,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": [
+        "./*"
+      ]
     }
   },
   "include": [
@@ -27,8 +33,20 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts",
-    "**/*.mts"
+    "**/*.mts",
+    ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "tmp-*.ts", "tmp-*.mjs", "apply-migration.js", "check-db.js", "fix-column.js", "scripts/audit/*.mjs", "scripts/*.mjs", "scripts/*.sql"]
+  "exclude": [
+    "node_modules",
+    "tmp-*.ts",
+    "tmp-*.mjs",
+    "check-db.js",
+    "scripts/audit/*.mjs",
+    "scripts/*.mjs",
+    "scripts/*.sql",
+    "home",
+    "mnt",
+    "_backup_dashboard",
+    "node_modules.delete-later"
+  ]
 }
