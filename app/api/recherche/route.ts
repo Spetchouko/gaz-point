@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
       phone: pointDeVente.phone,
       brands: pointDeVente.brands,
       formats: pointDeVente.formats,
+      vendorId: pointDeVente.vendorId,
     })
     .from(pointDeVente)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -124,6 +125,7 @@ export async function GET(request: NextRequest) {
       phone: point.phone,
       brands: point.brands,
       formats: point.formats,
+      vendorId: point.vendorId,
       status,
       note: report?.note ?? null,
       quantity: report?.quantity ?? null,

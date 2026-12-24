@@ -101,6 +101,7 @@ export async function POST(req: NextRequest) {
     const dispoColumns = {
       id: disponibilite.id,
       pointId: disponibilite.pointId,
+      vendorId: disponibilite.vendorId,
       quantity: disponibilite.quantity,
       reservedQuantity: disponibilite.reservedQuantity,
       brand: disponibilite.brand,
@@ -111,6 +112,7 @@ export async function POST(req: NextRequest) {
 
     let targetDisponibiliteId: string
     let targetPointId: string
+    let targetDispoVendorId: string | null = null
 
     if (disponibiliteId) {
       const [dispo] = await db
@@ -128,6 +130,7 @@ export async function POST(req: NextRequest) {
 
       targetPointId = dispo.pointId
       targetDisponibiliteId = dispo.id
+      targetDispoVendorId = dispo.vendorId
 
       if (dispo.expiresAt && new Date(dispo.expiresAt) < new Date()) {
         return NextResponse.json(
@@ -195,6 +198,7 @@ export async function POST(req: NextRequest) {
 
       targetPointId = dispo.pointId
       targetDisponibiliteId = dispo.id
+      targetDispoVendorId = dispo.vendorId
     } else {
       return NextResponse.json(
         { error: "Disponibilité ou dépôt requis" },
@@ -218,6 +222,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Point de vente introuvable" },
         { status: 404 }
+      )
+    }
+
+    // Règle métier : un vendeur ne peut pas réserver sa propre disponibilité.
+    if (
+      currentUser.role === "vendor" &&
+      (point.vendorId === currentUser.id || targetDispoVendorId === currentUser.id)
+    ) {
+      return NextResponse.json(
+        { error: "Vous ne pouvez pas réserver une disponibilité de votre propre point de vente." },
+        { status: 403 }
       )
     }
 

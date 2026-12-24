@@ -1,59 +1,54 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   ChevronDown,
   LocateFixed,
   MapPin,
-  Phone,
   Search,
 } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { formats } from "@/app/_components/donnees-demo"
-import { availabilityLabel } from "@/lib/gaz"
 import { authClient } from "@/lib/auth-client"
 import type { AvailabilityStatus } from "@/db/schema"
-import {
-  ReservationModal,
-  type ReservationResult,
-} from "@/app/_components/reservation-modal"
 import { getCachedSearch, setCachedSearch } from "@/lib/cache-service"
+import {
+  CLOSED_OVERLAY,
+  closeOverlay,
+  openDetails,
+  openReservation,
+  setOverlayStep,
+  type DisponibiliteOverlayState,
+} from "@/lib/disponibilite-overlay"
+import DisponibiliteModal from "@/app/_components/disponibilite-modal"
+import type { DisponibiliteItem } from "@/lib/disponibilite-view"
 import { ResultatRechercheCard } from "@/app/_components/cards"
 
 const selectClass =
   "mt-1.5 h-12 w-full appearance-none rounded-xl border border-border bg-background px-3 pr-9 text-sm text-foreground outline-none transition-colors focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50"
 
-export type SearchResult = {
+export type SearchResult = DisponibiliteItem & {
   id: string
-  name: string
-  district: string
-  address: string
-  phone: string | null
   brands: string[]
   formats: string[]
   status: AvailabilityStatus | null
-  note: string | null
   quantity: number | null
-  price: number | null
-  format: string | null
-  brand: string | null
-  expiresAt: string | null
-  updatedAt: string | null
-  updatedBy: string | null
-  source: string | null
-  stale: boolean
-  expired: boolean
+}
+
+const PENDING_RESERVATION_KEY = "gazpoints-pending-reservation"
+
+type PendingReservation = {
   disponibiliteId: string
+  step: "details" | "reservation"
 }
 
 /**
  * Bloc de recherche de gaz : formulaire (marque / format / zone),
- * résultats en direct et réservation. Partagé entre la page
- * d'accueil (hero) et le dashboard client.
+ * résultats en direct et fenêtre superposée de disponibilité / réservation.
+ * Partagé entre la page d'accueil (hero) et le dashboard client.
  */
 export function RechercheGaz() {
   const router = useRouter()
@@ -65,64 +60,64 @@ export function RechercheGaz() {
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [reservationPoint, setReservationPoint] = useState<SearchResult | null>(null)
-  const [defaultAmountType, setDefaultAmountType] = useState<"reservation" | "consigne">("reservation")
+  const [overlay, setOverlay] = useState<DisponibiliteOverlayState>(CLOSED_OVERLAY)
 
-  const handleReserve = async (
-    amountType: "reservation" | "consigne"
-  ): Promise<ReservationResult> => {
-    if (!reservationPoint) {
-      throw new Error("Aucun point sélectionné")
+  const selectedItem = overlay.disponibiliteId
+    ? results?.find((point) => point.disponibiliteId === overlay.disponibiliteId) ?? null
+    : null
+
+  const handleOpenDetails = useCallback((point: SearchResult) => {
+    setOverlay((current) => openDetails(current, point.disponibiliteId))
+  }, [])
+
+  const handleOpenReservation = useCallback((point: SearchResult) => {
+    setOverlay((current) => openReservation(current, point.disponibiliteId, null))
+  }, [])
+
+  const handleRequireAuth = useCallback(() => {
+    const pending: PendingReservation = {
+      disponibiliteId: overlay.disponibiliteId ?? "",
+      step: overlay.step === "reservation" ? "reservation" : "details",
     }
+    if (pending.disponibiliteId) {
+      try {
+        window.sessionStorage.setItem(PENDING_RESERVATION_KEY, JSON.stringify(pending))
+      } catch {
+        // sessionStorage indisponible : la connexion reste possible sans reprise.
+      }
+    }
+    router.push("/connexion?redirect=/#trouver-du-gaz")
+  }, [overlay.disponibiliteId, overlay.step, router])
 
-    const res = await fetch("/api/reservation/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        disponibiliteId: reservationPoint.disponibiliteId,
-        brand: reservationPoint.brand,
-        format: reservationPoint.format,
-        quantity: 1,
-        amountType,
-      }),
+  // Reprise du parcours après connexion : rouvre la disponibilité visée.
+  useEffect(() => {
+    if (!session?.user || !results || results.length === 0 || overlay.disponibiliteId) return
+    let pending: PendingReservation | null = null
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_RESERVATION_KEY)
+      if (raw) pending = JSON.parse(raw) as PendingReservation
+      window.sessionStorage.removeItem(PENDING_RESERVATION_KEY)
+    } catch {
+      return
+    }
+    if (!pending?.disponibiliteId) return
+    const found = results.find((p) => p.disponibiliteId === pending.disponibiliteId)
+    if (!found) return
+    setOverlay((current) => {
+      const opened = openDetails(current, found.disponibiliteId)
+      return pending.step === "reservation"
+        ? openReservation(opened, found.disponibiliteId, null)
+        : opened
     })
-
-    const data = await res.json()
-
-    if (!res.ok || data.error) {
-      throw new Error(data.error || "Erreur lors de la réservation")
-    }
-
-    return {
-      code: data.reservation.code,
-      expiresAt: data.reservation.expiresAt,
-      amount: data.reservation.amount,
-      amountType: data.reservation.amountType,
-      brand: data.reservation.brand,
-      format: data.reservation.format,
-      quantity: data.reservation.quantity,
-      pointName: data.reservation.pointName,
-      pointDistrict: data.reservation.pointDistrict,
-      reservedAt: data.reservation.reservedAt,
-    }
-  }
-
-  const openReservationModal = (point: SearchResult, defaultType?: "reservation" | "consigne") => {
-    setReservationPoint(point)
-    setDefaultAmountType(defaultType ?? "reservation")
-  }
-
-  const closeReservationModal = () => {
-    setReservationPoint(null)
-  }
+  }, [session?.user, results, overlay.disponibiliteId])
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
     // La recherche est réservée aux comptes : un visiteur non connecté
-    // est redirigé vers le parcours d'inscription existant.
+    // est redirigé vers le parcours de connexion existant.
     if (!session?.user) {
-      router.push("/inscription")
+      router.push("/connexion?redirect=/#trouver-du-gaz")
       return
     }
 
@@ -141,6 +136,7 @@ export function RechercheGaz() {
 
     setLoading(true)
     setError(null)
+    setOverlay(CLOSED_OVERLAY)
     if (!hasCache) setResults(null)
 
     try {
@@ -150,6 +146,10 @@ export function RechercheGaz() {
       if (zone) params.set("zone", zone)
 
       const res = await fetch(`/api/recherche?${params.toString()}`)
+      if (res.status === 401) {
+        router.push("/connexion?redirect=/#trouver-du-gaz")
+        return
+      }
       if (!res.ok) throw new Error("Recherche impossible")
       const data = await res.json()
       const results: SearchResult[] = data.results ?? []
@@ -164,6 +164,9 @@ export function RechercheGaz() {
       setLoading(false)
     }
   }
+
+  const currentUserId = session?.user?.id ?? null
+  const currentUserRole = (session?.user as { role?: string | null } | undefined)?.role ?? null
 
   return (
     <>
@@ -278,21 +281,29 @@ export function RechercheGaz() {
           </h3>
 
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {results.map((point) => (
-              <ResultatRechercheCard
-                key={point.id}
-                id={point.id}
-                name={point.name}
-                district={point.district}
-                address={point.address}
-                phone={point.phone}
-                brand={point.brand}
-                format={point.format}
-                status={point.status}
-                disponibiliteId={point.disponibiliteId}
-                onConsigner={() => openReservationModal(point)}
-              />
-            ))}
+            {results.map((point) => {
+              const isOwnPoint =
+                currentUserRole === "vendor" &&
+                currentUserId !== null &&
+                point.vendorId === currentUserId
+              return (
+                <ResultatRechercheCard
+                  key={point.disponibiliteId || point.id}
+                  id={point.id}
+                  name={point.name}
+                  district={point.district}
+                  address={point.address}
+                  phone={point.phone}
+                  brand={point.brand}
+                  format={point.format}
+                  status={point.status}
+                  disponibiliteId={point.disponibiliteId}
+                  isOwnPoint={isOwnPoint}
+                  onVoirDisponibilite={() => handleOpenDetails(point)}
+                  onReserver={() => handleOpenReservation(point)}
+                />
+              )
+            })}
           </div>
         </div>
       )}
@@ -305,13 +316,14 @@ export function RechercheGaz() {
         </div>
       )}
 
-      {reservationPoint && (
-        <ReservationModal
-          open={!!reservationPoint}
-          onClose={closeReservationModal}
-          point={reservationPoint}
-          onConfirm={handleReserve}
-          defaultAmountType={defaultAmountType}
+      {selectedItem && (
+        <DisponibiliteModal
+          key={selectedItem.disponibiliteId}
+          item={selectedItem}
+          step={overlay.step}
+          onStepChange={(step) => setOverlay((current) => setOverlayStep(current, step))}
+          onClose={() => setOverlay(closeOverlay())}
+          onRequireAuth={handleRequireAuth}
         />
       )}
     </>
