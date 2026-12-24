@@ -1008,7 +1008,7 @@ export function VendorReservationsPage({
               MODALE DÉTAIL RÉSERVATION — Format ticket (identique à la vérification)
               ═════════════════════════════════════════════════════════════ */}
           <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-            <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+            <DialogContent className="max-w-xs sm:max-w-md max-h-[85vh] overflow-y-auto">
               {detailReservation && (
                 <div className="space-y-4 p-4">
                   {/* En-tête ticket : Code + Statut */}

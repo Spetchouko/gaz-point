@@ -42,3 +42,5 @@ yarn-error.log*
 next-env.d.ts
 
 .auth-test-dev.log
+.vercel
+.env*

@@ -331,13 +331,13 @@ export function ReservationModal({
               <div className="space-y-2 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground flex-1">Frais de réservation (500 FCFA × {quantity} bouteille{quantity > 1 ? "s" : ""})</span>
-                  <span className="font-medium text-foreground whitespace-nowrap">{formatPrice(reservationFeeTotal)}</span>
+                  <span className="font-medium text-foreground">{formatPrice(reservationFeeTotal)}</span>
                 </div>
                 
                 {deliveryFee > 0 && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground flex-1">Livraison à domicile (forfait par commande)</span>
-                    <span className="font-medium text-foreground whitespace-nowrap">{formatPrice(deliveryFee)}</span>
+                    <span className="font-medium text-foreground">{formatPrice(deliveryFee)}</span>
                   </div>
                 )}
                 

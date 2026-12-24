@@ -895,7 +895,7 @@ function ReservationsPageContent() {
         open={!!detailReservation}
         onOpenChange={(open) => !open && setDetailReservation(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-xs sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Détails de la réservation</DialogTitle>
             <DialogDescription>
@@ -1095,9 +1095,9 @@ function ReservationsPageContent() {
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-border/60 pb-2 last:border-0 last:pb-0">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-right font-medium text-foreground">{value || "—"}</span>
+    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between sm:justify-between gap-2 sm:gap-4 border-b border-border/60 pb-2 last:border-0 last:pb-0">
+      <span className="text-muted-foreground text-sm">{label}</span>
+      <span className="font-medium text-foreground text-left sm:text-right">{value || "—"}</span>
     </div>
   )
 }
