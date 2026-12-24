@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import {
   AlertCircle,
   ArrowLeft,
@@ -361,7 +361,7 @@ export default function DisponibiliteModal({
 
               {!view.isReservable && (
                 <p className="text-xs text-muted-foreground">
-                  Cette disponibilité n'est plus réservable.
+                  Cette disponibilité n&apos;est plus réservable.
                 </p>
               )}
             </div>
@@ -481,7 +481,7 @@ export default function DisponibiliteModal({
                 ) : null}
                 <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                   <Clock3 className="size-3.5" aria-hidden />
-                  Valable jusqu'au{" "}
+                  Valable jusqu&apos;au{" "}
                   {reservation.expiresAt
                     ? new Date(reservation.expiresAt).toLocaleString("fr-FR")
                     : "—"}
@@ -495,8 +495,8 @@ export default function DisponibiliteModal({
                 </p>
                 <p>
                   <span className="font-semibold text-foreground">Bouteille : </span>
-                  {reservation.brand || view.brand ?? "—"}{" "}
-                  {reservation.format || view.format ?? ""}
+                  {(reservation.brand || view.brand) ?? "—"}{" "}
+                  {(reservation.format || view.format) ?? ""}
                 </p>
                 <p>
                   <span className="font-semibold text-foreground">Montant réservé : </span>
@@ -542,7 +542,7 @@ export default function DisponibiliteModal({
                 )
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  Cette disponibilité n'est plus réservable.
+                  Cette disponibilité n&apos;est plus réservable.
                 </p>
               )}
             </>

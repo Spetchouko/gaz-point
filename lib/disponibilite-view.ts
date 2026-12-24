@@ -41,10 +41,12 @@ export type DisponibiliteService = {
   gasSaleTarifs: DisponibiliteTarif[]
 }
 
+export type DisponibiliteServiceKey = "delivery" | "exchange" | "gasSale"
+
 export type DisponibiliteServiceOption = {
-  key: "delivery" | "exchange" | "gasSale"
+  key: DisponibiliteServiceKey
   label: string
-  detail: string | null
+  detail?: string | null
   tarifs?: DisponibiliteTarif[]
 }
 
