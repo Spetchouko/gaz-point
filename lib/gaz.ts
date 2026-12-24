@@ -17,7 +17,18 @@ export const sourceLabel: Record<AvailabilitySource, string> = {
   administration: "Signalement de l’administration",
 }
 
-export const bottleFormats = ["6 kg", "12,5 kg", "15 kg"] as const
+/**
+ * Formats proposés dans le champ déroulant des outils de recherche.
+ * Liste unique et fermée : seuls ces grammages sont sélectionnables.
+ */
+export const bottleFormats = [
+  "6 kg",
+  "12,5 kg",
+  "15 kg",
+  "25 kg",
+  "35 kg",
+  "50 kg",
+] as const
 
 export const STALE_AFTER_MS = 24 * 60 * 60 * 1000
 

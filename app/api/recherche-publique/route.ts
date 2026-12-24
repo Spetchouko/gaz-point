@@ -1,0 +1,602 @@
+import { NextRequest, NextResponse } from "next/server"
+import { and, desc, ilike, inArray, or, eq, sql, count, isNull, gt } from "drizzle-orm"
+import { randomUUID } from "node:crypto"
+import { db } from "@/db"
+import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
+import type { PointDeVenteBadge } from "@/db/schema"
+import { isStale } from "@/lib/gaz"
+import { gasBrandMatches } from "@/lib/gas-brands"
+import { serverCache, cacheKeys } from "@/lib/server-cache"
+import type { SQL } from "drizzle-orm"
+
+const SEARCH_CACHE_TTL_MS = 5_000 // 5 secondes max : les disponibilités doivent être fraîches
+
+type SearchResult = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  brands: string[] | null
+  formats: string[] | null
+  status: string | null
+  note: string | null
+  quantity: number | null
+  price: number | null
+  format: string | null
+  brand: string | null
+  expiresAt: Date | null
+  updatedAt: Date | null
+  updatedBy: string | null
+  source: string | null
+  stale: boolean
+  expired: boolean
+  disponibiliteId: string
+  hasDelivery: boolean
+  hasExchange: boolean
+  hasGasSale: boolean
+  deliveryFee: number | null
+  distanceKm: number | null
+  // Rating fields
+  ratingAverage: number | null // stored as x100 (e.g., 450 = 4.5)
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
+}
+
+/**
+ * Service alternatif proposé par un point de vente quand aucune disponibilité
+ * classique n'est trouvée pour la marque + grammage recherchés.
+ */
+type AlternativeService = {
+  type: "consigne" | "exchange" | "gas_sale"
+  label: string
+  brand: string
+  format: string
+  price: number | null
+}
+
+type Alternative = {
+  id: string
+  name: string
+  district: string | null
+  address: string | null
+  phone: string | null
+  services: AlternativeService[]
+  distanceKm: number | null
+  ratingAverage: number | null
+  ratingCount: number
+  badge: "none" | "evalue" | "recommande" | "excellent"
+}
+
+/**
+ * Détermine si la recherche est "large" (aucun critère de filtre marque/format)
+ * Dans ce cas, on veut afficher tous les points actifs même sans disponibilité.
+ */
+function isBroadSearch(brand: string | null, format: string | null, zone: string | null): boolean {
+  return !brand && !format && !zone
+}
+
+/**
+ * Récupère les points de vente avec fallback sur les services (échange/vente)
+ * quand aucune disponibilité n'est trouvée.
+ */
+async function fetchPointsWithFallback(
+  pointConditions: SQL[],
+  brand: string | null,
+  format: string | null,
+  page: number,
+  pageSize: number,
+  offset: number,
+  hasGeolocation: boolean,
+  userLat: number | null,
+  userLng: number | null
+) {
+  // 1. D'abord, récupérer les points actifs avec LIMIT (pagination côté SQL, C-01 fix)
+  const allPoints = (await db
+    .select({
+      id: pointDeVente.id,
+      name: pointDeVente.name,
+      district: pointDeVente.district,
+      address: pointDeVente.address,
+      phone: pointDeVente.phone,
+      brands: pointDeVente.brands,
+      formats: pointDeVente.formats,
+      deliveryEnabled: pointDeVente.deliveryEnabled,
+      deliveryFee: pointDeVente.deliveryFee,
+      exchangeEnabled: pointDeVente.exchangeEnabled,
+      gasSaleEnabled: pointDeVente.gasSaleEnabled,
+      // Rating fields
+      ratingAverage: pointDeVente.ratingAverage,
+      ratingCount: pointDeVente.ratingCount,
+      badge: pointDeVente.badge,
+    })
+    .from(pointDeVente)
+    .where(and(...pointConditions))
+    .limit(pageSize)) as unknown as Array<{
+    id: string
+    name: string
+    district: string | null
+    address: string | null
+    phone: string | null
+    brands: string[] | null
+    formats: string[] | null
+    deliveryEnabled: boolean
+    deliveryFee: number | null
+    exchangeEnabled: boolean
+    gasSaleEnabled: boolean
+    ratingAverage: number | null
+    ratingCount: number
+    badge: PointDeVenteBadge
+  }>
+
+  if (allPoints.length === 0) {
+    return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
+  }
+
+  const pointIds = allPoints.map((p) => p.id)
+  const pointById = new Map(allPoints.map((p) => [p.id, p]))
+
+  // 2. Construire les conditions pour les disponibilités
+  const dispoConditions: SQL[] = [inArray(disponibilite.pointId, pointIds)]
+
+  if (brand) {
+    dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
+  }
+  if (format) {
+    dispoConditions.push(eq(disponibilite.format, format))
+  }
+
+  // Toujours filtrer par status "disponible" et non expiré
+  dispoConditions.push(eq(disponibilite.status, "disponible"))
+  const notExpired: SQL | undefined = or(isNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
+  if (notExpired) dispoConditions.push(notExpired)
+
+  // 3. Compter le total de disponibilités pour la pagination
+  const totalCountResult = await db
+    .select({ count: count() })
+    .from(disponibilite)
+    .where(and(...dispoConditions))
+  const totalCount = Number(totalCountResult[0]?.count ?? 0)
+
+  // 4. Récupérer les disponibilités paginées
+  const reports = (await db
+    .select({
+      id: disponibilite.id,
+      pointId: disponibilite.pointId,
+      status: disponibilite.status,
+      note: disponibilite.note,
+      quantity: disponibilite.quantity,
+      price: disponibilite.price,
+      format: disponibilite.format,
+      brand: disponibilite.brand,
+      expiresAt: disponibilite.expiresAt,
+      createdAt: disponibilite.createdAt,
+      reportedByName: disponibilite.reportedByName,
+      source: disponibilite.source,
+      delivery: disponibilite.delivery,
+      exchange: disponibilite.exchange,
+      gasSale: disponibilite.gasSale,
+    })
+    .from(disponibilite)
+    .where(and(...dispoConditions))
+    .orderBy(desc(disponibilite.createdAt))
+    .limit(pageSize)
+    .offset(offset)) as unknown as Array<{
+    id: string
+    pointId: string
+    status: string
+    note: string | null
+    quantity: number | null
+    price: number | null
+    format: string | null
+    brand: string | null
+    expiresAt: Date | null
+    createdAt: Date
+    reportedByName: string | null
+    source: string | null
+    delivery: boolean
+    exchange: boolean
+    gasSale: boolean
+  }>
+
+  const now = new Date()
+  const resultsWithDispo: SearchResult[] = []
+  const pointsWithDispo = new Set<string>()
+
+  for (const report of reports) {
+    const point = pointById.get(report.pointId)
+    if (!point) continue
+
+    if (brand && !gasBrandMatches(report.brand, brand)) continue
+    if (format && (report.format ?? "").toLowerCase() !== format.toLowerCase()) continue
+
+    const expired = report.expiresAt != null && new Date(report.expiresAt).getTime() < now.getTime()
+    if (expired) continue
+
+    const status = "disponible"
+    pointsWithDispo.add(report.pointId)
+
+    resultsWithDispo.push({
+      id: report.id,
+      name: point.name,
+      district: point.district,
+      address: point.address,
+      phone: point.phone,
+      brands: point.brands,
+      formats: point.formats,
+      status,
+      note: report.note ?? null,
+      quantity: report.quantity ?? null,
+      price: report.price ?? null,
+      format: report.format ?? null,
+      brand: report.brand ?? null,
+      expiresAt: report.expiresAt ?? null,
+      updatedAt: report.createdAt ?? null,
+      updatedBy: report.reportedByName ?? null,
+      source: report.source ?? null,
+      stale: isStale(report.createdAt),
+      expired,
+      disponibiliteId: report.id,
+      hasDelivery: Boolean(point.deliveryEnabled || report.delivery),
+      hasExchange: Boolean(point.exchangeEnabled || report.exchange),
+      hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
+      deliveryFee: point.deliveryEnabled ? point.deliveryFee : report.price ?? null,
+      distanceKm: null,
+      // Rating fields
+      ratingAverage: point.ratingAverage ?? null,
+      ratingCount: point.ratingCount ?? 0,
+      badge: (point.badge ?? "none") as PointDeVenteBadge,
+    })
+  }
+
+  // 5. Si recherche large (aucun critère) ET qu'on a des points sans dispo,
+  // les ajouter au résultat (sans info de dispo spécifique)
+  let results: SearchResult[] = [...resultsWithDispo]
+  let usedFallback = false
+
+  if (isBroadSearch(brand, format, null)) {
+    // Recherche large : ajouter les points sans dispo
+    const pointsWithoutDispo = allPoints.filter((p) => !pointsWithDispo.has(p.id))
+    for (const point of pointsWithoutDispo) {
+      results.push({
+        id: point.id,
+        name: point.name,
+        district: point.district,
+        address: point.address,
+        phone: point.phone,
+        brands: point.brands,
+        formats: point.formats,
+        status: null,
+        note: null,
+        quantity: null,
+        price: null,
+        format: null,
+        brand: null,
+        expiresAt: null,
+        updatedAt: null,
+        updatedBy: null,
+        source: null,
+        stale: false,
+        expired: false,
+        disponibiliteId: "",
+        hasDelivery: Boolean(point.deliveryEnabled),
+        hasExchange: Boolean(point.exchangeEnabled),
+        hasGasSale: Boolean(point.gasSaleEnabled),
+        deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
+        distanceKm: null,
+        // Rating fields
+        ratingAverage: point.ratingAverage ?? null,
+        ratingCount: point.ratingCount ?? 0,
+        badge: (point.badge ?? "none") as PointDeVenteBadge,
+      })
+    }
+  } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
+    // Aucune disponibilité classique trouvée avec les critères.
+    // Le frontend proposera des solutions de service (échange / consigne /
+    // vente bouteille chargée) compatibles avec la marque + grammage recherchés
+    // via le champ `alternatives` de la réponse.
+    usedFallback = true
+  }
+
+  // Trier par distance si géolocalisation
+  const hasDistances = results.some((r) => r.distanceKm != null)
+  if (hasGeolocation && hasDistances) {
+    results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity))
+  }
+
+  // Pour la pagination : si on a utilisé le fallback, le totalCount = nombre de points fallback
+  // Sinon, totalCount = nombre de dispo (pour la pagination standard)
+  const effectiveTotalCount = usedFallback ? results.length : totalCount
+  const effectiveTotalPages = Math.ceil(effectiveTotalCount / pageSize)
+
+  return {
+    points: allPoints,
+    results,
+    totalCount: effectiveTotalCount,
+    totalPages: effectiveTotalPages,
+    usedFallback,
+  }
+}
+
+/**
+ * Quand aucune disponibilité classique n'est trouvée, cherche les points de
+ * vente proposant un service compatible (échange / consigne / vente de
+ * bouteille chargée) pour la marque ET le grammage recherchés.
+ *
+ * Les services ne sont retenus que s'ils sont activés ET configurés avec la
+ * marque et le grammage exacts recherchés. Les tarifs proviennent des champs
+ * de frais forfaitaires déjà enregistrés sur le point de vente (aucun tarif
+ * n'est inventé).
+ */
+async function fetchAlternatives(
+  pointConditions: SQL[],
+  brand: string | null,
+  format: string | null,
+): Promise<Alternative[]> {
+  if (!brand || !format) {
+    return []
+  }
+
+  const serviceCondition = sql`
+    (${pointDeVente.exchangeEnabled}
+      AND ${pointDeVente.exchangeBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.exchangeFormats} @> ARRAY[${format}]::text[])
+    OR (${pointDeVente.consigneEnabled}
+      AND ${pointDeVente.consigneBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.consigneFormats} @> ARRAY[${format}]::text[])
+    OR (${pointDeVente.gasSaleEnabled}
+      AND ${pointDeVente.gasSaleBrands} @> ARRAY[${brand}]::text[]
+      AND ${pointDeVente.gasSaleFormats} @> ARRAY[${format}]::text[])
+  `
+
+  const points = (await db
+    .select({
+      id: pointDeVente.id,
+      name: pointDeVente.name,
+      district: pointDeVente.district,
+      address: pointDeVente.address,
+      phone: pointDeVente.phone,
+      exchangeEnabled: pointDeVente.exchangeEnabled,
+      exchangeFee: pointDeVente.exchangeFee,
+      exchangeBrands: pointDeVente.exchangeBrands,
+      exchangeFormats: pointDeVente.exchangeFormats,
+      consigneEnabled: pointDeVente.consigneEnabled,
+      consigneFee: pointDeVente.consigneFee,
+      consigneBrands: pointDeVente.consigneBrands,
+      consigneFormats: pointDeVente.consigneFormats,
+      gasSaleEnabled: pointDeVente.gasSaleEnabled,
+      gasSaleFee: pointDeVente.gasSaleFee,
+      gasSaleBrands: pointDeVente.gasSaleBrands,
+      gasSaleFormats: pointDeVente.gasSaleFormats,
+      ratingAverage: pointDeVente.ratingAverage,
+      ratingCount: pointDeVente.ratingCount,
+      badge: pointDeVente.badge,
+    })
+    .from(pointDeVente)
+    .where(and(...pointConditions, serviceCondition))
+    .limit(20)) as unknown as Array<{
+    id: string
+    name: string
+    district: string | null
+    address: string | null
+    phone: string | null
+    exchangeEnabled: boolean
+    exchangeFee: number | null
+    exchangeBrands: string[] | null
+    exchangeFormats: string[] | null
+    consigneEnabled: boolean
+    consigneFee: number | null
+    consigneBrands: string[] | null
+    consigneFormats: string[] | null
+    gasSaleEnabled: boolean
+    gasSaleFee: number | null
+    gasSaleBrands: string[] | null
+    gasSaleFormats: string[] | null
+    ratingAverage: number | null
+    ratingCount: number
+    badge: PointDeVenteBadge
+  }>
+
+  const alternatives: Alternative[] = []
+
+  for (const point of points) {
+    const services: AlternativeService[] = []
+
+    if (
+      point.exchangeEnabled &&
+      point.exchangeBrands?.includes(brand) &&
+      point.exchangeFormats?.includes(format)
+    ) {
+      services.push({
+        type: "exchange",
+        label: "Échange de bouteille",
+        brand,
+        format,
+        price: point.exchangeFee ?? null,
+      })
+    }
+
+    if (
+      point.consigneEnabled &&
+      point.consigneBrands?.includes(brand) &&
+      point.consigneFormats?.includes(format)
+    ) {
+      services.push({
+        type: "consigne",
+        label: "Consigne de bouteille",
+        brand,
+        format,
+        price: point.consigneFee ?? null,
+      })
+    }
+
+    if (
+      point.gasSaleEnabled &&
+      point.gasSaleBrands?.includes(brand) &&
+      point.gasSaleFormats?.includes(format)
+    ) {
+      services.push({
+        type: "gas_sale",
+        label: "Achat de bouteille avec gaz",
+        brand,
+        format,
+        price: point.gasSaleFee ?? null,
+      })
+    }
+
+    if (services.length > 0) {
+      alternatives.push({
+        id: point.id,
+        name: point.name,
+        district: point.district,
+        address: point.address,
+        phone: point.phone,
+        services,
+        distanceKm: null,
+        ratingAverage: point.ratingAverage ?? null,
+        ratingCount: point.ratingCount ?? 0,
+        badge: (point.badge ?? "none") as
+          | "none"
+          | "evalue"
+          | "recommande"
+          | "excellent",
+      })
+    }
+  }
+
+  return alternatives
+}
+
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url)
+  const brand = searchParams.get("brand")?.trim() || null
+  const format = searchParams.get("format")?.trim() || null
+  const zone = searchParams.get("zone")?.trim() || null
+  const latParam = searchParams.get("lat")
+  const lngParam = searchParams.get("lng")
+  const userLat = latParam ? Number(latParam) : null
+  const userLng = lngParam ? Number(lngParam) : null
+  const hasGeolocation = userLat != null && userLng != null && !Number.isNaN(userLat) && !Number.isNaN(userLng)
+  const bypassCache = searchParams.get("refresh") === "1"
+
+  // Pagination params - default pageSize 50 for better UX
+  const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10))
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "50", 10)))
+  const offset = (page - 1) * pageSize
+
+  const shouldRecordHistory = searchParams.get("history") === "1"
+
+  // Enregistrer l'historique de recherche si demandé
+  // ⚠️ Désactivé : plus de INSERT traffic_event à chaque recherche pour réduire
+  // l'egress Neon. Le comptage des recherches se fait maintenant via le cache
+  // serveur (serverCache) et les métriques dashboard, sans écrire en base à
+  // chaque recherche. Pour réactiver, décommenter le bloc `await db.insert(...)`.
+  const recordSearchHistory = async (resultsCount: number) => {
+    if (!shouldRecordHistory) return
+    // ancien code : await db.insert(trafficEvent).values({
+    //   id: randomUUID(),
+    //   eventType: "search",
+    //   path: "/recherche-publique",
+    //   userId: null,
+    //   consented: false,
+    //   metadata: {
+    //     brand: brand?.slice(0, 100) ?? null,
+    //     format: format?.slice(0, 50) ?? null,
+    //     zone: zone?.slice(0, 200) ?? null,
+    //     resultsCount,
+    //   },
+    // })
+    // Note : le cache serveur (serverCache) assure le suivi des recherches.
+  }
+
+  // Build cache key from search criteria
+  // Clé isolée de la recherche authentifiée (filtres isActive et TTL distincts).
+  const cacheKey = cacheKeys.search({ scope: "public", brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
+
+  // Try cache (short TTL for availability data) unless bypass requested
+  if (!bypassCache) {
+    const cached = serverCache.get<Record<string, unknown>>(cacheKey)
+    if (cached) {
+      // Still record history for analytics
+      await recordSearchHistory(Number(cached.totalCount ?? 0))
+      return NextResponse.json({ ...cached, cached: true })
+    }
+  }
+
+  try {
+    // Build conditions for pointDeVente query - only active points
+    const pointConditions = [eq(pointDeVente.isActive, true)]
+    if (zone) {
+      const zoneCondition = or(
+        ilike(pointDeVente.district, `%${zone}%`),
+        ilike(pointDeVente.address, `%${zone}%`),
+        ilike(pointDeVente.name, `%${zone}%`)
+      )
+      if (zoneCondition) pointConditions.push(zoneCondition as any)
+    }
+
+    const { results, totalCount, totalPages, usedFallback } = await fetchPointsWithFallback(
+      pointConditions,
+      brand,
+      format,
+      page,
+      pageSize,
+      offset,
+      hasGeolocation,
+      userLat,
+      userLng
+    )
+
+    // Quand aucune disponibilité classique n'est trouvée, chercher des
+    // solutions de service (échange / consigne / vente bouteille chargée)
+    // compatibles avec la marque + grammage recherchés.
+    let alternatives: Alternative[] = []
+    if (usedFallback && brand && format) {
+      alternatives = await fetchAlternatives(pointConditions, brand, format)
+    }
+
+    await recordSearchHistory(results.length)
+
+    const response = {
+      results,
+      count: results.length,
+      totalCount,
+      page,
+      pageSize,
+      totalPages,
+      disponibiliteIds: results
+        .filter((r) => r.disponibiliteId)
+        .map((r) => r.disponibiliteId)
+        .filter((id): id is string => Boolean(id)),
+      usedFallback,
+      alternatives,
+    }
+
+    // Cache pour 5 secondes (TTL court pour la fraîcheur des disponibilités)
+    // avec tags pour invalider après création/modification d'une disponibilité.
+    if (!bypassCache) {
+      serverCache.set(cacheKey, response, { ttlMs: SEARCH_CACHE_TTL_MS, tags: ['availabilities', 'search'] })
+    }
+
+    return NextResponse.json(response)
+  } catch (err) {
+    console.error("[GET /api/recherche-publique] Database error:", err)
+    // En cas d'erreur base de données (colonne manquante, etc.), on retourne
+    // une réponse vide plutôt qu'une erreur 500, pour ne pas casser l'UI.
+    // L'erreur est journalisée côté serveur pour débogage.
+    await recordSearchHistory(0)
+    return NextResponse.json(
+      {
+        results: [],
+        count: 0,
+        totalCount: 0,
+        page,
+        pageSize,
+        totalPages: 0,
+        disponibiliteIds: [],
+        error: "La recherche est momentanément indisponible. Réessayez.",
+      },
+      { status: 200 }
+    )
+  }
+}

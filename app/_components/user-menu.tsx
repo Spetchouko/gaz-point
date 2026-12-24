@@ -2,8 +2,9 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { LayoutDashboard, LogOut, User } from "lucide-react"
+import { LayoutDashboard, LogOut, Play, User } from "lucide-react"
 import { authClient } from "@/lib/auth-client"
+import { useSafeSession } from "@/lib/auth-session"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -16,20 +17,35 @@ import { Avatar } from "@/components/ui/avatar"
 import { UserRound } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useTranslation } from "@/lib/i18n"
+import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine"
 
 interface UserMenuProps {
   isMobile?: boolean
+  iconOnly?: boolean
 }
 
-export function UserMenu({ isMobile = false }: UserMenuProps) {
+export function UserMenu({ isMobile = false, iconOnly = false }: UserMenuProps) {
   const router = useRouter()
   const t = useTranslation()
-  const { data: session } = authClient.useSession()
+  const { data: session } = useSafeSession()
   const user = session?.user
   const role = (user as { role?: string } | undefined)?.role
-  const isStaff = role === "admin" || role === "collaborateur"
-  const espaceHref = isStaff ? "/admin" : role === "vendor" ? "/dashboard/vendeur" : "/dashboard"
+  const { start } = useOnboarding()
+  const espaceHref =
+    role === "admin"
+      ? "/dashboard/admin"
+      : role === "vendor"
+        ? "/dashboard/vendeur"
+        : role === "collaborateur"
+          ? "/dashboard/collaborateur"
+          : "/dashboard/client"
   const espaceLabel = "Dashboard"
+  const profilHref =
+    role === "admin"
+      ? "/dashboard/admin/profil"
+      : role === "vendor"
+        ? "/dashboard/vendeur/profil"
+        : "/dashboard/profil"
 
   const handleSignOut = async () => {
     await authClient.signOut()
@@ -46,11 +62,23 @@ export function UserMenu({ isMobile = false }: UserMenuProps) {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className={cn("gap-2 h-9 px-3", isMobile && "w-full justify-start py-2.5 text-left")}
+          aria-label="Compte"
+          className={cn(
+            isMobile
+              ? "w-full justify-start gap-2 py-2.5 px-3 text-left hover:bg-muted transition-colors"
+              : iconOnly
+                ? "size-9 rounded-lg bg-transparent text-primary hover:bg-primary hover:text-white transition-colors duration-200 p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-0"
+                : "size-10 rounded-md bg-white text-primary shadow-sm hover:bg-primary-strong hover:text-white transition-colors duration-200 p-0",
+            !iconOnly && "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
+          )}
         >
-          <Avatar className="size-8 flex items-center justify-center" data-size={avatarSize}>
+          {isMobile ? (
+            <Avatar className="size-8 flex items-center justify-center" data-size={avatarSize}>
+              <UserRound className="size-4" />
+            </Avatar>
+          ) : (
             <UserRound className="size-4" />
-          </Avatar>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -68,9 +96,23 @@ export function UserMenu({ isMobile = false }: UserMenuProps) {
             {espaceLabel}
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            const roleKey = role === "admin" ? "admin" : role === "vendor" ? "vendor" : "client"
+            start(roleKey as "public" | "client" | "vendor" | "admin")
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground hover:bg-muted transition-colors"
+        >
+          <Play className="size-4" />
+          {role === "admin"
+            ? "Guide administrateur"
+            : role === "vendor"
+              ? "Guide vendeur"
+              : "Guide de prise en main"}
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link
-            href={isStaff ? "/admin/profil" : "/profil"}
+            href={profilHref}
             className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground hover:bg-muted transition-colors"
           >
             <User className="size-4" />

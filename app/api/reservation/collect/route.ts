@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, disponibilite } from "@/db/schema"
+import { reservation, disponibilite, pointDeVente, user } from "@/db/schema"
 import { eq, and, sql } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
+import { isValidReservationCodeLength } from "@/lib/reservation-code"
+import { buildNotificationLink, createNotification } from "@/lib/notifications"
 
 /**
  * Libère le stock réservé par une réservation qui ne sera jamais retirée.
@@ -30,11 +33,17 @@ export async function POST(req: NextRequest) {
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
     }
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
+    }
 
     const body = (await req.json().catch(() => null)) as { code?: string } | null
     const code = body?.code?.trim().toUpperCase()
 
-    if (!code || code.length !== 12) {
+    if (!code || !isValidReservationCodeLength(code)) {
       return NextResponse.json(
         { error: "Code de réservation invalide" },
         { status: 400 }
@@ -44,14 +53,18 @@ export async function POST(req: NextRequest) {
     const [res] = await db
       .select({
         id: reservation.id,
+        userId: reservation.userId,
         vendorId: reservation.vendorId,
         pointId: reservation.pointId,
         disponibiliteId: reservation.disponibiliteId,
         quantity: reservation.quantity,
         status: reservation.status,
         expiresAt: reservation.expiresAt,
+        reservationCode: reservation.reservationCode,
+        pointVendorId: pointDeVente.vendorId,
       })
       .from(reservation)
+      .innerJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
       .where(eq(reservation.reservationCode, code))
       .limit(1)
 
@@ -62,7 +75,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (res.vendorId !== user.id) {
+    if (res.pointVendorId !== user.id) {
       return NextResponse.json(
         { error: "Cette réservation ne concerne pas votre dépôt" },
         { status: 403 }
@@ -76,10 +89,17 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (res.status === "cancelled") {
+    if (res.status === "cancelled" || res.status === "expired") {
       return NextResponse.json(
         { error: "Cette réservation a été annulée" },
         { status: 400 }
+      )
+    }
+
+    if (res.status === "pending") {
+      return NextResponse.json(
+        { error: "Le paiement de cette réservation n’est pas encore confirmé" },
+        { status: 409 }
       )
     }
 
@@ -90,7 +110,7 @@ export async function POST(req: NextRequest) {
       const [expired] = await db
         .update(reservation)
         .set({
-          status: "cancelled",
+          status: "expired",
           cancelledAt: new Date(),
           updatedAt: new Date(),
         })
@@ -138,6 +158,15 @@ export async function POST(req: NextRequest) {
         })
         .where(eq(disponibilite.id, res.disponibiliteId))
     }
+
+    // Notifier le client que sa réservation a été retirée
+    await createNotification({
+      userId: res.userId,
+      type: "reservation",
+      title: "Réservation retirée",
+      message: `Votre réservation ${res.reservationCode} a été retirée au point de vente.`,
+      link: buildNotificationLink("reservation", res.id, "client-reservations"),
+    })
 
     return NextResponse.json({ ok: true, message: "Retrait confirmé" })
   } catch (err) {

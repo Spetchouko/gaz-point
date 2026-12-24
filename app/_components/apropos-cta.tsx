@@ -20,7 +20,7 @@ export function AproposCta() {
           </Badge>
 
           <h2 className="mt-6 text-balance text-3xl font-bold tracking-tight sm:text-4xl md:text-5xl">
-            Vérifie d&apos;abord où il y en a.
+            Vérifie d’abord où il y en a.
           </h2>
 
           <p className="mx-auto mt-5 max-w-lg text-pretty text-base text-primary-foreground/80">
@@ -30,7 +30,7 @@ export function AproposCta() {
 
           <div className="mt-10 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center">
             <Button
-              render={<Link href="/#trouver-du-gaz" />}
+              render={<Link href="/?#recherche-gaz" />}
               nativeButton={false}
               size="lg"
               className="h-12 w-full gap-2 bg-primary-foreground px-6 text-base text-primary hover:bg-primary-foreground/90 sm:w-auto cursor-pointer"

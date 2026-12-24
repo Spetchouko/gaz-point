@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, pointDeVente } from "@/db/schema"
+import { reservation, pointDeVente, disponibilite } from "@/db/schema"
 import { eq } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
+import { hasVendorAccess } from "@/lib/vendor-access"
+import { isValidReservationCodeLength } from "@/lib/reservation-code"
+import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,13 +17,19 @@ export async function POST(req: NextRequest) {
     if (role !== "vendor") {
       return NextResponse.json({ error: "Accès réservé aux vendeurs" }, { status: 403 })
     }
+    if (!(await hasVendorAccess(user.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
+    }
 
     const body = (await req.json().catch(() => null)) as { code?: string } | null
     const code = body?.code?.trim().toUpperCase()
 
-    if (!code || code.length !== 12) {
+    if (!code || !isValidReservationCodeLength(code)) {
       return NextResponse.json(
-        { error: "Code de réservation invalide (12 caractères requis)" },
+        { error: "Code de réservation invalide" },
         { status: 400 }
       )
     }
@@ -44,8 +53,22 @@ export async function POST(req: NextRequest) {
         collectedAt: reservation.collectedAt,
         cancelledAt: reservation.cancelledAt,
         expiresAt: reservation.expiresAt,
+        // Pour depotAmount
+        dispoPrice: disponibilite.price,
+        pointDeliveryFee: pointDeVente.deliveryFee,
+        pointExchangeFee: pointDeVente.exchangeFee,
+        pointGasSaleFee: pointDeVente.gasSaleFee,
+        pointVendorId: pointDeVente.vendorId,
+        reservationFee: reservation.reservationFee,
+        deliveryFee: reservation.deliveryFee,
+        gasPrice: reservation.gasPrice,
+        exchangeFee: reservation.exchangeFee,
+        gasSaleFee: reservation.gasSaleFee,
+        deliveryMode: reservation.deliveryMode,
       })
       .from(reservation)
+      .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+      .leftJoin(disponibilite, eq(reservation.disponibiliteId, disponibilite.id))
       .where(eq(reservation.reservationCode, code))
       .limit(1)
 
@@ -56,14 +79,8 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Verify the reservation belongs to this vendor's point
-    const [point] = await db
-      .select({ vendorId: pointDeVente.vendorId })
-      .from(pointDeVente)
-      .where(eq(pointDeVente.id, res.pointId))
-      .limit(1)
-
-    if (!point || point.vendorId !== user.id) {
+    // Verify the reservation belongs to this vendor's point (déjà vérifié par la jointure ci-dessus)
+    if (res.pointVendorId !== user.id) {
       return NextResponse.json(
         { error: "Cette réservation ne concerne pas votre dépôt" },
         { status: 403 }
@@ -74,12 +91,34 @@ export async function POST(req: NextRequest) {
     const isExpired = res.expiresAt && new Date(res.expiresAt) < new Date()
     const effectiveStatus = isExpired && res.status === "confirmed" ? "expired" : res.status
 
+    // Calculer depotAmount
+    // Pour les réservations existantes, on détermine le serviceType depuis amountType :
+    // - "consigne" avec gasSaleFee > 0 → gasSale (bouteille complète)
+    // - exchangeFee > 0 → exchange
+    // - défaut → recharge
+    const serviceType: ReservationServiceType =
+      res.amountType === "consigne" && (res.pointGasSaleFee ?? 0) > 0
+        ? "gasSale"
+        : (res.pointExchangeFee ?? 0) > 0
+        ? "exchange"
+        : "recharge"
+
+    const depotAmount = calculateDepotTotal({
+      serviceType,
+      gasPrice: res.dispoPrice,
+      quantity: res.quantity,
+      exchangeFee: res.pointExchangeFee ?? null,
+      gasSaleFee: res.pointGasSaleFee ?? null,
+      deliveryFee: res.pointDeliveryFee ?? null,
+    })
+
     return NextResponse.json({
       ok: true,
       reservation: {
         ...res,
         status: effectiveStatus,
         isExpired,
+        depotAmount,
       },
     })
   } catch (err) {

@@ -1,1 +1,9 @@
 find-popover.js
+
+# Scripts de maintenance et diagnostics (non livrés en production)
+*.js
+*.cjs
+*.mjs
+scripts/_diag_*.cjs
+scripts/_diag_*.mjs
+scripts/audit/*.mjs

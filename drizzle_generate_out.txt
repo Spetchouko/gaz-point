@@ -1,0 +1,4 @@
+No config path provided, using default 'drizzle.config.ts'
+Reading config file '/home/solomon/gaz-point/drizzle.config.ts'
+Error  (0 , _pgCore.jsonb)(...).$formatConfigDefault is not a function
+DRIZZLE_GENERATE_EXIT=1

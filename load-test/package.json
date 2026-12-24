@@ -1,0 +1,19 @@
+{
+  "name": "gaz-points-load-test",
+  "version": "1.0.0",
+  "description": "k6 load tests for GazPoints staging",
+  "private": true,
+  "scripts": {
+    "test:smoke": "k6 run --vus 5 --duration 30s scenarios/01-search-public.js",
+    "test:search": "k6 run scenarios/01-search-public.js",
+    "test:search-auth": "k6 run scenarios/02-search-auth.js",
+    "test:notifications": "k6 run scenarios/03-notifications-badge.js",
+    "test:admin-dashboard": "k6 run scenarios/04-admin-dashboard.js",
+    "test:admin-analytics": "k6 run scenarios/05-admin-analytics.js",
+    "test:reservation": "k6 run scenarios/06-reservation-create.js",
+    "test:full": "k6 run k6.config.js"
+  },
+  "devDependencies": {
+    "k6": "^0.53.0"
+  }
+}

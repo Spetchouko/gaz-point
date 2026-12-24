@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Check,
   Crown,
+  LogIn,
+  Shield,
   Sparkles,
   Store,
   User,
@@ -46,7 +48,7 @@ export function Acces() {
             className="h-6 px-3 text-xs font-semibold uppercase tracking-[0.15em]"
           >
             <Sparkles className="size-3.5" />
-            Nos profils d&apos;abonnement
+            Nos profils d’abonnement
           </Badge>
 
           <h2 className="mt-6 text-balance font-heading text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl md:text-5xl">
@@ -126,7 +128,7 @@ export function Acces() {
           {/* Profil 2 : Vendeur / Responsable dépôt */}
           <div className="relative h-full">
             {/* Top Tag (hors du Card pour ne pas être coupé par overflow-hidden) */}
-            <div className="absolute -top-3.5 right-5 z-10 flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary-foreground shadow-sm ring-1 ring-white">
+            <div className="absolute -top-3.5 right-5 z-10 flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary-foreground shadow-sm ring-1 ring-border">
               <Crown className="size-3" />
               Professionnel
             </div>
@@ -186,6 +188,8 @@ export function Acces() {
             </Card>
           </div>
         </div>
+
+
       </div>
     </section>
   )

@@ -2,3 +2,9 @@ allowBuilds:
   esbuild: true
   sharp: false
   unrs-resolver: false
+permissions:
+  drizzle-kit:
+    skills: [drizzle, drizzle-generate, drizzle-hints, drizzle-migrations, drizzle-output-modes, drizzle-pull, drizzle-push, drizzle-responses-and-errors]
+skills:
+  dirs:
+    - .agent/skills

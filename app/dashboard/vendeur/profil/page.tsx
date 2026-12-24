@@ -1,48 +1,34 @@
-import { eq } from "drizzle-orm"
-import type { Metadata } from "next"
-import { db } from "@/db"
-import { user as userTable } from "@/db/schema"
-import { VendorLayout } from "@/app/_components/vendor-layout"
-import { requirePro } from "@/lib/session"
-import { Profil } from "@/app/_components/profil"
+import { VendorProfileManager } from "@/app/_components/vendor/vendor-profile-manager"
+import { VendorLoadError } from "@/app/_components/vendor/vendor-load-error"
+import { requireVendor } from "@/lib/session"
+import { getVendorProfile } from "@/lib/vendor-dashboard"
 
-export const metadata: Metadata = {
-  title: { absolute: "Mon profil | GazPoints" },
-}
+export const dynamic = "force-dynamic"
 
-export default async function ProfilVendeurPage() {
-  const { user, role } = await requirePro()
+export default async function VendorProfilePage() {
+  const user = await requireVendor()
 
-  if (role !== "vendor") {
-    return <div>Accès réservé aux vendeurs.</div>
+  let profile: Awaited<ReturnType<typeof getVendorProfile>>
+  try {
+    profile = await getVendorProfile(user.id)
+  } catch (err) {
+    console.error("[vendeur/profil] Chargement impossible:", err)
+    return (
+      <VendorLoadError
+        message="Impossible de charger votre profil."
+        detail="Vos données sont intactes. Réessayez dans un instant."
+      />
+    )
   }
 
-  const rows = await db
-    .select()
-    .from(userTable)
-    .where(eq(userTable.id, user.id))
-    .limit(1)
-
-  const profile = rows[0]
-  if (!profile) return null
-
-  return (
-    <VendorLayout
-      role={role}
-      vendorName={profile.name ?? "Vendeur"}
-      vendorEmail={profile.email}
-    >
-      <Profil
-        pro={true}
-        profile={{
-          name: profile.name,
-          email: profile.email,
-          phoneNumber: profile.phoneNumber,
-          role: profile.role,
-          image: profile.image,
-          createdAt: profile.createdAt.toISOString(),
-        }}
+  if (!profile) {
+    return (
+      <VendorLoadError
+        message="Impossible de charger votre profil."
+        detail="Reconnectez-vous si le problème persiste."
       />
-    </VendorLayout>
-  )
+    )
+  }
+
+  return <VendorProfileManager profile={profile} />
 }

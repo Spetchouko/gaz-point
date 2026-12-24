@@ -13,7 +13,7 @@ const equipe = [
     name: "PETCHOUKO Solomon",
     image: petchImage,
     description:
-      "A lancer GazPoints après avoir constaté le problème sur le terrain et dans les menages.",
+      "A lancé GazPoints après avoir constaté le problème sur le terrain et dans les ménages.",
   },
   {
     role: "Produit et développement",
@@ -40,7 +40,7 @@ export function Equipe() {
             variant="secondary"
             className="h-6 px-3 text-xs font-semibold uppercase tracking-[0.15em]"
           >
-            L&apos;équipe
+            L’équipe
           </Badge>
 
           <h2 className="mt-5 text-balance text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-5xl">
@@ -94,12 +94,12 @@ export function Equipe() {
 
         <p className="mx-auto mt-10 flex max-w-3xl flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
           <Mail className="size-4 shrink-0" aria-hidden />
-          Tu es point de vente et tu veux apparaître sur GazPoints ?{" "}
+          Vous êtes point de vente et vous voulez apparaître sur GazPoints ?{" "}
           <Link
             href="/inscription"
             className="font-medium text-foreground underline underline-offset-4 transition-colors hover:text-primary"
           >
-            Crée ton espace vendeur
+            Créez votre espace vendeur
           </Link>
           , écris-nous à{" "}
           <a

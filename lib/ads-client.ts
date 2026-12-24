@@ -109,6 +109,7 @@ function postEvent(payload: {
   publiciteId: string
   eventType: "impression" | "click"
   eventKey: string
+  slot?: string
 }): void {
   if (!isTrackingConsented()) return
   try {
@@ -121,6 +122,7 @@ function postEvent(payload: {
         publiciteId: payload.publiciteId,
         eventType: payload.eventType,
         eventKey: payload.eventKey,
+        slot: payload.slot ?? null,
         visitorId,
         sessionId: getSessionId(),
         path: window.location.pathname,
@@ -143,21 +145,25 @@ function postEvent(payload: {
 }
 
 /** Compte une impression (au plus une fois par publicité et par jour). */
-export function sendImpressionEvent(publiciteId: string): void {
+export function sendImpressionEvent(
+  publiciteId: string,
+  slot?: string
+): void {
   if (!isTrackingConsented()) return
   const key = impressionEventKey(publiciteId, getVisitorId())
   if (hasCountedImpression(key)) return
   markImpressionCounted(key)
-  postEvent({ publiciteId, eventType: "impression", eventKey: key })
+  postEvent({ publiciteId, eventType: "impression", eventKey: key, slot })
 }
 
 /** Compte un clic (une clé unique par clic réel, anti-doublon réseau). */
-export function sendClickEvent(publiciteId: string): void {
+export function sendClickEvent(publiciteId: string, slot?: string): void {
   if (!isTrackingConsented()) return
   postEvent({
     publiciteId,
     eventType: "click",
     eventKey: `clk:${publiciteId}:${randomId()}`,
+    slot,
   })
 }
 

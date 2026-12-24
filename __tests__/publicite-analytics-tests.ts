@@ -2,7 +2,7 @@ import "dotenv/config"
 import { randomUUID } from "node:crypto"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
-import { publicite, publiciteEvent } from "@/db/schema"
+import { adCampaign, publicite, publiciteEvent } from "@/db/schema"
 import {
   buildDayBuckets,
   classifySource,
@@ -111,6 +111,21 @@ async function main() {
 
   console.log("\n[7] Base : préparation d'une publicité temporaire")
   await db.insert(publicite).values({ id: tempId, title: "ZZTEST_ADSTATS", slot: "home_hero", status: "active" })
+  // Insère aussi dans ad_campaign si la migration publicitaire est appliquée :
+  // le test reste valide avant et après migration de la FK publicite_event.
+  try {
+    await db.insert(adCampaign).values({
+      id: tempId,
+      title: "ZZTEST_ADSTATS",
+      image: "/uploads/publicite/test.webp",
+      mediaType: "image",
+      linkUrl: null,
+      slotIds: ["GP-PUBLIC-01"],
+      status: "active",
+    })
+  } catch {
+    // Table ad_campaign absente (migration en attente) : scénario historique.
+  }
   const adsCount = (await db.select({ id: publicite.id }).from(publicite)).length
   check("publicité temporaire créée", adsCount >= 1)
 
@@ -247,6 +262,11 @@ async function main() {
 
   console.log("\n[11] Nettoyage")
   await db.delete(publicite).where(eq(publicite.id, tempId))
+  try {
+    await db.delete(adCampaign).where(eq(adCampaign.id, tempId))
+  } catch {
+    // Table ad_campaign absente : rien à nettoyer.
+  }
   const leftover = await db.select({ id: publicite.id }).from(publicite).where(eq(publicite.id, tempId))
   expectEq("publicité temporaire supprimée", leftover.length, 0)
   const leftoverEvents = await db.select({ id: publiciteEvent.id }).from(publiciteEvent).where(eq(publiciteEvent.publiciteId, tempId))
@@ -263,6 +283,11 @@ main().catch(async (error) => {
   console.error("Erreur de test:", error)
   try {
     await db.delete(publicite).where(eq(publicite.id, tempId))
+  } catch {
+    // ignore
+  }
+  try {
+    await db.delete(adCampaign).where(eq(adCampaign.id, tempId))
   } catch {
     // ignore
   }

@@ -1,31 +1,19 @@
+import "server-only"
+
 import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
-import { headers } from "next/headers"
+import { randomUUID } from "node:crypto"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
-import { publicite, publiciteEvent } from "@/db/schema"
+import { adCampaign, publicite, publiciteEvent } from "@/db/schema"
 import {
   ATTRIBUTION_WINDOW_DAYS,
   isConversionType,
   type ConversionType,
 } from "@/lib/publicite-analytics"
 
-// Polyfill for crypto.randomUUID in Node.js 18
-const getRandomUUID = (): string => {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID()
-  }
-  if (typeof require === "function") {
-    const nodeCrypto = require("crypto")
-    return nodeCrypto.randomUUID()
-  }
-  // Fallback (not recommended for production)
-  return `xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0
-    const v = c === "x" ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
+// Identifiant de clic aléatoire (UUID) non personnel.
+const getRandomUUID = (): string => randomUUID()
 
 /**
  * Attribution publicitaire (dernier clic) — première partie, non personnelle.
@@ -110,11 +98,33 @@ export async function recordConversion(input: {
   }
 
   try {
-    const [ad] = await db
-      .select({ id: publicite.id, slot: publicite.slot })
-      .from(publicite)
-      .where(eq(publicite.id, attribution.publiciteId))
-      .limit(1)
+    // Les campagnes récentes vivent dans ad_campaign ; l'ancienne table
+    // `publicite` est conservée pour compatibilité/historique.
+    let ad: { id: string; slot: string | null } | undefined
+    try {
+      const [campaign] = await db
+        .select({ id: adCampaign.id, slot: adCampaign.slotIds })
+        .from(adCampaign)
+        .where(eq(adCampaign.id, attribution.publiciteId))
+        .limit(1)
+      if (campaign) {
+        ad = {
+          id: campaign.id,
+          slot: Array.isArray(campaign.slot) ? (campaign.slot[0] ?? null) : null,
+        }
+      }
+    } catch {
+      // Table ad_campaign pas encore migrée : repli sur l'ancienne table.
+    }
+
+    if (!ad) {
+      const [legacy] = await db
+        .select({ id: publicite.id, slot: publicite.slot })
+        .from(publicite)
+        .where(eq(publicite.id, attribution.publiciteId))
+        .limit(1)
+      if (legacy) ad = legacy
+    }
     if (!ad) return false
 
     await db
@@ -167,6 +177,7 @@ export async function recordConversionFromHeaders(
   opts?: { userId?: string | null; path?: string | null }
 ): Promise<boolean> {
   try {
+    const { headers } = await import("next/headers")
     const headerList = await headers()
     const cookieHeader = headerList.get("cookie") ?? ""
     const match = cookieHeader.match(

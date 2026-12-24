@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
-import { eq } from "drizzle-orm"
 import { db } from "@/db"
-import { publicite, publiciteEvent } from "@/db/schema"
+import { publiciteEvent } from "@/db/schema"
 import { auth } from "@/lib/auth"
 import {
   ATTRIBUTION_WINDOW_DAYS,
@@ -11,6 +10,11 @@ import {
   referrerHost,
 } from "@/lib/publicite-analytics"
 import { newClickId, setAdAttributionCookie } from "@/lib/publicite-attribution"
+import {
+  isCampaignEligibleForSlot,
+  isValidSlotId,
+} from "@/lib/ad-delivery"
+import { AD_SLOT_IDS } from "@/lib/publicite-config"
 
 const MAX_FIELD = 300
 
@@ -26,8 +30,14 @@ function clean(value: unknown, max = MAX_FIELD): string | null {
  * - Le consentement explicite est requis (le client ne l'envoie pas sinon).
  * - Les interactions du personnel (admin / collaborateur) sont ignorées.
  * - Unicité par `eventKey` : tout doublon (retry réseau, double rendu) est ignoré.
+ * - La campagne doit exister dans ad_campaign ET être éligible à la diffusion
+ *   sur le slot demandé (statut, dates, emplacement). Sinon, l'événement est
+ *   rejeté silencieusement (204).
  * - Au clic, un cookie d'attribution (30 j) est déposé pour relier une future
- *   conversion (inscription, recherche, réservation) à la publicité.
+ *   conversion à la publicité.
+ * - L'URL de destination n'est pas validée ici (validée côté client et à la
+ *   création de la campagne), mais la redirection utilise target="_blank"
+ *   rel="noopener noreferrer" pour éviter toute exécution de code hostile.
  */
 export async function POST(req: NextRequest) {
   let body: Record<string, unknown> | null = null
@@ -45,8 +55,14 @@ export async function POST(req: NextRequest) {
 
   const publiciteId = clean(body.publiciteId, 100)
   const eventKey = clean(body.eventKey, MAX_FIELD)
+  const slot = clean(body.slot, 100)
   if (!publiciteId || !eventKey) {
     return new NextResponse("missing fields", { status: 400 })
+  }
+
+  // Le slot doit être un identifiant GP valide s'il est fourni
+  if (slot && !isValidSlotId(slot)) {
+    return new NextResponse("invalid slot", { status: 400 })
   }
 
   if (body.consented !== true) {
@@ -64,12 +80,29 @@ export async function POST(req: NextRequest) {
     // session illisible : on considère un visiteur anonyme
   }
 
-  const [ad] = await db
-    .select({ id: publicite.id, slot: publicite.slot })
-    .from(publicite)
-    .where(eq(publicite.id, publiciteId))
-    .limit(1)
-  if (!ad) return new NextResponse(null, { status: 204 })
+  // Vérifier que la campagne est éligible à la diffusion sur le slot demandé.
+  // Si aucun slot n'est fourni, on accepte le premier slot de la campagne.
+  let eligible = false
+  try {
+    if (slot) {
+      eligible = await isCampaignEligibleForSlot(publiciteId, slot)
+    } else {
+      // Sans slot précisé, on vérifie l'éligibilité sur n'importe quel slot GP
+      for (const candidateSlot of AD_SLOT_IDS) {
+        if (await isCampaignEligibleForSlot(publiciteId, candidateSlot)) {
+          eligible = true
+          break
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[ads/event] eligibility check failed:", error)
+    return new NextResponse(null, { status: 204 })
+  }
+
+  if (!eligible) {
+    return new NextResponse(null, { status: 204 })
+  }
 
   const referrer = clean(body.referrer, 500)
   const utmSource = clean(body.utmSource, 150)
@@ -81,10 +114,10 @@ export async function POST(req: NextRequest) {
       .insert(publiciteEvent)
       .values({
         id: randomUUID(),
-        publiciteId: ad.id,
+        publiciteId,
         eventType,
         conversionType: null,
-        slot: ad.slot,
+        slot: slot || null,
         sourceCategory: classifySource({ referrer, utmSource, utmMedium, utmCampaign }),
         referrerHost: referrerHost(referrer),
         utmSource,
@@ -106,7 +139,7 @@ export async function POST(req: NextRequest) {
   const res = new NextResponse(null, { status: 204 })
   if (eventType === "click") {
     setAdAttributionCookie(res, {
-      publiciteId: ad.id,
+      publiciteId,
       clickId: newClickId(),
       clickedAt: Date.now(),
     })

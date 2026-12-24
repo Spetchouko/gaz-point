@@ -1,8 +1,10 @@
 "use client"
 
 import { useCallback, Suspense, useEffect } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { authClient } from "@/lib/auth-client"
+import { requestSocialSignupIntent } from "@/lib/auth-social-intent-client"
+import { useSafeSession } from "@/lib/auth-session"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ModernCard } from "@/app/_components/card-modern"
@@ -11,6 +13,9 @@ import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import { Mail, Lock, User, Eye, EyeOff, ArrowLeft, AlertCircle, Loader2 } from "lucide-react"
 import Image from "next/image"
+import { ButtonSpinner, Spinner, PageLoading } from "@/app/_components/spinner"
+import { validateNewPassword } from "@/lib/password-policy"
+import { trackEvent } from "@/lib/analytics"
 import { useState } from "react"
 
 const MODE_EMAIL = "email"
@@ -48,9 +53,7 @@ function validateEmail(email: string): string | null {
 }
 
 function validatePassword(password: string): string | null {
-  if (!password) return "Le mot de passe est requis."
-  if (password.length < 6) return "Le mot de passe doit contenir au moins 6 caractères."
-  return null
+  return validateNewPassword(password)
 }
 
 function validateName(name: string): string | null {
@@ -65,17 +68,12 @@ function validateName(name: string): string | null {
 // -------------------------------------------------------------------
 function InscriptionUsagerContent() {
   const router = useRouter()
-  const { data: session } = authClient.useSession()
-  const role = "client"
-
-  const searchRedirect = useSearchParams().get("redirect")
-  const redirectTo = searchRedirect ?? "/dashboard"
-
+  const { data: session } = useSafeSession()
   useEffect(() => {
     if (session?.user) {
-      router.push(redirectTo)
+      window.location.assign("/api/auth/role-redirect")
     }
-  }, [session, router, redirectTo])
+  }, [session])
 
   // ---------- État du formulaire ----------
   const [name, setName] = useState("")
@@ -124,17 +122,12 @@ function InscriptionUsagerContent() {
     setLoading(true)
 
     try {
-      // Nettoyer le numéro de téléphone (non utilisé en mode email)
-      const cleanPhoneNumber = ""
-
       // Inscription mode email
       const { error: signUpError } = await authClient.signUp.email({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password,
-        phoneNumber: cleanPhoneNumber,
-        role,
-      } as Parameters<typeof authClient.signUp.email>[0])
+      })
 
       if (signUpError) {
         console.error("[signup-usager] signUpError:", JSON.stringify(signUpError, null, 2))
@@ -165,26 +158,37 @@ function InscriptionUsagerContent() {
       }
 
       // Inscription réussie — déclencher l'envoi du code de vérification à 6 chiffres.
-      // Le compte est déjà créé : un échec d'envoi ne doit pas bloquer l'utilisateur.
-      // On redirige toujours vers la page de validation. L'affichage d'un
-      // éventuel échec d'envoi est géré par la page de validation elle-même
-      // afin de ne jamais afficher un faux message d'erreur si l'email
-      // arrive finalement avec un léger retard.
       const normalizedEmail = email.trim().toLowerCase()
+      let emailSent = false
       try {
-        await fetch("/api/auth/email-otp/send-verification", {
+        const res = await fetch("/api/auth/email-otp/send-verification", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email: normalizedEmail, resend: false }),
         })
+        if (res.ok) {
+          emailSent = true
+        } else {
+          const data = await res.json().catch(() => null)
+          console.error("[signup-usager] envoi du code échoué:", data?.error?.message ?? res.statusText)
+          setError(data?.error?.message ?? "L'envoi du code de vérification a échoué. Veuillez réessayer.")
+          setLoading(false)
+          return
+        }
       } catch (sendErr) {
-        console.error("[signup-usager] envoi du code échoué:", sendErr)
+        console.error("[signup-usager] envoi du code échoué (exception):", sendErr)
+        setError("L'envoi du code de vérification a échoué. Veuillez réessayer.")
+        setLoading(false)
+        return
       }
 
-      router.push(
-        `/validation-email?mode=${MODE_EMAIL}&email=${encodeURIComponent(normalizedEmail)}&redirect=${encodeURIComponent(redirectTo)}&sent=1`
-      )
-      router.refresh()
+      if (emailSent) {
+        trackEvent({ eventType: "signup_completed", path: "/inscription/usager" })
+        router.push(
+          `/validation-email?mode=${MODE_EMAIL}&email=${encodeURIComponent(normalizedEmail)}&sent=1`
+        )
+        router.refresh()
+      }
     } catch (err) {
       console.error("[signup-usager] catch error:", err)
       setError("Une erreur inattendue est survenue. Veuillez réessayer.")
@@ -206,9 +210,34 @@ function InscriptionUsagerContent() {
     if (error) setError("")
   }
 
-  const handleGoogleLogin = useCallback(() => {
-    authClient.signIn.social({ provider: "google", callbackURL: redirectTo })
-  }, [redirectTo])
+  const handleGoogleLogin = useCallback(async () => {
+    if (loading) return
+
+    setLoading(true)
+    setError("")
+    try {
+      await requestSocialSignupIntent("client")
+      const result = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "/api/auth/role-redirect",
+        requestSignUp: true,
+      })
+      if (result.error) {
+        setError(
+          result.error.message ??
+            "Impossible de démarrer l'inscription avec Google."
+        )
+        setLoading(false)
+      }
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Impossible de démarrer l'inscription avec Google."
+      )
+      setLoading(false)
+    }
+  }, [loading])
 
   return (
     <div className="min-h-screen bg-background px-4 py-8 flex items-center justify-center">
@@ -253,7 +282,7 @@ function InscriptionUsagerContent() {
                     onChange={(e) => handleInputChange("name", e.target.value)}
                     onBlur={() => setSubmitted(true)}
                     required
-                    className="pl-10 h-11"
+                    className="pl-9"
                     disabled={loading}
                     aria-invalid={submitted && !!fieldErrors.name}
                     aria-describedby={
@@ -284,7 +313,8 @@ function InscriptionUsagerContent() {
                       onChange={(e) => handleInputChange("email", e.target.value)}
                       onBlur={() => setSubmitted(true)}
                       required
-                      className="pl-10 h-11"
+                      className="pl-9"
+                      
                       disabled={loading}
                       aria-invalid={submitted && !!fieldErrors.email}
                       aria-describedby={
@@ -317,7 +347,7 @@ function InscriptionUsagerContent() {
                       onBlur={() => setSubmitted(true)}
                       required
                       minLength={6}
-                      className="pl-10 pr-10 h-11"
+                      className="pl-9 pr-10"
                       disabled={loading}
                       aria-invalid={submitted && !!fieldErrors.password}
                       aria-describedby={
@@ -357,7 +387,7 @@ function InscriptionUsagerContent() {
               )}
 
               <Button type="submit" className="w-full h-11" disabled={loading}>
-                {loading ? (<><Loader2 className="size-4 mr-2 animate-spin" />Création en cours...</>) : "Créer mon compte usager"}
+                {loading ? (<><ButtonSpinner />Création en cours...</>) : "Créer mon compte usager"}
               </Button>
             </form>
 
@@ -398,7 +428,7 @@ function InscriptionUsagerContent() {
 
 export default function InscriptionUsagerPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Chargement...</div>}>
+    <Suspense fallback={<PageLoading />}>
       <InscriptionUsagerContent />
     </Suspense>
   )

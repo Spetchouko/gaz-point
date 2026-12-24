@@ -5,6 +5,7 @@ import { db } from "@/db"
 import { user, verification } from "@/db/schema"
 import { sendVerificationEmail, sendVerificationEmailResend, buildVerificationLink } from "@/lib/email"
 import { verificationSendRateLimiter } from "@/lib/rate-limit"
+import { getOtpSendPublicResponse } from "@/lib/auth-routing"
 
 // Doit rester coherent avec le décompte affiché dans l'interface (60 s).
 const RESEND_COOLDOWN_SECONDS = 60
@@ -29,6 +30,15 @@ function linkTokenIdentifier(token: string) {
  */
 function generateLinkToken(): string {
   return crypto.randomUUID()
+}
+
+/**
+ * Log de diagnostic structuré pour tracer l'envoi OTP.
+ * Ne journalise jamais le code OTP, le mot de passe ou les identifiants secrets.
+ */
+function logDiag(step: string) {
+  const timestamp = new Date().toISOString()
+  console.log(`[OTP-DIAG] ${timestamp} | ${step}`)
 }
 
 /**
@@ -75,8 +85,14 @@ export async function POST(req: NextRequest) {
     // Anti-enumeration : on repond « ok » sans rien envoyer si le compte est
     // inconnu ou deja verifie (aucune fuite d'information sur les comptes).
     if (!account || account.emailVerified) {
-      return NextResponse.json({ ok: true })
+      logDiag("SKIP_SEND")
+      const response = getOtpSendPublicResponse(
+        account ? "already_verified" : "unknown"
+      )
+      return NextResponse.json(response.body, { status: response.status })
     }
+
+    logDiag("ACCOUNT_FOUND")
 
     // 2) Limitation serveur : un seul envoi toutes les 60 s, aligne sur l'UI.
     const now = new Date()
@@ -101,24 +117,24 @@ export async function POST(req: NextRequest) {
         (now.getTime() - new Date(recent.createdAt).getTime()) / 1000
       )
       const remaining = Math.max(1, RESEND_COOLDOWN_SECONDS - elapsed)
-      return NextResponse.json(
-        {
-          error: {
-            message: `Veuillez patienter ${remaining}s avant de demander un nouveau code.`,
-            retryAfter: remaining,
-          },
-        },
-        { status: 429 }
-      )
+      logDiag("RATE_LIMITED")
+
+      // Le cooldown ne doit pas devenir un oracle permettant de distinguer
+      // un compte existant d'une adresse inconnue.
+      const response = getOtpSendPublicResponse("cooldown")
+      return NextResponse.json(response.body, { status: response.status })
     }
 
     // 3) Invalide les eventuels anciens codes et anciens jetons de lien.
     await db.delete(verification).where(eq(verification.identifier, identifier))
+    logDiag("CLEANED_OLD_OTP")
 
     // 4) Genere + stocke un nouveau code a 6 chiffres (stockage hache).
+    logDiag("GENERATING_OTP")
     const code = await auth.api.createVerificationOTP({
       body: { email, type: "email-verification" },
     })
+    logDiag("OTP_GENERATED")
 
     // 5) Genere et stocke un jeton de verification par lien direct (methode B).
     const linkToken = generateLinkToken()
@@ -131,15 +147,14 @@ export async function POST(req: NextRequest) {
       createdAt: now,
       updatedAt: now,
     })
+    logDiag("LINK_TOKEN_STORED")
 
     // 6) Construit le lien de verification directe.
-    const verificationLink = buildVerificationLink(
-      linkToken,
-      process.env.NEXT_PUBLIC_SITE_URL
-    )
+    const verificationLink = buildVerificationLink(linkToken)
 
     // 7) Envoi effectif. On confirme le succès QUE si l'envoi a reussi.
     try {
+      logDiag("SENDING_EMAIL")
       if (isResend) {
         await sendVerificationEmailResend({
           email,
@@ -155,8 +170,10 @@ export async function POST(req: NextRequest) {
           verificationLink,
         })
       }
+      logDiag("EMAIL_SENT_OK")
     } catch (emailError) {
-      console.error("[send-verification] email send failed:", emailError)
+      const errMsg = emailError instanceof Error ? emailError.message : String(emailError)
+      logDiag("EMAIL_SEND_FAILED")
       // Nettoie le code et le jeton non delivres : l'utilisateur peut reessayer immediatement.
       await db
         .delete(verification)
@@ -176,8 +193,11 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    return NextResponse.json({ ok: true })
+    const response = getOtpSendPublicResponse("sent")
+    return NextResponse.json(response.body, { status: response.status })
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err)
+    logDiag("UNEXPECTED_ERROR")
     console.error("[send-verification] error:", err)
     return NextResponse.json(
       { error: { message: "Une erreur inattendue est survenue." } },

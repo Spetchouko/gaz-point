@@ -29,7 +29,7 @@ export interface ServiceWorker extends EventTarget {
     listener: (this: ServiceWorker, ev: WorkerEventMap[K]) => unknown,
     options?: boolean,
   ): void
-  postMessage(message: any, transfer?: Transferable[]): void
+  postMessage(message: unknown, transfer?: Transferable[]): void
   readonly controller: ServiceWorker | null
   addEventListener(type: "message", listener: ((ev: MessageEvent) => unknown)): void
   removeEventListener(type: "message", listener: ((ev: MessageEvent) => unknown)): void

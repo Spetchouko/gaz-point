@@ -1,10 +1,11 @@
+import "server-only"
+
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { nextCookies } from "better-auth/next-js";
-import { headers } from "next/headers";
 import {
   emailOTP,
   phoneNumber,
@@ -12,27 +13,107 @@ import {
   type PhoneNumberOptions,
 } from "better-auth/plugins";
 import { sendVerificationEmail } from "@/lib/email";
-import { recordConversionFromHeaders } from "@/lib/publicite-attribution";
+import { optionalEnv } from "@/lib/env";
+import { resolveAuthSecret } from "@/lib/auth-secret";
+import {
+  createSocialSignupBeforeHook,
+  getServerTrustedSocialSignupRole,
+  GOOGLE_SOCIAL_PROVIDER_POLICY,
+} from "@/lib/auth-social-intent";
+import { createNotification, buildNotificationLink } from "@/lib/notifications";
+import {
+    AUTH_ROLE_ADDITIONAL_FIELD,
+    isAuthRole,
+    normalizePublicSignupRole,
+} from "@/lib/auth-routing";
+import { withTransientRetry } from "@/lib/transient-retry";
+import { getActivePromoOffer, applyPromoOfferToVendor } from "@/lib/promo-offer";
 
-async function getRoleFromRegisterCookie(): Promise<"client" | "vendor"> {
-  // Lecture côté serveur via l'en-tête cookie.
-  // Seul "vendor" est un rôle auto-attribuable à l'inscription ;
-  // les rôles "admin" et "collaborateur" sont créés uniquement par promotion manuelle.
-  const headersList = await headers()
-  const cookieHeader = headersList.get("cookie") ?? ""
-  const match = cookieHeader.match(/gazpoint_register_role=([^;]+)/)
-  const roleFromCookie = match?.[1]
-  if (roleFromCookie === "vendor") return "vendor"
-  return "client"
+/**
+ * Wrapper avec timeout pour chaque tentative de requête DB.
+ */
+async function withTimeoutPerAttempt<T>(
+  operation: () => Promise<T>,
+  ms: number
+): Promise<T> {
+  return Promise.race([
+    operation(),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`Timeout après ${ms}ms`)), ms)
+    ),
+  ])
 }
 
+function resolveBaseURL(): string {
+  // En production, lever une erreur si l'URL n'est pas configurée
+  if (process.env.NODE_ENV === "production") {
+    const configured = optionalEnv("BETTER_AUTH_URL") ?? optionalEnv("NEXT_PUBLIC_SITE_URL");
+    if (!configured) {
+      throw new Error(
+        "[auth] BETTER_AUTH_URL (ou NEXT_PUBLIC_SITE_URL) est requis en production."
+      )
+    }
+    return configured.replace(/\/+$/, "");
+  }
+
+  // En développement : utiliser la résolution centrale ou fallback localhost
+  const configured =
+    optionalEnv("BETTER_AUTH_URL") ?? optionalEnv("NEXT_PUBLIC_SITE_URL");
+  if (configured) return configured.replace(/\/+$/, "");
+
+  // Développement sans configuration : utiliser localhost
+  return "http://localhost:3000";
+}
+
+const authBaseURL = resolveBaseURL();
+const authSecret = resolveAuthSecret();
+
+// Ne déclarer Google que si les deux identifiants sont fournis : sinon Better
+// Auth émet un avertissement à chaque instanciation (build et runtime).
+const googleClientId = optionalEnv("GOOGLE_CLIENT_ID");
+const googleClientSecret = optionalEnv("GOOGLE_CLIENT_SECRET");
+const socialProviders =
+  googleClientId && googleClientSecret
+    ? {
+        google: {
+          clientId: googleClientId,
+          clientSecret: googleClientSecret,
+          ...GOOGLE_SOCIAL_PROVIDER_POLICY,
+        },
+      }
+    : {};
+
 export const auth = betterAuth({
+    baseURL: authBaseURL,
+    secret: authSecret,
     database: drizzleAdapter(db, {
         provider: "pg",
         schema,
     }),
+    // Activer le cache de cookies avec TTL court (60s) pour réduire
+    // les SELECT user répétés par requête HTTP.
+    // La session est stockée en cookie ; le rafraîchissement est limité.
+    cookieCache: {
+        ttlMs: 60_000, // 1 minute : l'état session change rarement
+    },
+    // Sécurité session : TTL court + rotation token + cookie hardening
+    // Réduit les risques d'usurpation de session et de fixation de cookie.
+    session: {
+        expiresIn: 15 * 60 * 1000, // 15 minutes : session courte, forcer reconnexion
+        // Rotate refresh token à chaque utilisation (prevent reuse attacks)
+        rotateRefreshToken: true,
+        // Durcissement des cookies
+        cookie: {
+            httpOnly: true,
+            // Secure seulement en production (HTTPS) ; en dev http, mettre false
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "lax" as const,
+            path: "/",
+        },
+    },
     // Autoriser les origines de confiance pour éviter l'erreur "Invalid origin"
     trustedOrigins: [
+        authBaseURL,
         "https://gazpoints.com",
         "https://www.gazpoints.com",
         "http://localhost:3000",
@@ -45,20 +126,65 @@ export const auth = betterAuth({
                 required: false,
                 input: true,
             },
-            role: {
+            phoneVerified: {
+                type: "boolean",
+                required: false,
+                defaultValue: false,
+                input: false,
+            },
+            phoneNumberVerified: {
+                type: "boolean",
+                required: false,
+                defaultValue: false,
+                input: false,
+            },
+            role: AUTH_ROLE_ADDITIONAL_FIELD,
+            image: {
                 type: "string",
                 required: false,
-                defaultValue: "client",
                 input: true,
+            },
+            isActive: {
+                type: "boolean",
+                required: false,
+                defaultValue: true,
+                input: false,
+            },
+            mustChangePassword: {
+                type: "boolean",
+                required: false,
+                defaultValue: false,
+                input: false,
+            },
+            approvalStatus: {
+                type: "string",
+                required: false,
+                defaultValue: "none",
+                input: false,
+            },
+            approvalRequestedAt: {
+                type: "date",
+                required: false,
+                input: false,
+            },
+            approvalProcessedAt: {
+                type: "date",
+                required: false,
+                input: false,
+            },
+            approvalProcessedBy: {
+                type: "string",
+                required: false,
+                input: false,
+            },
+            rejectionReason: {
+                type: "string",
+                required: false,
+                input: false,
             },
         },
     },
-    socialProviders: {
-        google: {
-            clientId: process.env.GOOGLE_CLIENT_ID as string,
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-        },
-    },
+    socialProviders,
     account: {
         accountLinking: {
             enabled: true,
@@ -71,6 +197,7 @@ export const auth = betterAuth({
         // Exiger une vérification email avant toute connexion autorisée.
         requireEmailVerification: true,
         autoSignIn: false, // compte créé mais session bloquée tant que non vérifié
+        minPasswordLength: 8,
     },
     // Vérification par code OTP à 6 chiffres (plugin emailOTP ci-dessous).
     // L'envoi initial est déclenché explicitement APRÈS l'inscription, via la route
@@ -98,7 +225,11 @@ export const auth = betterAuth({
         // Valider le format camerounais : +237 suivi de 9 chiffres.
         phoneNumberValidator: async (phone: string) => {
           const clean = phone.replace(/\s/g, "")
-          return /^\+237\d{9}$/.test(clean)
+          // Format standard: +237 suivi de 9 chiffres
+          const standardFormat = /^\+237\d{9}$/.test(clean)
+          // Format avec espaces: +237 suivi de 9 chiffres avec séparateurs
+          const spacedFormat = /^\+237\s\d{2}\s\d{2}\s\d{2}\s\d{2}$/.test(phone)
+          return standardFormat || spacedFormat
         },
         // Envoi du code OTP. On ne simule jamais l'envoi ; si cette fonction
         // n'est pas remplacée par une vraie intégration, Better Auth lèvera
@@ -111,28 +242,29 @@ export const auth = betterAuth({
         // mise à jour ces champs via ses hooks internes quand verifyPhoneNumber
         // ou verifyEmailOTP réussit.
     },
+    hooks: {
+        before: createSocialSignupBeforeHook(),
+    },
     databaseHooks: {
         user: {
             create: {
-                // Sécurité : seuls les rôles "client" et "vendor" peuvent être
-                // créés par une inscription (email OU Google).
-                // Le rôle est déterminé AVANT la création :
-                // - Si inscription email classique : rôle par défaut "client"
-                // - Si Google Auth : rôle lu depuis cookie gazpoint_register_role
-                // Toute tentative d'élévation (ex: role: "admin" ou "collaborateur")
-                // est ignorée et retombe en "client".
-                // Un compte admin/collaborateur se crée uniquement par promotion manuelle en base.
+                // Sécurité : une inscription publique ne peut créer que les
+                // rôles "client" ou "vendor". Le corps HTTP ne peut pas fournir
+                // de rôle. Pour Google, le rôle "vendor" vient uniquement de
+                // l'intention d'inscription vérifiée et signée par le serveur,
+                // puis transportée dans l'état OAuth de Better Auth. Les rôles
+                // "admin" et "collaborateur" restent hors du parcours public.
                 before: async (user: Record<string, unknown>, ctx: unknown) => {
-                    // Déterminer le rôle depuis le cookie si Google Auth
-                    const roleFromCookie = await getRoleFromRegisterCookie()
-
-                    // Pour email/password : les champs additionnels sont dans ctx.body ou ctx.request
-                    const ctxTyped = ctx as { body?: Record<string, unknown>; request?: Record<string, unknown> } | undefined
-                    const roleFromBody = (ctxTyped?.body as { role?: string })?.role || (ctxTyped?.request as { role?: string })?.role
-                    const phoneNumber = (ctxTyped?.body as { phoneNumber?: string })?.phoneNumber || (ctxTyped?.request as { phoneNumber?: string })?.phoneNumber
-
-                    // Seul "vendor" peut être auto-attribué à l'inscription (body OU cookie).
-                    const role = roleFromBody === "vendor" || roleFromCookie === "vendor" ? "vendor" : "client"
+                    const ctxTyped = ctx as {
+                        body?: Record<string, unknown>
+                        request?: Record<string, unknown>
+                    } | undefined
+                    const phoneNumber =
+                        (ctxTyped?.body as { phoneNumber?: string })?.phoneNumber ||
+                        (ctxTyped?.request as { phoneNumber?: string })?.phoneNumber
+                    const role = normalizePublicSignupRole(
+                        await getServerTrustedSocialSignupRole()
+                    )
 
                     return { data: { ...user, role, phoneNumber } }
                 },
@@ -155,11 +287,67 @@ export const auth = betterAuth({
                     }
                     // Attribution publicitaire : inscription dans les 30 jours après un clic.
                     try {
-                        await recordConversionFromHeaders("signup", {
-                            userId: String(user.id ?? ""),
-                        })
+                      const { recordConversionFromHeaders } = await import(
+                        "@/lib/publicite-attribution"
+                      )
+                      await recordConversionFromHeaders("signup", {
+                        userId: String(user.id ?? ""),
+                      })
                     } catch (e) {
-                        console.error("publicite signup conversion failed", e)
+                      console.error("publicite signup conversion failed", e)
+                    }
+                    
+                    // Notifier les administrateurs de la nouvelle inscription
+                    try {
+                        const admins = await db
+                          .select({ id: schema.user.id })
+                          .from(schema.user)
+                          .where(eq(schema.user.role, "admin"))
+                          .limit(10)
+
+                        for (const admin of admins) {
+                          await createNotification({
+                            userId: admin.id,
+                            type: "admin",
+                            title: "Nouvel utilisateur inscrit",
+                            message: `Un nouvel utilisateur (${user.name ?? user.email}) s'est inscrit sur la plateforme.`,
+                            link: buildNotificationLink("admin", String(user.id ?? ""), "admin"),
+                          })
+                        }
+                    } catch {
+                      // Ignorer les erreurs de notification
+                    }
+
+                    // Attribution automatique de l'accès promotionnel global
+                    // aux nouveaux vendeurs, si une offre globale est active
+                    // et que sa période est courante. Côté serveur, jamais
+                    // uniquement depuis le frontend. Ne bloque jamais la
+                    // création du compte (try/catch).
+                    if (user.role === "vendor") {
+                      try {
+                        const now = new Date()
+                        const offer = await getActivePromoOffer(now)
+                        if (offer) {
+                          // L'administrateur à l'origine de l'attribution
+                          // automatique est le premier compte admin de la plateforme.
+                          const [admin] = await db
+                            .select({ id: schema.user.id })
+                            .from(schema.user)
+                            .where(eq(schema.user.role, "admin"))
+                            .orderBy(schema.user.createdAt)
+                            .limit(1)
+                          if (admin) {
+                            await applyPromoOfferToVendor({
+                              vendorId: String(user.id ?? ""),
+                              offer,
+                              grantedBy: admin.id,
+                            })
+                          }
+                        }
+                      } catch (e) {
+                        // Ne jamais bloquer l'inscription à cause de la promo.
+                        console.error("promo offer auto-attribution failed", e)
+                      }
                     }
                 },
             },
@@ -167,8 +355,10 @@ export const auth = betterAuth({
             // mettre à jour phoneVerified / emailVerified si Better Auth ne le fait pas seul.
             update: {
                 before: async (data: Record<string, unknown>) => {
-                    // Exemple : si le champ phoneNumber a changé et qu'on veut
-                    // marquer phoneVerified à false par défaut.
+                    // Le rôle n'est jamais modifié par une mise à jour de profil.
+                    // Seules les APIs administratives écrivent ce champ en base.
+                    delete data.role
+
                     if (data.phoneNumber !== undefined && data.phoneNumber === null) {
                         (data as Record<string, unknown>).phoneVerified = false
                     }
@@ -179,27 +369,53 @@ export const auth = betterAuth({
         session: {
             create: {
                 // Sécurité : un compte désactivé (isActive=false) ne peut pas se connecter
+                // Bloquer la connexion tant que l'email n'est pas vérifié.
+                // On lève une erreur explicite pour que Better Auth renvoie un message clair
+                // au lieu de bloquer silencieusement (ce qui donnait "Identifiants incorrects").
                 before: async (session: Record<string, unknown>) => {
                     const userId = String(session.userId ?? "")
                     if (!userId) return true
-                    const [row] = await db
-                        .select({ isActive: schema.user.isActive })
-                        .from(schema.user)
-                        .where(eq(schema.user.id, userId))
-                        .limit(1)
-                    if (!row || row.isActive === false) return false
-                    // Bloquer la connexion tant que l'email n'est pas vérifié.
-                    // (La création de session est ensuite interceptée par la vérification
-                    //  côté client via useSession + route protégée, mais ce garde added here.)
-                    const [userRow] = await db
-                        .select({ emailVerified: schema.user.emailVerified })
-                        .from(schema.user)
-                        .where(eq(schema.user.id, userId))
-                        .limit(1)
-                    if (userRow && userRow.emailVerified === false) return false
+                    // Timeout court (3s) et une seule tentative pour respecter le budget Vercel (10s total).
+                    // Une requête SELECT by PK doit prendre < 100ms sur connexion saine.
+                    const row = await withTransientRetry(async () =>
+                      withTimeoutPerAttempt(
+                        () =>
+                          db
+                            .select({
+                              isActive: schema.user.isActive,
+                              emailVerified: schema.user.emailVerified,
+                              role: schema.user.role,
+                            })
+                            .from(schema.user)
+                            .where(eq(schema.user.id, userId))
+                            .limit(1),
+                        3000
+                      ),
+                      { attempts: 1, delayMs: 0 }
+                    )
+                    const result = row?.[0]
+                    if (!result || result.isActive === false) {
+                        throw new Error("Ce compte a été désactivé. Contactez le support.")
+                    }
+                    if (result.emailVerified === false) {
+                        throw new Error("Veuillez vérifier votre adresse email avant de vous connecter. Un code de vérification vous a été envoyé.")
+                    }
+                    if (!isAuthRole(result.role)) {
+                        throw new Error("Ce compte ne possède aucun rôle valide. Contactez le support.")
+                    }
                     return true
                 },
                 after: async (session: Record<string, unknown>) => {
+                    const userId = String(session.userId ?? "")
+                    // Enregistrer la date et heure de la dernière connexion réussie.
+                    try {
+                        await db
+                            .update(schema.user)
+                            .set({ lastLoginAt: new Date() })
+                            .where(eq(schema.user.id, userId))
+                    } catch (e) {
+                        console.error("user last_login_at update failed", e)
+                    }
                     // Connexion réelle : journalisée pour les statistiques de trafic
                     try {
                         await db.insert(schema.trafficEvent).values({
@@ -210,7 +426,7 @@ export const auth = betterAuth({
                             utmSource: null,
                             utmMedium: null,
                             utmCampaign: null,
-                            userId: String(session.userId ?? ""),
+                            userId: userId,
                             consented: false,
                         })
                     } catch (e) {

@@ -1,25 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { publicite } from "@/db/schema"
-import { and, eq, lte, lt, isNotNull } from "drizzle-orm"
+import { adCampaign } from "@/db/schema"
+import { and, eq, isNotNull, lt, lte, or } from "drizzle-orm"
+import { invalidatePubliciteCache } from "@/lib/publicite"
 
 /**
- * Tâche planifiée : active les campagnes programmées arrivées à échéance et
- * expire celles dont la date de fin est passée.
- *
- * Protection : l'endpoint est public par nature (appelé par un cron), il exige
- * donc un secret partagé. Sans `CRON_SECRET` configuré, l'accès est refusé
- * plutôt que laissé ouvert : n'importe qui pourrait sinon manipuler l'état des
- * campagnes publicitaires.
+ * Tâche planifiée (cron protégé par CRON_SECRET) :
+ * - active les campagnes programmées dont la date de début est atteinte ;
+ * - expire les campagnes actives ou programmées dont la date de fin est passée.
+ * Les campagnes suspendues ne sont jamais réactivées automatiquement.
  */
 function isAuthorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET
   if (!secret) return false
-
-  const header = req.headers.get("authorization")
-  if (header === `Bearer ${secret}`) return true
-
-  // Certains planificateurs ne permettent qu'une URL.
+  if (req.headers.get("authorization") === `Bearer ${secret}`) return true
   return req.nextUrl.searchParams.get("secret") === secret
 }
 
@@ -33,37 +27,46 @@ export async function GET(req: NextRequest) {
 
     const [activated, expired] = await Promise.all([
       db
-        .update(publicite)
-        .set({ status: "active", updatedAt: new Date() })
+        .update(adCampaign)
+        .set({ status: "active", updatedAt: now })
         .where(
           and(
-            eq(publicite.status, "scheduled"),
-            isNotNull(publicite.startAt),
-            lte(publicite.startAt, now)
+            eq(adCampaign.status, "scheduled"),
+            isNotNull(adCampaign.startAt),
+            lte(adCampaign.startAt, now)
           )
         )
-        .returning({ id: publicite.id }),
+        .returning({ id: adCampaign.id, slotIds: adCampaign.slotIds }),
       db
-        .update(publicite)
-        .set({ status: "expired", updatedAt: new Date() })
+        .update(adCampaign)
+        .set({ status: "expired", updatedAt: now })
         .where(
           and(
-            eq(publicite.status, "active"),
-            isNotNull(publicite.endAt),
-            lt(publicite.endAt, now)
+            or(
+              eq(adCampaign.status, "active"),
+              eq(adCampaign.status, "scheduled")
+            ),
+            isNotNull(adCampaign.endAt),
+            lt(adCampaign.endAt, now)
           )
         )
-        .returning({ id: publicite.id }),
+        .returning({ id: adCampaign.id, slotIds: adCampaign.slotIds }),
     ])
+
+    if (activated.length > 0 || expired.length > 0) {
+      await invalidatePubliciteCache()
+    }
 
     return NextResponse.json({
       ok: true,
       activated: activated.length,
       expired: expired.length,
-      message: `Campagnes traitées : ${activated.length} activées, ${expired.length} expirées`,
+      activatedIds: activated.map((c) => c.id),
+      expiredIds: expired.map((c) => c.id),
+      message: `${activated.length} activée(s), ${expired.length} expirée(s)`,
     })
   } catch (error) {
-    console.error("Erreur dans le schedule marketing cron:", error)
+    console.error("[marketing/schedule] error:", error)
     return NextResponse.json(
       { ok: false, message: "Erreur lors du traitement du scheduling" },
       { status: 500 }

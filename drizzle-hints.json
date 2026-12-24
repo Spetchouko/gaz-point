@@ -1,0 +1,12 @@
+[
+  { "type": "create", "kind": "table", "entity": ["public", "point_de_vente_rating"] },
+  { "type": "create", "kind": "table", "entity": ["public", "user_preference"] },
+  { "type": "create", "kind": "index", "entity": ["public", "disponibilite", "disponibilite_status_created_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "disponibilite", "disponibilite_brand_format_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "disponibilite", "disponibilite_point_id_created_at_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "point_de_vente", "point_de_vente_is_active_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "point_de_vente", "point_de_vente_rating_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "publicite_event", "publicite_event_conversion_type_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "publicite_event", "publicite_event_source_category_idx"] },
+  { "type": "create", "kind": "index", "entity": ["public", "user", "user_role_created_at_idx"] }
+]

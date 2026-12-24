@@ -1,118 +1,41 @@
-import { asc, count, desc, eq, and, inArray } from "drizzle-orm"
-import type { Metadata } from "next"
-import { db } from "@/db"
-import { disponibilite, pointDeVente, reservation } from "@/db/schema"
-import { DashboardVendeur } from "@/app/_components/dashboard-vendeur"
-import { VendorLayout } from "@/app/_components/vendor-layout"
-import { requirePro } from "@/lib/session"
-import { effectiveStatus } from "@/lib/gaz"
+import { VendorOverview } from "@/app/_components/vendor/vendor-overview"
+import { requireVendor } from "@/lib/session"
+import { getVendorOverview } from "@/lib/vendor-dashboard"
+import { checkVendorAccess } from "@/lib/vendor-access"
 
-export const revalidate = 60
+export const dynamic = "force-dynamic"
 
-export const metadata: Metadata = {
-  title: { absolute: "Espace vendeur | GazPoints" },
-}
+export default async function VendorDashboardPage() {
+  const user = await requireVendor()
 
-type DispoRow = typeof disponibilite.$inferSelect
+  let data: Awaited<ReturnType<typeof getVendorOverview>>
+  let error: string | null = null
+  let subscriptionDisplay: Awaited<ReturnType<typeof checkVendorAccess>>["display"] | null = null
 
-export default async function DashboardVendeurPage() {
-  const { user, role } = await requirePro()
-
-  if (role !== "vendor") {
-    return <div>Accès réservé aux vendeurs.</div>
-  }
-
-  const points = await db
-    .select()
-    .from(pointDeVente)
-    .where(eq(pointDeVente.vendorId, user.id))
-    .orderBy(asc(pointDeVente.name))
-
-  const dispoByPoint = new Map<string, DispoRow[]>()
-  let totalQuantity = 0
-  let lastUpdate: Date | null = null
-
-  if (points.length > 0) {
-    const reports = await db
-      .select()
-      .from(disponibilite)
-      .where(inArray(disponibilite.pointId, points.map((p) => p.id)))
-      .orderBy(desc(disponibilite.createdAt))
-    for (const report of reports) {
-      const existing = dispoByPoint.get(report.pointId) ?? []
-      existing.push(report)
-      dispoByPoint.set(report.pointId, existing)
-
-      if (report.status === "disponible" && report.quantity && report.quantity > 0) {
-        totalQuantity += report.quantity
-      }
-      if (!lastUpdate || new Date(report.createdAt) > lastUpdate) {
-        lastUpdate = new Date(report.createdAt)
-      }
+  try {
+    const [overview, access] = await Promise.all([
+      getVendorOverview(user.id),
+      checkVendorAccess(user.id),
+    ])
+    data = overview
+    subscriptionDisplay = access.display
+  } catch (err) {
+    console.error("[vendor-dashboard] Erreur lors du chargement de l'aperçu vendeur:", err)
+    // Le détail reste dans les logs serveur ; l'utilisateur voit un message clair.
+    error = "Impossible de charger votre tableau de bord pour le moment."
+    data = {
+      depot: null,
+      allDepots: null,
+      stats: {
+        depotCount: 0,
+        activeAvailabilityCount: 0,
+        reservationCount: 0,
+      },
+      activities: [],
+      hasAnyData: false,
+      loadErrors: [error],
     }
   }
 
-  const pointsWithStats = points.map((point) => {
-    const dispoList = dispoByPoint.get(point.id) ?? []
-    const latestDispo = dispoList[0]
-    const effective = latestDispo ? effectiveStatus(latestDispo.status, latestDispo.createdAt) : null
-    const isAvailable = effective === "disponible"
-    const totalQty = dispoList.reduce((sum, d) => sum + (d.quantity ?? 0), 0)
-
-    return {
-      id: point.id,
-      name: point.name,
-      district: point.district,
-      address: point.address,
-      phone: point.phone,
-      disponibilites: dispoList,
-      latestDispo,
-      effectiveStatus: effective,
-      isAvailable,
-      totalQuantity: totalQty,
-      lastUpdate: latestDispo?.createdAt ?? null,
-    }
-  })
-
-  const globalStats = {
-    totalPoints: points.length,
-    totalDispos: pointsWithStats.reduce((sum, p) => sum + p.disponibilites.length, 0),
-    totalQuantity,
-    availablePoints: pointsWithStats.filter((p) => p.isAvailable).length,
-    lastUpdate,
-  }
-
-  const [totalConsignations, pendingConsignations] = await Promise.all([
-    db
-      .select({ count: count() })
-      .from(reservation)
-      .where(eq(reservation.vendorId, user.id)),
-    db
-      .select({ count: count() })
-      .from(reservation)
-      .where(
-        and(
-          eq(reservation.vendorId, user.id),
-          eq(reservation.status, "confirmed")
-        )
-      ),
-  ])
-
-  return (
-    <VendorLayout
-      role={role}
-      vendorName={user.name ?? "Vendeur"}
-      vendorEmail={user.email}
-    >
-      <DashboardVendeur
-        vendorName={user.name}
-        points={pointsWithStats}
-        globalStats={{
-          ...globalStats,
-          totalConsignations: Number(totalConsignations[0]?.count ?? 0),
-          pendingConsignations: Number(pendingConsignations[0]?.count ?? 0),
-        }}
-      />
-    </VendorLayout>
-  )
+  return <VendorOverview data={data} error={error} subscriptionDisplay={subscriptionDisplay} />
 }

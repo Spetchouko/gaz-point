@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Project-specific parasite folders (not part of the codebase):
+    "home/**",
+    "mnt/**",
+    "node_modules.delete-later/**",
+    "_backup_dashboard/**",
   ]),
 ]);
 

@@ -1,0 +1,22 @@
+#!/bin/bash
+
+# Git pre-push hook - GazPoints
+# Exécute la verification avant chaque push
+# Autorise le push uniquement si tous les controles reussissent
+
+echo "=== Hook pre-push GazPoints ==="
+
+# Execution du script de verification
+bash scripts/verify-before-finish.sh
+
+# Code de retour du script
+EXIT_CODE=$?
+
+if [ $EXIT_CODE -eq 0 ]; then
+    echo "=== Push autorise : toutes les verifications reussissent ==="
+    exit 0
+else
+    echo "=== Push bloque : des problemes ont ete detects ==="
+    echo "Corrigez les erreurs ci-dessus avant de reessayer le push."
+    exit 1
+fi

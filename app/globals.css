@@ -79,6 +79,9 @@
 
   /* Arrondis */
   --radius-4xl: 2rem;
+
+  /* Hauteur du header unifiée (48px = 3rem = h-12) */
+  --header-height: 3rem;
 }
 
 /* ------------------------------------------------------------------ */
@@ -255,6 +258,29 @@ img {
 }
 
 /* ------------------------------------------------------------------ */
+/* Layout — Réservation d'espace pour header sticky                   */
+/* ------------------------------------------------------------------ */
+
+/* Utilitaire pour réserver l'espace du header (48px) sous le header sticky */
+@utility pt-header {
+  padding-top: var(--header-height);
+}
+
+/* Variante pour les pages avec header public (h-12 = 48px) */
+@utility pt-header-public {
+  padding-top: var(--header-height);
+}
+
+/* Variante pour les dashboards (header h-14 = 56px) */
+@utility pt-header-dashboard {
+  padding-top: 3.5rem;
+}
+
+@utility pt-header-admin {
+  padding-top: 3.5rem;
+}
+
+/* ------------------------------------------------------------------ */
 /* Utilitaires de marque                                               */
 /* ------------------------------------------------------------------ */
 
@@ -286,22 +312,29 @@ img {
 }
 
 .dark {
-  --color-background: #0a0f14;
-  --color-foreground: #e8ebe9;
-  --color-card: #10141a;
-  --color-card-foreground: #e8ebe9;
-  --color-popover: #10141a;
-  --color-popover-foreground: #e8ebe9;
-  --color-muted: #131820;
-  --color-muted-foreground: #a3a9ad;
-  --color-border: #1a2230;
-  --color-input: #1a2230;
+  /* Fond principal — vert profond */
+  --color-background: #101713;
+  --color-foreground: #F4F7F4;
+
+  /* Cartes et popovers — vert soutenu */
+  --color-card: #1B2A21;
+  --color-card-foreground: #F4F7F4;
+  --color-popover: #1B2A21;
+  --color-popover-foreground: #F4F7F4;
+
+  /* Muted et bordures — vert très sombre */
+  --color-muted: #17231C;
+  --color-muted-foreground: #B8C5BB;
+  --color-border: #35483B;
+  --color-input: #35483B;
   --color-ring: #16834a;
+
+  /* États — verts ajustés */
   --color-primary: #16834a;
   --color-primary-strong: #1f9b5c;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #131820;
-  --color-secondary-foreground: #e8ebe9;
+  --color-secondary: #17231C;
+  --color-secondary-foreground: #F4F7F4;
   --color-success: #17804a;
   --color-success-strong: #1f9b5c;
   --color-success-foreground: #ffffff;
@@ -314,6 +347,8 @@ img {
   --color-destructive: #b42318;
   --color-destructive-strong: #d62828;
   --color-destructive-foreground: #ffffff;
+
+  /* Fonds alternés — sombres et cohérents */
   --color-mint: #0f1a14;
   --color-sky: #0f1520;
   --color-sand: #111418;
@@ -323,3 +358,790 @@ img {
   pointer-events: none;
   opacity: 0.5;
 }
+
+/* ------------------------------------------------------------------ */
+/* Layout — Administration (référence Microsoft Outlook)              */
+/*                                                                    */
+/* Barre supérieure, barre latérale et zone de travail pleine largeur */
+/* ------------------------------------------------------------------ */
+@utility admin-top-bar {
+  height: 3.5rem; /* h-14 */
+}
+@utility admin-sidebar-width {
+  width: 16rem; /* w-64 */
+}
+@utility admin-sidebar-collapsed-width {
+  width: 4rem; /* w-16 */
+}
+
+/* Barre latérale : séparation fine, pas d'encadrement lourd */
+.admin-sidebar {
+  @apply border-r border-border bg-card;
+}
+
+/* Zone de travail : occupe toute la surface disponible, pas de conteneur centré */
+.admin-workarea {
+  @apply flex-1 min-w-0;
+}
+.admin-workarea__main {
+  @apply flex-1 overflow-auto bg-background;
+}
+.admin-workarea__padding {
+  @apply px-4 py-3;
+}
+
+/* Carte statique compacte (Outlook) */
+.admin-stat-card {
+  @apply rounded-xl border bg-card p-4 transition-colors hover:bg-muted/40;
+}
+.admin-stat-card__value {
+  @apply text-2xl font-bold tracking-tight text-foreground;
+}
+.admin-stat-card__label {
+  @apply text-xs text-muted-foreground;
+}
+.admin-stat-card__icon {
+  @apply flex size-10 shrink-0 items-center justify-center rounded-xl border bg-muted/50 text-primary;
+}
+
+/* En-tête de page admin : titre + sous-titre */
+.admin-page-header {
+  @apply flex flex-col sm:flex-row sm:items-center gap-3 mb-4;
+}
+.admin-page-title {
+  @apply text-3xl font-bold tracking-tight truncate;
+}
+.admin-page-subtitle {
+  @apply text-base text-muted-foreground truncate;
+}
+
+/* Actions de page : groupe de boutons à droite de l'en-tête */
+.admin-page-actions {
+  @apply flex items-center gap-2;
+}
+
+/* Tableaux compacts : lignes serrées, séparateurs fins */
+.admin-table {
+  @apply rounded-lg border bg-card overflow-hidden;
+}
+.admin-table__wrap {
+  @apply overflow-x-auto;
+}
+.admin-table table {
+  @apply w-full text-sm;
+}
+.admin-table thead tr {
+  @apply border-b border-border bg-muted/50;
+}
+.admin-table th {
+  @apply px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground;
+}
+.admin-table td {
+  @apply px-4 py-3;
+}
+.admin-table tbody tr {
+  @apply divide-y divide-border hover:bg-muted/50 transition-colors;
+}
+
+/* Boutons d'action secondaires uniformes */
+.admin-btn {
+  @apply inline-flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium transition-colors outline-none;
+}
+.admin-btn--primary {
+  @apply bg-primary text-primary-foreground hover:bg-primary-strong;
+}
+.admin-btn--secondary {
+  @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
+}
+.admin-btn--ghost {
+  @apply bg-background text-foreground hover:bg-muted hover:text-foreground;
+}
+.admin-btn--icon {
+  @apply h-9 w-9;
+}
+
+/* Séparateurs de section fins et élégants */
+.admin-section {
+  @apply space-y-5;
+}
+.admin-section__title {
+  @apply text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-2;
+}
+
+/* Badge d'état compact */
+.admin-badge {
+  @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider;
+}
+
+/* Overlay mobile du menu latéral (sous la sidebar z-40 pour rester cliquable) */
+.admin-mobile-overlay {
+  @apply fixed inset-0 z-30 flex bg-black/50 lg:hidden;
+}
+
+/* ==================================================================== */
+/* OUTLOOK-INSPIRED ADMIN DESIGN SYSTEM                                 */
+/* ==================================================================== */
+
+/* Sidebar enhancements */
+.admin-sidebar {
+  @apply border-r border-border bg-card transition-all duration-200 ease-out;
+}
+.admin-sidebar__header {
+  @apply flex h-14 items-center justify-between border-b border-border px-3;
+}
+.admin-sidebar__logo {
+  @apply flex items-center gap-2 font-semibold text-base text-foreground;
+}
+.admin-sidebar__collapse-btn {
+  @apply flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+}
+.admin-sidebar__nav {
+  @apply flex-1 overflow-y-auto p-2 space-y-1;
+}
+.admin-sidebar__group {
+  @apply space-y-0.5;
+}
+.admin-sidebar__group-label {
+  @apply px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/60;
+}
+.admin-sidebar__link {
+  @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors;
+  @apply text-muted-foreground hover:bg-primary/10 hover:text-primary;
+  @apply data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:font-medium;
+}
+.admin-sidebar__link-icon {
+  @apply size-4 shrink-0 transition-colors;
+}
+.admin-sidebar__footer {
+  @apply border-t border-border p-2 space-y-1.5;
+}
+.admin-sidebar__user-btn {
+  @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors;
+  @apply text-muted-foreground hover:bg-primary/10 hover:text-primary;
+}
+.admin-sidebar__notif-btn {
+  @apply relative flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary;
+}
+.admin-sidebar__logout-btn {
+  @apply flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600;
+}
+
+/* Page header */
+.admin-page-header {
+  @apply flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6;
+}
+.admin-page-title {
+  @apply text-2xl font-bold tracking-tight text-foreground;
+}
+.admin-page-subtitle {
+  @apply text-sm text-muted-foreground;
+}
+
+/* Stat cards - Outlook style */
+.admin-stat-card {
+  @apply cursor-pointer rounded-xl border border-border bg-card p-5 transition-all duration-200 hover:shadow-md hover:border-primary/30 hover:bg-primary/5;
+}
+.admin-stat-card__icon {
+  @apply flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary transition-colors duration-200 group-hover:bg-primary/15;
+}
+.admin-stat-card__value {
+  @apply text-2xl font-bold tracking-tight text-foreground;
+}
+.admin-stat-card__label {
+  @apply text-xs font-medium text-muted-foreground uppercase tracking-wider;
+}
+.admin-stat-card__trend {
+  @apply flex items-center gap-1 text-xs font-medium mt-2;
+}
+.admin-stat-card__trend-up {
+  @apply text-green-600;
+}
+.admin-stat-card__trend-down {
+  @apply text-red-600;
+}
+
+/* Cards */
+.admin-card {
+  @apply rounded-xl border border-border bg-card shadow-sm transition-shadow hover:shadow-md;
+}
+.admin-card__header {
+  @apply flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 border-b border-border;
+}
+.admin-card__title {
+  @apply text-lg font-semibold text-foreground;
+}
+.admin-card__description {
+  @apply text-sm text-muted-foreground;
+}
+.admin-card__content {
+  @apply p-4;
+}
+
+/* Buttons - Outlook style */
+.admin-btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-150 outline-none;
+  @apply focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2;
+}
+.admin-btn--primary {
+  @apply bg-primary text-primary-foreground hover:bg-primary-strong active:bg-primary-strong;
+}
+.admin-btn--secondary {
+  @apply border border-primary/20 bg-primary/10 text-primary hover:bg-primary/15 active:bg-primary/20;
+}
+.admin-btn--outline {
+  @apply bg-transparent text-foreground border border-border hover:bg-muted active:bg-muted/50;
+}
+.admin-btn--ghost {
+  @apply bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground;
+}
+.admin-btn--destructive {
+  @apply bg-red-50 text-red-600 border border-red-200 hover:bg-red-100 active:bg-red-200;
+}
+.admin-btn--icon {
+  @apply size-9 p-0;
+}
+.admin-btn--sm {
+  @apply px-2.5 py-1.5 text-xs;
+}
+.admin-btn--lg {
+  @apply px-4 py-2.5 text-base;
+}
+
+/* Table - Outlook style */
+.admin-table {
+  @apply rounded-xl border border-border bg-card overflow-hidden;
+}
+.admin-table__wrap {
+  @apply overflow-x-auto;
+}
+.admin-table__table {
+  @apply w-full text-sm;
+}
+.admin-table__thead {
+  @apply bg-muted/50 border-b border-border;
+}
+.admin-table__th {
+  @apply px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground;
+}
+.admin-table__td {
+  @apply px-4 py-3 text-foreground;
+}
+.admin-table__tbody-tr {
+  @apply cursor-pointer border-b border-border/50 transition-colors hover:bg-primary/5;
+}
+.admin-table__tbody-tr:last-child {
+  @apply border-b-0;
+}
+
+/* Badge - Outlook style */
+.admin-badge {
+  @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider;
+}
+.admin-badge--success {
+  @apply bg-green-50 text-green-700 border-green-200;
+}
+.admin-badge--warning {
+  @apply bg-amber-50 text-amber-700 border-amber-200;
+}
+.admin-badge--destructive {
+  @apply bg-red-50 text-red-700 border-red-200;
+}
+.admin-badge--info {
+  @apply bg-blue-50 text-blue-700 border-blue-200;
+}
+.admin-badge--neutral {
+  @apply bg-muted text-muted-foreground border-border;
+}
+
+/* Inputs */
+.admin-input {
+  @apply w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground;
+  @apply focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20;
+}
+.admin-input--sm {
+  @apply h-9 px-2.5 text-xs;
+}
+.admin-input--with-icon {
+  @apply pl-10;
+}
+
+/* Select */
+.admin-select-trigger {
+  @apply w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground;
+  @apply focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20;
+}
+.admin-select-content {
+  @apply rounded-lg border border-border bg-popover p-1 shadow-md;
+}
+.admin-select-item {
+  @apply flex items-center gap-2 rounded-md px-3 py-2 text-sm text-popover-foreground outline-none;
+  @apply hover:bg-primary/10 hover:text-primary focus:bg-primary/10 focus:text-primary;
+  @apply data-[disabled]:opacity-50 data-[disabled]:pointer-events-none;
+}
+
+/* Separator */
+.admin-separator {
+  @apply border-border/50;
+}
+.admin-separator--vertical {
+  @apply h-full w-px bg-border/50;
+}
+
+/* Section */
+.admin-section {
+  @apply space-y-5;
+}
+.admin-section__title {
+  @apply flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-3;
+}
+.admin-section__title-icon {
+  @apply size-4 text-muted-foreground;
+}
+
+/* Grid layouts */
+.admin-grid {
+  @apply grid gap-4;
+}
+.admin-grid--2 { @apply sm:grid-cols-2; }
+.admin-grid--3 { @apply sm:grid-cols-2 lg:grid-cols-3; }
+.admin-grid--4 { @apply sm:grid-cols-2 lg:grid-cols-4; }
+.admin-grid--6 { @apply sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6; }
+
+/* List items */
+.admin-list-item {
+  @apply flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors;
+  @apply text-muted-foreground hover:bg-primary/10 hover:text-primary;
+}
+.admin-list-item--active {
+  @apply bg-primary font-medium text-primary-foreground;
+}
+
+/* Mobile sidebar overlay (sous la sidebar z-40) */
+.admin-mobile-overlay {
+  @apply fixed inset-0 z-30 bg-black/50 lg:hidden;
+}
+
+/* Work area */
+.admin-workarea {
+  @apply flex-1 min-w-0 lg:transition-all lg:duration-200 lg:ease-out;
+}
+.admin-workarea__main {
+  @apply flex-1 overflow-auto bg-background;
+}
+.admin-workarea__padding {
+  @apply px-4 py-4 sm:px-6 lg:px-8;
+}
+
+/* Loading states */
+.admin-skeleton {
+  @apply animate-pulse rounded-lg bg-muted;
+}
+.admin-skeleton--card {
+  @apply h-24 w-full;
+}
+.admin-skeleton--text {
+  @apply h-4 w-3/4 rounded;
+}
+.admin-skeleton--avatar {
+  @apply size-10 rounded-full;
+}
+.admin-skeleton--button {
+  @apply h-9 w-24 rounded-lg;
+}
+
+/* Empty state */
+.admin-empty {
+  @apply flex flex-col items-center justify-center py-12 px-4 text-center;
+}
+.admin-empty__icon {
+  @apply size-12 text-muted-foreground/30 mb-3;
+}
+.admin-empty__title {
+  @apply text-sm font-medium text-muted-foreground mb-1;
+}
+.admin-empty__description {
+  @apply text-xs text-muted-foreground/60;
+}
+
+/* Alert / notification */
+.admin-alert {
+  @apply rounded-lg border p-4;
+}
+.admin-alert--info {
+  @apply bg-blue-50 border-blue-200 text-blue-800;
+}
+.admin-alert--success {
+  @apply bg-green-50 border-green-200 text-green-800;
+}
+.admin-alert--warning {
+  @apply bg-amber-50 border-amber-200 text-amber-800;
+}
+.admin-alert--destructive {
+  @apply bg-red-50 border-red-200 text-red-800;
+}
+
+/* Dialog */
+.admin-dialog {
+  @apply rounded-xl border border-border bg-card shadow-xl;
+}
+.admin-dialog__header {
+  @apply flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 border-b border-border;
+}
+.admin-dialog__title {
+  @apply text-lg font-semibold text-foreground;
+}
+.admin-dialog__description {
+  @apply text-sm text-muted-foreground;
+}
+.admin-dialog__content {
+  @apply p-4;
+}
+.admin-dialog__footer {
+  @apply flex items-center justify-end gap-2 p-4 border-t border-border;
+}
+
+/* Scrollbar */
+.admin-scroll-thin {
+  @apply scrollbar-thin scrollbar-track-transparent scrollbar-thumb-border/30;
+}
+
+/* Tooltip */
+.admin-tooltip {
+  @apply rounded-lg bg-muted px-2 py-1 text-xs text-muted-foreground shadow-md;
+}
+
+/* Pagination */
+.admin-pagination {
+  @apply flex items-center justify-center gap-1.5 px-4 py-3 border-t border-border;
+}
+.admin-pagination__btn {
+  @apply flex size-9 items-center justify-center rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary;
+}
+.admin-pagination__btn--active {
+  @apply bg-primary text-primary-foreground;
+}
+.admin-pagination__ellipsis {
+  @apply px-2 text-muted-foreground;
+}
+
+/* ==================================================================== */
+/* DASHBOARDS — design system inspiré de Microsoft Outlook / Fluent UI    */
+/*                                                                       */
+/* Portée : uniquement .dashboard-surface (client, vendeur, dépôt,        */
+/* collaborateur, admin). Le site public conserve son design propre.      */
+/* les cartes restent compactes sur mobile et plus aérées à partir de sm. */
+/* ==================================================================== */
+
+:root {
+  --dashboard-radius: 0.875rem;
+  --dashboard-radius-mobile: 0.75rem;
+  --dashboard-shadow-sm: 0 1px 2px rgb(16 24 40 / 0.05), 0 4px 12px -8px rgb(16 24 40 / 0.16);
+  --dashboard-shadow-md: 0 1px 2px rgb(16 24 40 / 0.04), 0 10px 24px -12px rgb(16 24 40 / 0.18);
+  --dashboard-shadow-lg: 0 2px 4px rgb(16 24 40 / 0.05), 0 18px 36px -18px rgb(16 24 40 / 0.28);
+}
+
+.dark {
+  --dashboard-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px -8px rgb(0 0 0 / 0.55);
+  --dashboard-shadow-md: 0 1px 2px rgb(0 0 0 / 0.32), 0 12px 28px -14px rgb(0 0 0 / 0.6);
+  --dashboard-shadow-lg: 0 2px 4px rgb(0 0 0 / 0.35), 0 20px 40px -18px rgb(0 0 0 / 0.7);
+}
+
+/* Toile de fond : surface claire légèrement teintée pour faire ressortir
+   les cartes blanches (effet "canvas" des applications Fluent). */
+.dashboard-surface main,
+.dashboard-surface .admin-workarea__main {
+  background: var(--color-sand);
+}
+
+/* Cartes : shadcn Card, cartes admin, cartes de statistiques et tableaux. */
+.dashboard-surface [data-slot="card"],
+.dashboard-surface .dashboard-card,
+.dashboard-surface .admin-card,
+.dashboard-surface .admin-stat-card,
+.dashboard-surface .admin-table {
+  background: var(--color-card);
+  color: var(--color-card-foreground);
+  border-radius: var(--dashboard-radius);
+  box-shadow: var(--dashboard-shadow-md);
+  transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease;
+}
+
+/* On ne force la couleur de bordure que si la page n'en a pas déjà défini
+   une (alertes destructive, mise en évidence, etc.). */
+.dashboard-surface [data-slot="card"]:where(:not([class*="border-"])),
+.dashboard-surface .dashboard-card,
+.dashboard-surface .admin-card,
+.dashboard-surface .admin-stat-card,
+.dashboard-surface .admin-table {
+  border: 1px solid var(--color-border);
+}
+
+.dashboard-surface [data-slot="card"]:hover,
+.dashboard-surface .dashboard-card:hover,
+.dashboard-surface .admin-card:hover,
+.dashboard-surface .admin-stat-card:hover {
+  box-shadow: var(--dashboard-shadow-lg);
+}
+
+/* En-tête de page transformé en barre de commandes Outlook. */
+.dashboard-surface .admin-page-header {
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--dashboard-radius);
+  box-shadow: var(--dashboard-shadow-sm);
+  padding: 1rem 1.25rem;
+}
+
+/* ----- Mobile : cartes compactes, une seule colonne ------------------ */
+@media (max-width: 639px) {
+  .dashboard-surface {
+    --dashboard-radius: var(--dashboard-radius-mobile);
+  }
+
+  .dashboard-surface [data-slot="card"],
+  .dashboard-surface .dashboard-card,
+  .dashboard-surface .admin-card,
+  .dashboard-surface .admin-stat-card,
+  .dashboard-surface .admin-table {
+    box-shadow: var(--dashboard-shadow-sm);
+  }
+
+  .dashboard-surface [data-slot="card"] {
+    --card-spacing: 0.875rem;
+  }
+
+  .dashboard-surface .admin-page-header {
+    padding: 0.875rem;
+    gap: 0.75rem;
+  }
+  .dashboard-surface .admin-page-title {
+    font-size: 1.5rem;
+    line-height: 1.3;
+  }
+  .dashboard-surface .admin-page-subtitle {
+    font-size: 0.875rem;
+  }
+
+  .dashboard-surface .admin-card__header,
+  .dashboard-surface .admin-card__content,
+  .dashboard-surface .admin-stat-card {
+    padding: 0.875rem;
+  }
+  .dashboard-surface .admin-card__title {
+    font-size: 0.9375rem;
+  }
+  .dashboard-surface .admin-stat-card__value {
+    font-size: 1.25rem;
+  }
+  .dashboard-surface .admin-stat-card__icon {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .dashboard-surface .admin-table__th,
+  .dashboard-surface .admin-table__td {
+    padding: 0.625rem 0.75rem;
+  }
+  .dashboard-surface .admin-workarea__padding {
+    padding: 0.75rem;
+  }
+}
+
+/* ==================================================================== */
+/* ADMIN DASHBOARD — Mobile optimizations (max-width: 639px)           */
+/* ==================================================================== */
+@media (max-width: 639px) {
+  /* 6 stat cards: 2 columns on mobile */
+  .admin-grid--6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Compact stat cards on mobile */
+  .dashboard-surface .admin-stat-card {
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+  .dashboard-surface .admin-stat-card__label {
+    font-size: 0.625rem;
+    line-height: 1.2;
+  }
+  .dashboard-surface .admin-stat-card__value {
+    font-size: 1.125rem;
+    line-height: 1.3;
+  }
+  .dashboard-surface .admin-stat-card__icon {
+    width: 2rem;
+    height: 2rem;
+  }
+  .dashboard-surface .admin-stat-card__trend {
+    font-size: 0.625rem;
+    margin-top: 0.25rem;
+  }
+  .dashboard-surface .admin-badge {
+    font-size: 0.5625rem;
+    padding: 0.125rem 0.375rem;
+  }
+
+  /* Compact chart cards on mobile */
+  .dashboard-surface .admin-card {
+    padding: 0.75rem;
+  }
+  .dashboard-surface .admin-card__header {
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .dashboard-surface .admin-card__title {
+    font-size: 0.875rem;
+  }
+  .dashboard-surface .admin-card__description {
+    font-size: 0.6875rem;
+  }
+  .dashboard-surface .admin-card__content {
+    padding: 0.5rem 0 0;
+  }
+
+  /* Reduce chart height on mobile */
+  .dashboard-surface .admin-card [style*="height: 18rem"],
+  .dashboard-surface .admin-card > div[style*="h-72"],
+  .dashboard-surface .admin-card .h-72 {
+    height: 12rem !important;
+  }
+
+  /* Compact date filter card on mobile */
+  .dashboard-surface .admin-card.border-green-200 {
+    padding: 0.625rem 0.75rem;
+  }
+  .dashboard-surface .admin-card.border-green-200 > div {
+    gap: 0.5rem;
+  }
+  .dashboard-surface .admin-card.border-green-200 span {
+    font-size: 0.75rem;
+  }
+  .dashboard-surface .admin-card.border-green-200 button {
+    font-size: 0.625rem;
+    padding: 0.25rem 0.5rem;
+  }
+
+  /* Compact quick actions, system health, recent activity cards */
+  .dashboard-surface .admin-grid--3 > .admin-card {
+    padding: 0.75rem;
+  }
+  .dashboard-surface .admin-grid--3 .admin-card__header {
+    margin-bottom: 0.5rem;
+  }
+  .dashboard-surface .admin-grid--3 .space-y-2\.5 > * + * {
+    margin-top: 0.375rem;
+  }
+  .dashboard-surface .admin-grid--3 .space-y-3 > * + * {
+    margin-top: 0.5rem;
+  }
+  .dashboard-surface .admin-grid--3 button {
+    padding: 0.5rem 0.625rem;
+    font-size: 0.75rem;
+  }
+  .dashboard-surface .admin-grid--3 .size-7 {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  .dashboard-surface .admin-grid--3 .size-3\.5 {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  .dashboard-surface .admin-grid--3 .text-sm {
+    font-size: 0.75rem;
+  }
+  .dashboard-surface .admin-grid--3 .text-xs {
+    font-size: 0.625rem;
+  }
+
+  /* Reduce gaps in admin-grid on mobile */
+  .admin-grid {
+    gap: 0.5rem;
+  }
+}
+
+/* ----- Tablette et desktop : cartes plus généreuses ------------------ */
+@media (min-width: 640px) {
+  .dashboard-surface [data-slot="card"] {
+    --card-spacing: 1.25rem;
+  }
+  .dashboard-surface .admin-card__header,
+  .dashboard-surface .admin-card__content,
+  .dashboard-surface .admin-stat-card {
+    padding: 1.25rem;
+  }
+  .dashboard-surface .admin-stat-card__value {
+    font-size: 1.75rem;
+  }
+}
+
+/* ==================================================================== */
+/* PAGE RÉSULTATS DE RECHERCHE                                           */
+/* Grille : 2 cartes/rangée sur mobile, 3 sur tablette, 4 sur desktop.   */
+/* Les cartes restent compactes sur mobile pour éviter tout débordement. */
+/* ==================================================================== */
+
+.resultats-grid > [data-slot="card"] {
+  --card-spacing: 0.75rem;
+  min-width: 0;
+}
+.resultats-grid > [data-slot="card"] [data-slot="card-title"] {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.resultats-grid > [data-slot="card"] [data-slot="card-description"] {
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+.resultats-grid [data-slot="badge"] {
+  font-size: 0.625rem;
+}
+
+@media (min-width: 640px) {
+  .resultats-grid > [data-slot="card"] {
+    --card-spacing: 1rem;
+  }
+  .resultats-grid > [data-slot="card"] [data-slot="card-title"] {
+    font-size: 0.875rem;
+  }
+}
+
+/* ==================================================================== */
+/* PUBLICITÉ — Animation de défilement horizontal continu (bandeau)      */
+/* ==================================================================== */
+
+@keyframes publicite-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .publicite-scroll-track {
+    animation: none !important;
+  }
+}
+
+.publicite-scroll-track {
+  display: flex;
+  gap: 1.5rem; /* gap-6 */
+  width: fit-content;
+  will-change: transform;
+  animation: publicite-scroll 30s linear infinite;
+}
+
+.publicite-scroll-track.publicite-scroll-slow {
+  animation-duration: 40s;
+}
+
+.publicite-scroll-track.publicite-scroll-fast {
+  animation-duration: 15s;
+}
+
+.publicite-scroll-track.publicite-scroll-paused,
+.publicite-scroll-track:hover {
+  animation-play-state: paused;
+}
+
+.publicite-scroll-card {
+  flex: 0 0 400px; /* largeur fixe pour calcul précis */
+}
+

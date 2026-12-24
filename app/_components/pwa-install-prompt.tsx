@@ -13,25 +13,30 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
 }
 
+function detectStandalone(): boolean {
+  if (typeof window === "undefined") return false
+  return window.matchMedia("(display-mode: standalone)").matches ||
+    (window.navigator as unknown as StandaloneNavigator).standalone === true
+}
+
+function detectIOS(): boolean {
+  if (typeof window === "undefined") return false
+  const ua = navigator.userAgent
+  return /iPad|iPhone|iPod/.test(ua) && !ua.includes("MSStream")
+}
+
 
 export function PwaInstallPrompt() {
   const [show, setShow] = useState(false);
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isStandalone, setIsStandalone] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isIOS, setIsIOS] = useState(detectIOS);
+  const [isStandalone, setIsStandalone] = useState(detectStandalone);
 
+  // Initialiser le thème du document immédiatement (évite le flash de thème par défaut)
   useEffect(() => {
-    // Détecter installation existante
-    const standalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as unknown as StandaloneNavigator)
-.standalone === true;
-    queueMicrotask(() => setIsStandalone(standalone));
-
-    // Détecter iOS
-    const ua = navigator.userAgent;
-    const ios = /iPad|iPhone|iPod/.test(ua) && !(ua as string).includes("MSStream");
-    setIsIOS(ios);
+    // Détecter installation existante (déjà détecté dans l'initialiseur)
+    // Ne pas afficher si déjà installé
+    if (isStandalone) return;
 
     // Vérifier si "Plus tard" a déjà été choisi
     const later = localStorage.getItem("gaz-pwa-later");
@@ -42,9 +47,6 @@ export function PwaInstallPrompt() {
         return;
       }
     }
-
-    // Ne pas afficher si déjà installé
-    if (standalone) return;
 
     // Événement beforeinstallprompt
     const handleBeforeInstall = (e: Event) => {
@@ -57,7 +59,7 @@ export function PwaInstallPrompt() {
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
     };
-  }, []);
+  }, [isStandalone]);
 
   // Afficher pour iOS après un court délai (si pas de beforeinstallprompt)
   useEffect(() => {
@@ -96,7 +98,7 @@ export function PwaInstallPrompt() {
 
   return (
     <div
-      className="fixed bottom-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md sm:p-6 animate-in fade-in slide-in-from-bottom-4 duration-300"
+      className="fixed inset-x-4 bottom-4 z-50 mx-auto w-auto max-w-md rounded-2xl border border-border bg-card/95 p-5 shadow-xl backdrop-blur-md sm:p-6 animate-in fade-in slide-in-from-bottom-4 duration-300"
       role="dialog"
       aria-label="Installer GazPoints"
     >
@@ -105,9 +107,9 @@ export function PwaInstallPrompt() {
           <Image
             src="/brand/logo.png"
             alt="GazPoints"
-            width={32}
-            height={32}
-            className="h-8 w-8 object-contain"
+            width={24}
+            height={24}
+            className="h-6 w-6 object-contain"
           />
         </div>
         <div className="min-w-0 flex-1">
@@ -115,7 +117,7 @@ export function PwaInstallPrompt() {
             Installez GazPoints sur votre téléphone
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Retrouvez rapidement les points de vente de gaz depuis votre écran d&apos;accueil.
+            Retrouvez rapidement les points de vente de gaz depuis votre écran d’accueil.
           </p>
 
           {isIOS ? (
@@ -123,7 +125,7 @@ export function PwaInstallPrompt() {
               <p className="font-medium text-foreground">Instructions pour iPhone / iPad :</p>
               <ol className="list-decimal list-inside space-y-0.5">
                 <li>Appuyez sur le bouton <Share2 className="inline size-3 mx-0.5" aria-hidden /> <strong>Partager</strong> de Safari.</li>
-                <li>Faites défiler et sélectionnez <strong>« Sur l&apos;écran d&apos;accueil »</strong>.</li>
+                <li>Faites défiler et sélectionnez <strong>« Sur l’écran d’accueil »</strong>.</li>
                 <li>Appuyez sur <strong>« Ajouter »</strong>.</li>
               </ol>
             </div>
@@ -134,7 +136,7 @@ export function PwaInstallPrompt() {
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:translate-y-px"
               >
                 <Download className="size-4" aria-hidden />
-                Installer l&apos;application
+                Installer l’application
               </button>
               <button
                 onClick={handleLater}

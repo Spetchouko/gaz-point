@@ -1,7 +1,7 @@
-"use client"
-
-import { AuthProvider } from "@/lib/auth-context"
+export const metadata = {
+  robots: { index: false, follow: false },
+}
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  return <AuthProvider>{children}</AuthProvider>
+  return <>{children}</>
 }
