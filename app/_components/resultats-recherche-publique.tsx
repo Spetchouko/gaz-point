@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input"
 import { ResultatRechercheCard } from "@/app/_components/cards/resultat-recherche-card"
 import { ResultatAlternativeCard } from "@/app/_components/cards/resultat-alternative-card"
 import DisponibiliteModal from "@/app/_components/disponibilite-modal"
+import { SearchMap } from "@/app/_components/map/SearchMap"
 import { bottleFormats } from "@/lib/gaz"
 import { trackEvent } from "@/lib/analytics"
 import {
@@ -33,6 +34,7 @@ import {
   type SearchResultItem,
   type SearchResponse,
 } from "@/lib/search-service"
+import { useGeolocation } from "@/lib/use-geolocation"
 import {
   CLOSED_OVERLAY,
   closeOverlay,
@@ -302,8 +304,15 @@ export function ResultatsRecherchePublique() {
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined)
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [isSearching, setIsSearching] = useState(false)
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [overlay, setOverlay] = useState<DisponibiliteOverlayState>(CLOSED_OVERLAY)
   const [, startTransition] = useTransition()
+  const {
+    state: geoState,
+    location: geoLocation,
+    request: requestGeo,
+  } = useGeolocation()
   const [pagination, setPagination] = useState<{
     page: number
     pageSize: number
@@ -317,11 +326,41 @@ export function ResultatsRecherchePublique() {
     totalPages: 0,
   })
   const [alternatives, setAlternatives] = useState<Alternative[]>([])
+  const searchAbortRef = useRef<AbortController | null>(null)
 
   const requestKey = useMemo(
-    () => JSON.stringify([brand, format, zone, userLat, userLng, attempt, refresh]),
-    [brand, format, zone, userLat, userLng, attempt, refresh]
+    () =>
+      JSON.stringify([
+        brand,
+        format,
+        zone,
+        userLat,
+        userLng,
+        attempt,
+        refresh,
+        userLocation?.lat,
+        userLocation?.lng,
+      ]),
+    [
+      brand,
+      format,
+      zone,
+      userLat,
+      userLng,
+      attempt,
+      refresh,
+      userLocation?.lat,
+      userLocation?.lng,
+    ]
   )
+
+  // Initialiser la position client depuis les paramètres URL (lat/lng)
+  // quand la page se charge avec des coordonnées.
+  useEffect(() => {
+    if (userLat != null && userLng != null && !userLocation) {
+      setUserLocation({ lat: userLat, lng: userLng })
+    }
+  }, [userLat, userLng, userLocation])
 
   const state: ViewState =
     settledRequestKey === requestKey
@@ -329,12 +368,25 @@ export function ResultatsRecherchePublique() {
       : "loading"
 
   useEffect(() => {
+    // Annuler la requête précédente si une nouvelle recherche est lancée.
+    const previousController = searchAbortRef.current
+    if (previousController) {
+      previousController.abort()
+    }
+    const controller = new AbortController()
+    searchAbortRef.current = controller
+
     let cancelled = false
+    let responseSequencer = 0
+
+    const currentSeq = ++responseSequencer
 
     searchService
-      .searchPublic(criteria, { refresh })
+      .searchPublic(criteria, { refresh, signal: controller.signal })
       .then((response: SearchResponse) => {
-        if (cancelled) return
+        // Ignorer les réponses obsolètes (race condition).
+        if (cancelled || currentSeq !== responseSequencer) return
+        if (controller.signal.aborted) return
         const resultsWithDistance = response.results.map((item) => {
           if (item.distanceKm != null) return item
           return item
@@ -343,6 +395,7 @@ export function ResultatsRecherchePublique() {
         setFetchState(resultsWithDistance.length > 0 ? "results" : "empty")
         setAlternatives(response.alternatives ?? [])
         setSettledRequestKey(requestKey)
+        setIsSearching(false)
         setPagination({
           page: response.page,
           pageSize: response.pageSize,
@@ -357,9 +410,13 @@ export function ResultatsRecherchePublique() {
         })
       })
       .catch((error) => {
-        if (cancelled) return
+        if (cancelled || controller.signal.aborted) return
         if (error instanceof SearchError) {
           const { code, status } = error
+          if (code === "ABORTED") {
+            // Requête annulée par une recherche plus récente : ne rien afficher.
+            return
+          }
           if (code === "NETWORK_ERROR") {
             setFetchState("error")
             setErrorMessage("Impossible de joindre le serveur. Vérifiez votre connexion Internet, puis réessayez.")
@@ -378,15 +435,17 @@ export function ResultatsRecherchePublique() {
           setErrorMessage("Impossible de joindre le serveur. Vérifiez votre connexion Internet, puis réessayez.")
         }
         setSettledRequestKey(requestKey)
+        setIsSearching(false)
       })
 
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [criteria, brand, format, zone, userLat, userLng, attempt, requestKey, refresh])
 
   const handleSearch = useCallback(
-    (nextCriteria: SearchCriteria, manual = false) => {
+    async (nextCriteria: SearchCriteria, manual = false) => {
       trackEvent({
         eventType: "search_performed",
         path: "/recherche-publique",
@@ -398,34 +457,31 @@ export function ResultatsRecherchePublique() {
           lng: nextCriteria.lng ?? null,
         },
       })
-      setFetchState("loading")
       setErrorMessage(undefined)
-      setAlternatives([])
       // Une nouvelle recherche referme la fenêtre et invalide la sélection.
       setOverlay(closeOverlay())
+      setIsSearching(true)
 
-      const targetPath = "/recherche-publique"
-      const nextUrl = searchService.buildResultsUrl(nextCriteria, targetPath)
-
-      // Recherche manuelle (rechargement/retry) : contourner le cache avec refresh=1
+      // Recherche manuelle (clic sur "Rechercher") : demander la géolocalisation
+      // pour inclure les coordonnées et centrer la carte.
       if (manual) {
-        const urlWithRefresh = `${nextUrl}${nextUrl.includes("?") ? "&" : "?"}refresh=1`
-        startTransition(() => {
-          router.replace(urlWithRefresh, { scroll: false })
-        })
-        return
+        const geo = await requestGeo()
+        if (geo) {
+          nextCriteria = {
+            ...nextCriteria,
+            lat: geo.lat,
+            lng: geo.lng,
+          }
+          setUserLocation({ lat: geo.lat, lng: geo.lng })
+        }
       }
 
-      if (nextUrl === searchService.buildResultsUrl(criteria, targetPath)) {
-        setAttempt((value) => value + 1)
-        return
-      }
-
-      startTransition(() => {
-        router.replace(nextUrl, { scroll: false })
-      })
+      // Forcer le re-exécution de l'effet de recherche avec les nouveaux critères.
+      // L'interface reste stable : les résultats précédents sont conservés
+      // jusqu'à l'arrivée de la nouvelle réponse.
+      setAttempt((value) => value + 1)
     },
-    [criteria, router]
+    [criteria, requestGeo]
   )
 
   const handlePageChange = useCallback(
@@ -489,8 +545,34 @@ export function ResultatsRecherchePublique() {
         onSearch={handleSearch}
       />
 
+      {(
+        isSearching ||
+        userLocation != null ||
+        (results.length > 0 && results.some((p) => p.latitude != null))
+      ) && (
+        <section className="space-y-4">
+          <SearchMap
+            userLocation={userLocation}
+            points={results}
+            alternatives={alternatives}
+            selectedId={overlay.disponibiliteId ?? null}
+            onPointSelect={(point) => {
+              if ("disponibiliteId" in point && point.disponibiliteId) {
+                setOverlay((current) => openDetails(current, point.disponibiliteId))
+              }
+              trackEvent({
+                eventType: "search_results_viewed",
+                path: "/recherche-publique",
+              })
+            }}
+            isSearching={isSearching}
+            className="h-[300px] md:h-[420px] w-full rounded-2xl border border-border bg-card shadow-sm"
+          />
+        </section>
+      )}
+
       <section className="space-y-4" aria-live="polite">
-        {state === "loading" && (
+        {state === "loading" && results.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card px-4 py-14 text-center shadow-sm">
             <Search className="size-6 animate-spin text-primary" aria-hidden />
             <p className="text-sm text-muted-foreground">
@@ -543,6 +625,7 @@ export function ResultatsRecherchePublique() {
                   ratingAverage={alt.ratingAverage}
                   ratingCount={alt.ratingCount}
                   badge={alt.badge}
+                  distanceKm={alt.distanceKm ?? null}
                 />
               ))}
             </div>
@@ -577,7 +660,7 @@ export function ResultatsRecherchePublique() {
           </div>
         )}
 
-        {state === "results" && (
+        {(state === "results" || (state === "loading" && results.length > 0)) && (
           <>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
               <h1 className="font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
@@ -595,24 +678,40 @@ export function ResultatsRecherchePublique() {
               )}
             </div>
             <div className="resultats-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-4 xl:gap-4">
-              {results.map((point) => (
-                <ResultatRechercheCard
-                  key={point.id}
-                  id={point.id}
-                  name={point.name}
-                  district={point.district}
-                  address={point.address}
-                  brand={point.brand}
-                  format={point.format}
-                  status={point.status}
-                  disponibiliteId={point.disponibiliteId}
-                  ratingAverage={point.ratingAverage}
+              {results.map((point) => {
+                const handleItineraire = () => {
+                  const query = [point.name, point.address, point.district]
+                    .filter(Boolean)
+                    .join(", ")
+                    .trim()
+                  if (!query) return
+                  window.open(
+                    `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
+                return (
+                  <ResultatRechercheCard
+                    key={point.id}
+                    id={point.id}
+                    name={point.name}
+                    district={point.district}
+                    address={point.address}
+                    brand={point.brand}
+                    format={point.format}
+                    status={point.status}
+                    disponibiliteId={point.disponibiliteId}
+                    ratingAverage={point.ratingAverage}
                   ratingCount={point.ratingCount}
                   badge={point.badge}
-                  onVoirDisponibilite={() => handleOpenDetails(point)}
-                  onReserver={() => handleOpenReservation(point)}
-                />
-              ))}
+                  distanceKm={point.distanceKm ?? null}
+                    onVoirDisponibilite={() => handleOpenDetails(point)}
+                    onReserver={() => handleOpenReservation(point)}
+                    onItineraire={handleItineraire}
+                  />
+                )
+              })}
             </div>
             {/* Pagination */}
             {pagination.totalPages > 1 && (

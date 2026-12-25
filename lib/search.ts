@@ -129,6 +129,8 @@ export interface SearchResult {
   deliveryFeePoint: number | null
   exchangeEnabled: boolean
   gasSaleEnabled: boolean
+  latitude: number | null
+  longitude: number | null
 }
 
 /**

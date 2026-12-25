@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { Info, MapPin, Package, RotateCcw, Truck, Star } from "lucide-react"
+import { Info, MapPin, Package, RotateCcw, Truck, Star, Navigation } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -30,12 +30,18 @@ export type ResultatRechercheCardProps = {
   hasExchange?: boolean
   hasGasSale?: boolean
   deliveryFee?: number | null
+  /** Distance à vol d'oiseau depuis la position du client, en km. */
+  distanceKm?: number | null
+  /** Quand true, la carte surligne ce point (marqueur cliqué). */
+  isHighlighted?: boolean
   // Rating fields
   ratingAverage?: number | null
   ratingCount?: number
   badge?: "none" | "evalue" | "recommande" | "excellent"
   onReserver?: () => void
   onVoirDisponibilite?: () => void
+  /** Ouvrir un itinéraire vers ce point. */
+  onItineraire?: () => void
   className?: string
 }
 
@@ -63,11 +69,14 @@ export function ResultatRechercheCard({
   hasExchange = false,
   hasGasSale = false,
   deliveryFee = null,
+  distanceKm = null,
+  isHighlighted = false,
   ratingAverage,
   ratingCount,
   badge,
   onReserver,
   onVoirDisponibilite,
+  onItineraire,
   className,
 }: ResultatRechercheCardProps) {
   const router = useRouter()
@@ -88,6 +97,9 @@ export function ResultatRechercheCard({
     .join(" — ")
 
   const handleCardClick = () => {
+    // Pas de détail à ouvrir quand il n'y a pas de disponibilité confirmée
+    // (point présentant uniquement des services de remplacement).
+    if (!disponibiliteId) return
     if (onVoirDisponibilite) {
       onVoirDisponibilite()
     } else {
@@ -113,72 +125,93 @@ export function ResultatRechercheCard({
     }
   }
 
-  // Contenu du bas de la carte : boutons si dispo, sinon liste des services
-  const bottomContent =
-    disponibiliteId ? (
-      <div className="grid grid-cols-2 gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
-          onClick={(event) => {
-            event.stopPropagation()
-            handleCardClick()
-          }}
-        >
-          Voir disponibilité
-        </Button>
-        {isOwnPoint ? (
-          <div className="flex items-center justify-center rounded-lg border border-border bg-muted/50 px-2 text-xs text-muted-foreground">
-            <Info className="size-3" aria-hidden />
-            <span className="whitespace-nowrap">Réservation interdite</span>
-          </div>
-        ) : (
+  // Contenu du bas de la carte : boutons si dispo, et toujours les services proposés
+  const bottomContent = (
+    <div className="space-y-2">
+      {disponibiliteId ? (
+        <div className="grid gap-2">
           <Button
             type="button"
+            variant="outline"
             size="sm"
             className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
-            onClick={handleReserverClick}
+            onClick={(event) => {
+              event.stopPropagation()
+              handleCardClick()
+            }}
           >
-            Réserver
+            Voir disponibilité
           </Button>
-        )}
-      </div>
-    ) : (
-      <div className="space-y-2">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Services proposés
-        </p>
-        <div className="space-y-1">
-          {hasDelivery && (
-            <p className="text-xs flex items-center gap-1.5 text-foreground">
-              <Truck className="size-3.5 shrink-0 text-primary" /> Livraison à domicile
-              {deliveryFee != null && deliveryFee > 0 && (
-                <span className="ml-2 text-xs font-semibold text-primary">
-                  · {formatPrice(deliveryFee)} FCFA
-                </span>
-              )}
-            </p>
+          {isOwnPoint ? (
+            <div className="flex items-center justify-center rounded-lg border border-border bg-muted/50 px-2 text-xs text-muted-foreground">
+              <Info className="size-3" aria-hidden />
+              <span className="whitespace-nowrap">Réservation interdite</span>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
+              onClick={handleReserverClick}
+            >
+              Réserver
+            </Button>
           )}
-          {hasExchange && (
-            <p className="text-xs flex items-center gap-1.5 text-foreground">
-              <RotateCcw className="size-3.5 shrink-0 text-primary" /> Échange de bouteille
-            </p>
-          )}
-          {hasGasSale && (
-            <p className="text-xs flex items-center gap-1.5 text-foreground">
-              <Package className="size-3.5 shrink-0 text-primary" /> Vente de bouteille chargée
-            </p>
-          )}
-          {!hasDelivery && !hasExchange && !hasGasSale && (
-            <p className="text-xs text-muted-foreground italic">
-              Aucun service renseigné
-            </p>
+          {onItineraire && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-10 w-full min-w-0 px-2 text-center text-xs leading-tight"
+              onClick={(event) => {
+                event.stopPropagation()
+                onItineraire()
+              }}
+            >
+              <Navigation className="size-3.5 mr-1" aria-hidden />
+              Itinéraire
+            </Button>
           )}
         </div>
-      </div>
-    )
+      ) : null}
+
+      {(hasDelivery || hasExchange || hasGasSale) && (
+        <div className="space-y-1">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Services proposés
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {hasDelivery && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50 px-2 py-1 text-xs text-emerald-700 font-medium">
+                <Truck className="size-3.5 shrink-0" /> Livraison
+                {deliveryFee != null && deliveryFee > 0 && (
+                  <span className="ml-1 text-xs font-semibold text-emerald-600">
+                    · {formatPrice(deliveryFee)} FCFA
+                  </span>
+                )}
+              </span>
+            )}
+            {hasExchange && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-100 bg-amber-50 px-2 py-1 text-xs text-amber-700 font-medium">
+                <RotateCcw className="size-3.5 shrink-0" /> Échange
+              </span>
+            )}
+            {hasGasSale && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50 px-2 py-1 text-xs text-emerald-700 font-medium">
+                <Package className="size-3.5 shrink-0" /> Gaz complet
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!disponibiliteId && !(hasDelivery || hasExchange || hasGasSale) && (
+        <p className="text-xs text-muted-foreground italic">
+          Aucun service renseigné
+        </p>
+      )}
+    </div>
+  )
 
   return (
     <Card
@@ -187,7 +220,8 @@ export function ResultatRechercheCard({
       tabIndex={0}
       aria-label={`Voir la disponibilité de ${name}`}
       className={cn(
-        "border border-border rounded-xl bg-card shadow-sm hover:shadow-md transition-all duration-200 group cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "border rounded-xl bg-card shadow-sm hover:shadow-md transition-all duration-200 group cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isHighlighted && "ring-2 ring-primary/60 border-primary bg-green-50",
         className,
       )}
       onClick={handleCardClick}
@@ -244,6 +278,11 @@ export function ResultatRechercheCard({
           <span className="min-w-0 truncate">
             {localisation || "Localisation non renseignée"}
           </span>
+          {distanceKm != null && (
+            <span className="ml-2 font-medium text-foreground">
+              {distanceKm < 1 ? "< 1 km" : `${distanceKm} km`}
+            </span>
+          )}
         </div>
 
         <Separator className="my-0.5" />

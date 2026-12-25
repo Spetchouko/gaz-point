@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, desc, ilike, inArray, or, eq, sql, count, isNotNull, isNull, gt } from "drizzle-orm"
+import { and, desc, ilike, inArray, notInArray, or, eq, sql, count, isNotNull, isNull, gt } from "drizzle-orm"
 import type { SQL } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { db } from "@/db"
@@ -7,6 +7,7 @@ import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
 import { gasBrandMatches } from "@/lib/gas-brands"
+import { calculateDistanceKm } from "@/lib/distance"
 import { auth } from "@/lib/auth"
 import {
   AD_ATTRIBUTION_COOKIE,
@@ -17,6 +18,10 @@ import { RateLimiter } from "@/lib/rate-limit"
 
 /** Rate limiter recherche : 30 requêtes par minute par IP. */
 const searchRateLimiter = RateLimiter.ipOnly(30, 60_000)
+
+// Rayon de recherche par défaut et rayon maximal d'élargissement (en mètres).
+const DEFAULT_RADIUS_METERS = 3000
+const MAX_EXPANDED_RADIUS_METERS = 20_000
 
 type SearchResult = {
   id: string
@@ -45,6 +50,8 @@ type SearchResult = {
   hasGasSale: boolean
   deliveryFee: number | null
   distanceKm: number | null
+  latitude: number | null
+  longitude: number | null
   // Rating fields
   ratingAverage: number | null // stored as x100 (e.g., 450 = 4.5)
   ratingCount: number
@@ -74,7 +81,8 @@ async function fetchPointsWithFallback(
   offset: number,
   hasGeolocation: boolean,
   userLat: number | null,
-  userLng: number | null
+  userLng: number | null,
+  radiusMeters: number | null,
 ) {
   // 1. D'abord, récupérer les points actifs avec LIMIT (pagination côté SQL)
   const allPoints = (await db
@@ -84,6 +92,8 @@ async function fetchPointsWithFallback(
       district: pointDeVente.district,
       address: pointDeVente.address,
       phone: pointDeVente.phone,
+      latitude: pointDeVente.latitude,
+      longitude: pointDeVente.longitude,
       brands: pointDeVente.brands,
       formats: pointDeVente.formats,
       deliveryEnabled: pointDeVente.deliveryEnabled,
@@ -109,6 +119,8 @@ async function fetchPointsWithFallback(
     district: string | null
     address: string | null
     phone: string | null
+    latitude: number | null
+    longitude: number | null
     brands: string[] | null
     formats: string[] | null
     deliveryEnabled: boolean
@@ -236,6 +248,8 @@ async function fetchPointsWithFallback(
       hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
       deliveryFee: point.deliveryEnabled ? point.deliveryFee : report.price ?? null,
       distanceKm: null,
+      latitude: point.latitude ?? null,
+      longitude: point.longitude ?? null,
       // Rating fields
       ratingAverage: point.ratingAverage ?? null,
       ratingCount: point.ratingCount ?? 0,
@@ -279,6 +293,8 @@ async function fetchPointsWithFallback(
         hasGasSale: Boolean(point.gasSaleEnabled),
         deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
         distanceKm: null,
+        latitude: point.latitude ?? null,
+        longitude: point.longitude ?? null,
         // Rating fields
         ratingAverage: point.ratingAverage ?? null,
         ratingCount: point.ratingCount ?? 0,
@@ -324,6 +340,8 @@ async function fetchPointsWithFallback(
         hasGasSale: Boolean(point.gasSaleEnabled),
         deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
         distanceKm: null,
+        latitude: point.latitude ?? null,
+        longitude: point.longitude ?? null,
         // Rating fields
         ratingAverage: point.ratingAverage ?? null,
         ratingCount: point.ratingCount ?? 0,
@@ -332,10 +350,47 @@ async function fetchPointsWithFallback(
     }
   }
 
+  // Calculer les distances à vol d'oiseau si géolocalisation disponible
+  if (hasGeolocation && userLat != null && userLng != null) {
+    for (const result of results) {
+      if (result.latitude != null && result.longitude != null) {
+        result.distanceKm = calculateDistanceKm(
+          userLat,
+          userLng,
+          result.latitude,
+          result.longitude,
+        )
+      }
+    }
+  }
+
   // Trier par distance si géolocalisation
   const hasDistances = results.some((r) => r.distanceKm != null)
   if (hasGeolocation && hasDistances) {
     results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity))
+  }
+
+  // Filtrer géographiquement côté serveur selon le rayon de recherche.
+  let radiusUsed = radiusMeters ?? DEFAULT_RADIUS_METERS
+  let beyondRadiusCount = 0
+  if (hasGeolocation && radiusMeters != null) {
+    const radiusKm = (radiusMeters ?? DEFAULT_RADIUS_METERS) / 1000
+    const withinRadius = results.filter(
+      (r) => r.distanceKm == null || r.distanceKm <= radiusKm,
+    )
+    beyondRadiusCount = results.length - withinRadius.length
+    if (withinRadius.length === 0 && (radiusMeters ?? DEFAULT_RADIUS_METERS) < MAX_EXPANDED_RADIUS_METERS) {
+      const expanded = results.filter(
+        (r) => r.distanceKm == null || r.distanceKm <= MAX_EXPANDED_RADIUS_METERS / 1000,
+      )
+      if (expanded.length > 0) {
+        radiusUsed = MAX_EXPANDED_RADIUS_METERS
+        beyondRadiusCount = results.length - expanded.length
+        results.splice(0, results.length, ...expanded)
+      }
+    } else {
+      results.splice(0, results.length, ...withinRadius)
+    }
   }
 
   // Pour la pagination : si on a utilisé le fallback, le totalCount = nombre de points fallback
@@ -349,6 +404,8 @@ async function fetchPointsWithFallback(
     totalCount: effectiveTotalCount,
     totalPages: effectiveTotalPages,
     usedFallback,
+    radiusUsed,
+    beyondRadiusCount,
   }
 }
 
@@ -367,6 +424,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Authentification requise" }, { status: 401 })
   }
 
+  // Exclure les propres points de vente du vendeur connecté.
+  // L'identité est résolue côté serveur à partir de la session authentifiée,
+  // jamais à partir d'un identifiant transmis par le navigateur.
+  let vendorPointIds: string[] = []
+  if (session.user.role === "vendor") {
+    const vendorPoints = await db
+      .select({ id: pointDeVente.id })
+      .from(pointDeVente)
+      .where(eq(pointDeVente.vendorId, session.user.id))
+    vendorPointIds = vendorPoints.map((p) => p.id)
+  }
+
   const { searchParams } = new URL(request.url)
   const brand = searchParams.get("brand")?.trim() || null
   const format = searchParams.get("format")?.trim() || null
@@ -376,6 +445,10 @@ export async function GET(request: NextRequest) {
   const userLat = latParam ? Number(latParam) : null
   const userLng = lngParam ? Number(lngParam) : null
   const hasGeolocation = userLat != null && userLng != null && !Number.isNaN(userLat) && !Number.isNaN(userLng)
+  // Rayon de recherche initial en mètres (défaut 3 km), configurable par le client.
+  const radiusParam = searchParams.get("radius")
+  const radiusMeters = radiusParam ? Number.parseInt(radiusParam, 10) : null
+  const effectiveRadius = radiusMeters ?? DEFAULT_RADIUS_METERS
 
   // Pagination params - increased default pageSize to 50 for better UX
   const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10))
@@ -408,7 +481,21 @@ export async function GET(request: NextRequest) {
   // Build cache key from search criteria
   // Le contexte fait partie de la clé : la recherche authentifiée et la
   // recherche publique n'ont pas les mêmes filtres ni le même TTL.
-  const cacheKey = cacheKeys.search({ scope: "auth", brand, format, zone, lat: userLat, lng: userLng, page, pageSize })
+  // L'identité vendeur est incluse pour isoler le cache : les résultats
+  // excluent les propres points du vendeur, ils ne doivent donc pas être
+  // partagés entre vendeurs.
+  const cacheKey = cacheKeys.search({
+    scope: "auth",
+    brand,
+    format,
+    zone,
+    lat: userLat,
+    lng: userLng,
+    page,
+    pageSize,
+    radius: effectiveRadius,
+    vendorId: session.user.role === "vendor" ? session.user.id : undefined,
+  })
 
   // Try cache (short TTL for availability data)
   const cached = serverCache.get<Record<string, unknown>>(cacheKey)
@@ -430,7 +517,19 @@ export async function GET(request: NextRequest) {
       if (zoneCondition) pointConditions.push(zoneCondition)
     }
 
-    const { results, totalCount, totalPages, usedFallback } = await fetchPointsWithFallback(
+    // Exclure les propres points de vente du vendeur connecté (côté serveur).
+    if (vendorPointIds.length > 0) {
+      pointConditions.push(notInArray(pointDeVente.id, vendorPointIds))
+    }
+
+    const {
+      results,
+      totalCount,
+      totalPages,
+      usedFallback,
+      radiusUsed,
+      beyondRadiusCount,
+    } = await fetchPointsWithFallback(
       pointConditions,
       brand,
       format,
@@ -440,7 +539,8 @@ export async function GET(request: NextRequest) {
       offset,
       hasGeolocation,
       userLat,
-      userLng
+      userLng,
+      effectiveRadius
     )
 
     if (request.cookies.get(AD_ATTRIBUTION_COOKIE)) {
@@ -461,6 +561,8 @@ export async function GET(request: NextRequest) {
         .map((r) => r.disponibiliteId)
         .filter((id): id is string => Boolean(id)),
       usedFallback,
+      radiusUsed,
+      beyondRadiusCount,
     }
 
     // Cache for 30 seconds (short TTL for availability freshness) with tags for invalidation

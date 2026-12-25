@@ -21,6 +21,7 @@ import { GasBrandAutocomplete } from "@/app/_components/gas-brand-autocomplete"
 import { Input } from "@/components/ui/input"
 import { ResultatRechercheCard } from "@/app/_components/cards/resultat-recherche-card"
 import DisponibiliteModal from "@/app/_components/disponibilite-modal"
+import { SearchMap } from "@/app/_components/map/SearchMap"
 import { bottleFormats } from "@/lib/gaz"
 import { useSafeSession } from "@/lib/auth-session"
 import { trackEvent } from "@/lib/analytics"
@@ -32,7 +33,7 @@ import {
   type SearchResultItem,
   type SearchResponse,
 } from "@/lib/search-service"
-import { RESULTS_PATH } from "@/lib/auth-routing"
+import { useGeolocation } from "@/lib/use-geolocation"
 import {
   CLOSED_OVERLAY,
   closeOverlay,
@@ -306,8 +307,15 @@ export function ResultatsRecherche() {
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined)
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [isSearching, setIsSearching] = useState(false)
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [overlay, setOverlay] = useState<DisponibiliteOverlayState>(CLOSED_OVERLAY)
   const [, startTransition] = useTransition()
+  const {
+    state: geoState,
+    location: geoLocation,
+    request: requestGeo,
+  } = useGeolocation()
   const [pagination, setPagination] = useState<{
     page: number
     pageSize: number
@@ -322,9 +330,35 @@ export function ResultatsRecherche() {
   })
 
   const requestKey = useMemo(
-    () => JSON.stringify([brand, format, zone, userLat, userLng, attempt]),
-    [brand, format, zone, userLat, userLng, attempt]
+    () =>
+      JSON.stringify([
+        brand,
+        format,
+        zone,
+        userLat,
+        userLng,
+        attempt,
+        userLocation?.lat,
+        userLocation?.lng,
+      ]),
+    [
+      brand,
+      format,
+      zone,
+      userLat,
+      userLng,
+      attempt,
+      userLocation?.lat,
+      userLocation?.lng,
+    ]
   )
+
+  // Initialiser la position client depuis les paramètres URL (lat/lng)
+  useEffect(() => {
+    if (userLat != null && userLng != null && !userLocation) {
+      setUserLocation({ lat: userLat, lng: userLng })
+    }
+  }, [userLat, userLng, userLocation])
 
   const state: ViewState =
     !isPending && !userId
@@ -349,6 +383,7 @@ export function ResultatsRecherche() {
         setResults(resultsWithDistance)
         setFetchState(resultsWithDistance.length > 0 ? "results" : "empty")
         setSettledRequestKey(requestKey)
+        setIsSearching(false)
         setPagination({
           page: response.page,
           pageSize: response.pageSize,
@@ -387,6 +422,7 @@ export function ResultatsRecherche() {
           setErrorMessage("Impossible de joindre le serveur. Vérifiez votre connexion Internet, puis réessayez.")
         }
         setSettledRequestKey(requestKey)
+        setIsSearching(false)
       })
 
     return () => {
@@ -394,11 +430,13 @@ export function ResultatsRecherche() {
     }
   }, [criteria, brand, format, zone, userLat, userLng, isPending, userId, attempt, requestKey])
 
+  const pathname = usePathname()
+
   const handleSearch = useCallback(
-    (nextCriteria: SearchCriteria) => {
+    async (nextCriteria: SearchCriteria) => {
       trackEvent({
         eventType: "search_performed",
-        path: "/resultats-recherche",
+        path: pathname,
         metadata: {
           brand: nextCriteria.brand ?? "",
           format: nextCriteria.format ?? "",
@@ -411,11 +449,28 @@ export function ResultatsRecherche() {
       setErrorMessage(undefined)
       // Une nouvelle recherche referme la fenêtre et invalide la sélection.
       setOverlay(closeOverlay())
+      setIsSearching(true)
 
-      const targetPath = RESULTS_PATH
+      // On reste sur le chemin de tableau de bord courant (client, vendeur,
+      // admin, collaborateur) au lieu de basculer vers le chemin canonique
+      // /resultats-recherche qui redirigerait les non-clients vers l'accueil.
+      const targetPath = pathname
+
+      // Demander la géolocalisation pour inclure les coordonnées dans l'URL
+      const geo = await requestGeo()
+      if (geo) {
+        nextCriteria = {
+          ...nextCriteria,
+          lat: geo.lat,
+          lng: geo.lng,
+        }
+        setUserLocation({ lat: geo.lat, lng: geo.lng })
+      }
+
       const nextUrl = searchService.buildResultsUrl(nextCriteria, targetPath)
       if (nextUrl === searchService.buildResultsUrl(criteria, targetPath)) {
         setAttempt((value) => value + 1)
+        setIsSearching(false)
         return
       }
 
@@ -423,13 +478,15 @@ export function ResultatsRecherche() {
         router.replace(nextUrl, { scroll: false })
       })
     },
-    [criteria, router]
+    [criteria, router, requestGeo, pathname]
   )
 
   const handlePageChange = useCallback(
     (newPage: number) => {
       if (newPage < 1 || newPage > pagination.totalPages) return
-      const targetPath = RESULTS_PATH
+      // Rester sur le chemin de tableau de bord courant au lieu de basculer
+      // vers /resultats-recherche (canonique, réservé aux clients).
+      const targetPath = pathname
       const nextUrl = `${targetPath}?${new URLSearchParams({
         ...Object.fromEntries(new URLSearchParams(window.location.search)),
         page: String(newPage),
@@ -438,7 +495,7 @@ export function ResultatsRecherche() {
         router.replace(nextUrl, { scroll: false })
       })
     },
-    [pagination.totalPages, router]
+    [pagination.totalPages, router, pathname]
   )
 
   // Une seule fenêtre superposée : l'état partagé porte la disponibilité
@@ -488,6 +545,32 @@ export function ResultatsRecherche() {
         isSubmitting={state === "loading"}
         onSearch={handleSearch}
       />
+
+      {(
+        isSearching ||
+        userLocation != null ||
+        (results.length > 0 && results.some((p) => p.latitude != null))
+      ) && (
+        <section className="space-y-4">
+          <SearchMap
+            userLocation={userLocation}
+            points={results}
+            alternatives={[]}
+            selectedId={overlay.disponibiliteId ?? null}
+            onPointSelect={(point) => {
+              if ("disponibiliteId" in point && point.disponibiliteId) {
+                setOverlay((current) => openDetails(current, point.disponibiliteId))
+              }
+              trackEvent({
+                eventType: "search_results_viewed",
+                path: "/resultats-recherche",
+              })
+            }}
+            isSearching={isSearching}
+            className="h-[300px] md:h-[420px] w-full rounded-2xl border border-border bg-card shadow-sm"
+          />
+        </section>
+      )}
 
       <section className="space-y-4" aria-live="polite">
         {state === "auth" && (
@@ -586,6 +669,18 @@ export function ResultatsRecherche() {
                   session?.user?.role === "vendor" &&
                   session?.user?.id !== null &&
                   session?.user.id === point.vendorId
+                const handleItineraire = () => {
+                  const query = [point.name, point.address, point.district]
+                    .filter(Boolean)
+                    .join(", ")
+                    .trim()
+                  if (!query) return
+                  window.open(
+                    `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
                 return (
                   <ResultatRechercheCard
                     key={point.id}
@@ -602,8 +697,10 @@ export function ResultatsRecherche() {
                     ratingAverage={point.ratingAverage}
                     ratingCount={point.ratingCount}
                     badge={point.badge}
+                    distanceKm={point.distanceKm ?? null}
                     onVoirDisponibilite={() => handleOpenDetails(point)}
                     onReserver={() => handleOpenReservation(point)}
+                    onItineraire={handleItineraire}
                   />
                 )
               })}

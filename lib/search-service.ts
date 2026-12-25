@@ -38,6 +38,8 @@ export type SearchResultItem = {
   hasGasSale: boolean
   deliveryFee: number | null
   distanceKm: number | null
+  latitude: number | null
+  longitude: number | null
   // Rating fields
   ratingAverage?: number | null
   ratingCount?: number
@@ -60,6 +62,8 @@ export type Alternative = {
   phone: string | null
   services: AlternativeService[]
   distanceKm: number | null
+  latitude: number | null
+  longitude: number | null
   ratingAverage: number | null
   ratingCount: number
   badge: "none" | "evalue" | "recommande" | "excellent"
@@ -446,6 +450,14 @@ export class SearchService {
               a.distanceKm != null && !Number.isNaN(Number(a.distanceKm))
                 ? Number(a.distanceKm)
                 : null,
+            latitude:
+              a.latitude != null && !Number.isNaN(Number(a.latitude))
+                ? Number(a.latitude)
+                : null,
+            longitude:
+              a.longitude != null && !Number.isNaN(Number(a.longitude))
+                ? Number(a.longitude)
+                : null,
             ratingAverage:
               typeof a.ratingAverage === "number"
                 ? a.ratingAverage
@@ -524,6 +536,14 @@ export class SearchService {
       distanceKm:
         raw.distanceKm != null && !Number.isNaN(Number(raw.distanceKm))
           ? Number(raw.distanceKm)
+          : null,
+      latitude:
+        raw.latitude != null && !Number.isNaN(Number(raw.latitude))
+          ? Number(raw.latitude)
+          : null,
+      longitude:
+        raw.longitude != null && !Number.isNaN(Number(raw.longitude))
+          ? Number(raw.longitude)
           : null,
       ratingAverage: null,
       ratingCount: 0,

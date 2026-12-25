@@ -895,7 +895,7 @@ function ReservationsPageContent() {
         open={!!detailReservation}
         onOpenChange={(open) => !open && setDetailReservation(null)}
       >
-        <DialogContent className="max-w-xs sm:max-w-lg">
+        <DialogContent className="max-w-xs sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Détails de la réservation</DialogTitle>
             <DialogDescription>

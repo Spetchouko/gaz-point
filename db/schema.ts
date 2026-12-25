@@ -8,6 +8,7 @@ import {
   integer,
   uniqueIndex,
   jsonb,
+  doublePrecision,
 } from "drizzle-orm/pg-core";
 import type { VendorInventoryEntry } from "@/lib/vendor-types";
 
@@ -114,6 +115,9 @@ export const pointDeVente = pgTable(
     district: text("district").notNull(),
     address: text("address").notNull(),
     phone: text("phone"),
+    // Coordonnées géographiques du point de vente (optionnelles).
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
     brands: text("brands").array(),
     formats: text("formats").array(),
     // Services configuration

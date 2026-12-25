@@ -15,6 +15,8 @@ export type ResultatAlternativeCardProps = {
   address: string | null
   phone: string | null
   services: Alternative["services"]
+  /** Distance à vol d'oiseau depuis la position du client, en km. */
+  distanceKm?: number | null
   ratingAverage: number | null
   ratingCount: number
   badge: "none" | "evalue" | "recommande" | "excellent"
@@ -41,6 +43,7 @@ export function ResultatAlternativeCard({
   address,
   phone,
   services,
+  distanceKm = null,
   ratingAverage,
   ratingCount,
   className,
@@ -123,6 +126,11 @@ export function ResultatAlternativeCard({
           <span className="min-w-0 truncate">
             {localisation || "Localisation non renseignée"}
           </span>
+          {distanceKm != null && (
+            <span className="ml-2 font-medium text-foreground">
+              {distanceKm < 1 ? "< 1 km" : `${distanceKm} km`}
+            </span>
+          )}
         </div>
 
         <div className="border-t border-border pt-2.5" />
