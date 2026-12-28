@@ -206,25 +206,16 @@ export function DepotDetail({
             description="Données enregistrées pour cet établissement."
             className="lg:col-span-2"
             contentClassName="p-4"
-            actions={
-              <>
-                <Button
-                  size="sm"
-                  render={<Link prefetch={false} href={editHref} />}
-                >
-                  Modifier le point de vente
-                </Button>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => setDeleteOpen(true)}
-                >
-                  <Trash2 className="size-4 mr-1.5" aria-hidden />
-                  Supprimer
-                </Button>
-              </>
-            }
           >
+            <div className="mb-4">
+              <Button
+                size="sm"
+                render={<Link prefetch={false} href={editHref} />}
+                className="w-full sm:w-auto"
+              >
+                Modifier le point de vente
+              </Button>
+            </div>
             <dl>
               <InfoRow label="Nom">{depot.name}</InfoRow>
               <InfoRow label="Quartier / ville">{depot.district}</InfoRow>
@@ -325,6 +316,31 @@ export function DepotDetail({
               Aucun service n&apos;est activé pour ce point de vente.
             </p>
           )}
+        </VendorSectionCard>
+
+        {/* Zone de danger : suppression isolée en bas du formulaire */}
+        <VendorSectionCard
+          title="Zone de danger"
+          description="Les actions de cette section sont irréversibles."
+          className="border-destructive/20 bg-destructive/5"
+          contentClassName="p-4"
+        >
+          <div className="mb-4">
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => setDeleteOpen(true)}
+              className="w-full sm:w-auto"
+            >
+              <Trash2 className="size-4 mr-1.5" aria-hidden />
+              Supprimer le point de vente
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            La suppression d’un point de vente est définitive. Les données
+            associées (services, disponibilités, notations) seront également
+            supprimées.
+          </p>
         </VendorSectionCard>
 
       </div>

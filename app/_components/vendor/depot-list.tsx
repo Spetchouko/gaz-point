@@ -131,8 +131,11 @@ export function DepotList({ initialDepots }: DepotListProps) {
         const payload = (await response.json().catch(() => null)) as { error?: string } | null
         throw new Error(payload?.error || "Erreur lors de la mise à jour")
       }
-      const data = await response.json()
-      const updated = data.point as VendorDepotDto
+      const data = (await response.json()) as { point?: VendorDepotDto }
+      const updated = data.point
+      if (!updated) {
+        throw new Error("Le point de vente mis à jour est introuvable dans la réponse.")
+      }
       setDepots((prev) => prev.map((d) => (d.id === id ? updated : d)))
       setEditingId(null)
       toast.success("Point de vente mis à jour")

@@ -6,7 +6,7 @@ import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
-import { gasBrandMatches } from "@/lib/gas-brands"
+import { gasBrandMatches, gasFormatVariations, resolveOfficialGasBrand } from "@/lib/gas-brands"
 import { calculateDistanceKm } from "@/lib/distance"
 import { auth } from "@/lib/auth"
 import {
@@ -14,6 +14,7 @@ import {
   recordConversionFromRequest,
 } from "@/lib/publicite-attribution"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
+import { getActiveVendorIds } from "@/lib/vendor-access"
 import { RateLimiter } from "@/lib/rate-limit"
 
 /** Rate limiter recherche : 30 requêtes par minute par IP. */
@@ -83,8 +84,11 @@ async function fetchPointsWithFallback(
   userLat: number | null,
   userLng: number | null,
   radiusMeters: number | null,
+  activeVendorIds: Set<string>,
 ) {
-  // 1. D'abord, récupérer les points actifs avec LIMIT (pagination côté SQL)
+  // 1. D'abord, récupérer les points actifs (pas de limite côté SQL : toutes
+  // les disponibilités doivent pouvoir être trouvées, indépendamment de la
+  // pagination des résultats).
   const allPoints = (await db
     .select({
       id: pointDeVente.id,
@@ -108,12 +112,9 @@ async function fetchPointsWithFallback(
     })
     .from(pointDeVente)
     .where(
-      and(
-        pointConditions.length > 0 ? and(...pointConditions) : undefined,
-        eq(pointDeVente.isActive, true)
-      )
+      and(...pointConditions)
     )
-    .limit(pageSize)) as unknown as Array<{
+) as unknown as Array<{
     id: string
     name: string
     district: string | null
@@ -143,15 +144,39 @@ async function fetchPointsWithFallback(
   // 2. Construire les conditions pour les disponibilités
   const dispoConditions: SQL[] = [inArray(disponibilite.pointId, pointIds)]
 
-  if (brand) {
-    dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
-  }
-  if (format) {
-    dispoConditions.push(eq(disponibilite.format, format))
+  // Seuls les vendeurs ayant un accès actif (abonnement ou promotion) et un
+  // compte non suspendu peuvent voir leurs disponibilités publiées.
+  if (activeVendorIds.size > 0) {
+    dispoConditions.push(inArray(disponibilite.vendorId, [...activeVendorIds]))
+  } else {
+    // Aucun vendeur éligible : aucune disponibilité ne doit être affichée.
+    dispoConditions.push(sql`1 = 0`)
   }
 
-  // Afficher toutes les disponibilités du point de vente (tous statuts),
-  // seules les disponibilités expirées sont exclues.
+  // Ne montrer que les disponibilités actives et non expirées
+  dispoConditions.push(eq(disponibilite.status, "disponible"))
+
+  if (brand) {
+    const officialBrand = resolveOfficialGasBrand(brand)
+    if (officialBrand && officialBrand !== brand) {
+      dispoConditions.push(
+        or(
+          ilike(disponibilite.brand, `%${brand}%`),
+          ilike(disponibilite.brand, `%${officialBrand}%`),
+        ) as SQL
+      )
+    } else {
+      dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
+    }
+  }
+  if (format) {
+    const formatVariants = gasFormatVariations(format)
+    if (formatVariants.length > 0) {
+      dispoConditions.push(inArray(disponibilite.format, formatVariants))
+    }
+  }
+
+  // Exclure les disponibilités expirées
   const notExpired = or(
     isNull(disponibilite.expiresAt),
     gt(disponibilite.expiresAt, new Date())
@@ -214,6 +239,8 @@ async function fetchPointsWithFallback(
   for (const report of reports) {
     const point = pointById.get(report.pointId)
     if (!point) continue
+
+    if (brand && !gasBrandMatches(report.brand, brand)) continue
 
     const expired = report.expiresAt != null && new Date(report.expiresAt).getTime() < now.getTime()
     if (expired) continue
@@ -398,9 +425,15 @@ async function fetchPointsWithFallback(
   const effectiveTotalCount = usedFallback ? results.length : totalCount
   const effectiveTotalPages = Math.ceil(effectiveTotalCount / pageSize)
 
+  // Construire la liste des alternatives (points sans dispo mais avec services)
+  const alternatives = usedFallback
+    ? results.filter((r) => !r.disponibiliteId)
+    : []
+
   return {
     points: allPoints,
     results,
+    alternatives,
     totalCount: effectiveTotalCount,
     totalPages: effectiveTotalPages,
     usedFallback,
@@ -450,9 +483,9 @@ export async function GET(request: NextRequest) {
   const radiusMeters = radiusParam ? Number.parseInt(radiusParam, 10) : null
   const effectiveRadius = radiusMeters ?? DEFAULT_RADIUS_METERS
 
-  // Pagination params - increased default pageSize to 50 for better UX
+  // Pagination params - default pageSize 10 pour une présentation CRM claire
   const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10))
-  const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "50", 10)))
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "10", 10)))
   const offset = (page - 1) * pageSize
 
   // Enregistrer TOUTES les recherches (y compris sans filtres) dans l'historique
@@ -507,7 +540,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // Build conditions for pointDeVente query
-    const pointConditions: SQL[] = []
+    const pointConditions: SQL[] = [eq(pointDeVente.isActive, true)]
     if (zone) {
       const zoneCondition = or(
         ilike(pointDeVente.district, `%${zone}%`),
@@ -522,8 +555,13 @@ export async function GET(request: NextRequest) {
       pointConditions.push(notInArray(pointDeVente.id, vendorPointIds))
     }
 
+    // Récupère les vendeurs éligibles (abonnement/promo actif + compte non suspendu).
+    // Si aucun vendeur n'est éligible, aucune disponibilité n'est affichée.
+    const activeVendorIds = await getActiveVendorIds()
+
     const {
       results,
+      alternatives,
       totalCount,
       totalPages,
       usedFallback,
@@ -540,7 +578,8 @@ export async function GET(request: NextRequest) {
       hasGeolocation,
       userLat,
       userLng,
-      effectiveRadius
+      effectiveRadius,
+      activeVendorIds
     )
 
     if (request.cookies.get(AD_ATTRIBUTION_COOKIE)) {
@@ -561,6 +600,7 @@ export async function GET(request: NextRequest) {
         .map((r) => r.disponibiliteId)
         .filter((id): id is string => Boolean(id)),
       usedFallback,
+      alternatives,
       radiusUsed,
       beyondRadiusCount,
     }
@@ -585,7 +625,7 @@ export async function GET(request: NextRequest) {
         disponibiliteIds: [],
         error: "La recherche est momentanément indisponible. Réessayez.",
       },
-      { status: 200, headers: { "Cache-Control": "private, max-age=30" } }
+      { status: 500, headers: { "Cache-Control": "private, max-age=30" } }
     )
   }
 }

@@ -8,6 +8,14 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
   VendorEmptyState,
   VendorPageHeader,
   VendorSectionCard,
@@ -20,13 +28,23 @@ import {
   formatPrice,
 } from "@/lib/gaz"
 import type { AvailabilityStatus } from "@/db/schema"
+import {
+  CAMEROON_GAS_BRANDS,
+  GAS_BOTTLE_FORMATS,
+  normalizeCatalogValue,
+} from "@/lib/vendor-catalog"
 import { PointDeVenteDropdown } from "@/app/_components/vendor/point-de-vente-dropdown"
+
+/**
+ * Valeurs sentinelles pour indiquer que l'utilisateur a choisi l'option
+ * « Autre » dans les listes déroulantes de marque et de format.
+ */
+const OTHER_BRAND = "__AUTRE_MARQUE__"
+const OTHER_FORMAT = "__AUTRE_FORMAT__"
 
 /**
  * Ligne retournée par GET /api/disponibilite/mine : la disponibilité est
  * jointe à son point de vente (pointName / pointDistrict / pointAddress).
- * Les libellés `name` / `district` / `address` n'existent pas dans la
- * réponse de l'API : c'est ce décalage qui rendait les cartes vides.
  */
 interface DisponibiliteListItem {
   id: string
@@ -140,10 +158,69 @@ export function DisponibiliteCard({
 interface CreationFormState {
   pointId: string
   brand: string
+  brandCustom: string
   format: string
+  formatCustom: string
   quantity: number
   price: number | null
   status: "disponible" | "a_confirmer" | "indisponible"
+}
+
+function initialCreationForm(): CreationFormState {
+  return {
+    pointId: "",
+    brand: "",
+    brandCustom: "",
+    format: "",
+    formatCustom: "",
+    quantity: 1,
+    price: null,
+    status: "disponible",
+  }
+}
+
+/**
+ * Retourne la marque effective à enregistrer : si l'option « Autre » est
+ * sélectionnée, la saisie personnalisée est utilisée, sinon la valeur de la
+ * liste déroulante.
+ */
+function effectiveBrand(state: CreationFormState): string {
+  return state.brand === OTHER_BRAND ? state.brandCustom.trim() : state.brand
+}
+
+/**
+ * Retourne le format effective à enregistrer : si l'option « Autre » est
+ * sélectionnée, la saisie personnalisée est utilisée, sinon la valeur de la
+ * liste déroulante.
+ */
+function effectiveFormat(state: CreationFormState): string {
+  return state.format === OTHER_FORMAT ? state.formatCustom.trim() : state.format
+}
+
+/**
+ * Vérifie qu'une valeur personnalisée de marque n'est pas un doublon
+ * (casse et espaces ignorés) des marques officielles ou déjà saisies.
+ */
+function isDuplicateBrand(value: string): boolean {
+  const key = normalizeCatalogValue(value)
+  return CAMEROON_GAS_BRANDS.some((b) => normalizeCatalogValue(b) === key)
+}
+
+/**
+ * Normalise une saisie de grammage personnalisé : accepte 12.5 ou 12,5,
+ * ajoute l'unité « kg » si absente, retourne null si invalide.
+ */
+function normalizeCustomFormat(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const numericPart = trimmed.replace(/,/g, ".").replace(/[^0-9.]/g, "")
+  const number = Number.parseFloat(numericPart)
+  if (!Number.isFinite(number) || number <= 0) return null
+
+  const formatted = number % 1 === 0 ? number.toString() : number.toString()
+  const hasUnit = /kg$/i.test(trimmed)
+  return hasUnit ? trimmed : `${formatted} kg`
 }
 
 export default function DisponibilitesPage() {
@@ -153,15 +230,9 @@ export default function DisponibilitesPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showCreationModal, setShowCreationModal] = useState(false)
-  const [creationForm, setCreationForm] = useState<CreationFormState>({
-    pointId: "",
-    brand: "",
-    format: "",
-    quantity: 1,
-    price: null,
-    status: "disponible",
-  })
+  const [creationForm, setCreationForm] = useState<CreationFormState>(initialCreationForm())
   const [creating, setCreating] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
   // Incrémenté après une création pour recharger la liste sans rechargement global.
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -171,7 +242,6 @@ export default function DisponibilitesPage() {
     if (sessionLoading) return
     if (!user) {
       // Session absente : on ne reste pas bloqué sur l'état "Chargement…".
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoading(false)
       return
     }
@@ -218,9 +288,64 @@ export default function DisponibilitesPage() {
 
   // Handle form submission
   const handleCreate = useCallback(async () => {
-    if (!user || creationForm.quantity <= 0) return
+    if (!user) return
+
+    const brand = effectiveBrand(creationForm)
+    const format = effectiveFormat(creationForm)
+
+    // Validation des champs requis
+    if (!creationForm.pointId) {
+      setFormError("Veuillez sélectionner un point de vente.")
+      return
+    }
+    if (!brand) {
+      setFormError("Veuillez saisir ou sélectionner une marque de gaz.")
+      return
+    }
+    if (!format) {
+      setFormError("Veuillez saisir ou sélectionner un grammage de bouteille.")
+      return
+    }
+    if (!Number.isInteger(creationForm.quantity) || creationForm.quantity < 1) {
+      setFormError("Une quantité valide est obligatoire.")
+      return
+    }
+
+    // Validation de la marque personnalisée
+    let finalBrand = brand
+    if (creationForm.brand === OTHER_BRAND) {
+      if (!creationForm.brandCustom.trim()) {
+        setFormError("Veuillez saisir le nom de la marque.")
+        return
+      }
+      if (creationForm.brandCustom.length > 50) {
+        setFormError("Le nom de la marque est trop long (50 caractères maximum).")
+        return
+      }
+      if (isDuplicateBrand(creationForm.brandCustom)) {
+        setFormError("Cette marque existe déjà dans la liste. Sélectionnez-la plutôt que de la ressaisir.")
+        return
+      }
+      finalBrand = creationForm.brandCustom.trim()
+    }
+
+    // Validation du format personnalisé
+    let finalFormat = format
+    if (creationForm.format === OTHER_FORMAT) {
+      const normalized = normalizeCustomFormat(creationForm.formatCustom)
+      if (!normalized) {
+        setFormError("Veuillez saisir un grammage valide (ex: 12,5 kg).")
+        return
+      }
+      if (normalized.length > 30) {
+        setFormError("Le grammage est trop long (30 caractères maximum).")
+        return
+      }
+      finalFormat = normalized
+    }
 
     setCreating(true)
+    setFormError(null)
     setError(null)
 
     try {
@@ -229,8 +354,8 @@ export default function DisponibilitesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pointId: creationForm.pointId,
-          brand: creationForm.brand,
-          format: creationForm.format,
+          brand: finalBrand,
+          format: finalFormat,
           quantity: creationForm.quantity,
           price: creationForm.price,
           status: creationForm.status,
@@ -245,21 +370,15 @@ export default function DisponibilitesPage() {
       }
 
       setShowCreationModal(false)
-      setCreationForm({
-        pointId: "",
-        brand: "",
-        format: "",
-        quantity: 1,
-        price: null,
-        status: "disponible",
-      })
+      setCreationForm(initialCreationForm())
+      setFormError(null)
       setError(null)
       // Rechargement : la réponse de création ne contient pas la jointure
       // point de vente, on repasse par la liste (source de vérité unique).
       setRefreshKey((key) => key + 1)
     } catch (err) {
       console.error("[disponibilites/page] Erreur création:", err)
-      setError(
+      setFormError(
         err instanceof Error && err.message
           ? err.message
           : "Impossible de créer la disponibilité. Réessayez."
@@ -290,28 +409,19 @@ export default function DisponibilitesPage() {
   // Section A: Ajouter une disponibilité card
   const handleOpenCreationModal = () => {
     setShowCreationModal(true)
+    setFormError(null)
     // Reset form
-    setCreationForm({
-      pointId: "",
-      brand: "",
-      format: "",
-      quantity: 1,
-      price: null,
-      status: "disponible",
-    })
+    setCreationForm(initialCreationForm())
   }
 
   const handleCloseCreationModal = () => {
     setShowCreationModal(false)
-    setCreationForm({
-      pointId: "",
-      brand: "",
-      format: "",
-      quantity: 1,
-      price: null,
-      status: "disponible",
-    })
+    setFormError(null)
+    setCreationForm(initialCreationForm())
   }
+
+  const brandOptions = CAMEROON_GAS_BRANDS as readonly string[]
+  const formatOptions = GAS_BOTTLE_FORMATS as readonly string[]
 
   return (
     <div className="space-y-4">
@@ -333,52 +443,131 @@ export default function DisponibilitesPage() {
 
       {/* Creation Modal */}
       {showCreationModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
             <h2 className="text-xl font-bold">Nouvelle disponibilité</h2>
-            
+
+            {formError && (
+              <div className="rounded-lg bg-destructive/50 border border-destructive/200 p-3 text-sm text-destructive">
+                {formError}
+              </div>
+            )}
+
             <form onSubmit={handleCreate} className="space-y-4">
               {/* Point de vente dropdown */}
               <div>
                 <Label htmlFor="point-de-vente">Sélectionner un point de vente</Label>
                 <PointDeVenteDropdown
                   selectedId={creationForm.pointId}
-                  onSelect={(id) => setCreationForm((prev) => ({ ...prev, pointId: id }))}
+                  onSelect={(id) =>
+                    setCreationForm((prev) => ({ ...prev, pointId: id }))
+                  }
+                  disabled={creating}
                 />
               </div>
 
               {/* Marque */}
               <div>
                 <Label htmlFor="marque">Marque de gaz</Label>
-                <Input
+                <Select
                   id="marque"
-                  type="text"
                   value={creationForm.brand}
-                  onChange={(e) =>
-                    setCreationForm((prev) => ({ ...prev, brand: e.target.value }))
+                  onValueChange={(value) =>
+                    setCreationForm((prev) => ({
+                      ...prev,
+                      brand: value ?? "",
+                      brandCustom: value === OTHER_BRAND ? "" : prev.brandCustom,
+                    }))
                   }
-                  placeholder="Ex: TotalEnergies"
-                  maxLength={50}
                   disabled={creating}
-                  required
-                />
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Choisir une marque" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {brandOptions.map((b) => (
+                      <SelectItem key={b} value={b}>
+                        {b}
+                      </SelectItem>
+                    ))}
+                    <SelectSeparator />
+                    <SelectItem key={OTHER_BRAND} value={OTHER_BRAND}>
+                      <span className="flex items-center gap-1.5">
+                        <Plus className="size-3.5" aria-hidden />
+                        + Autre marque
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                {creationForm.brand === OTHER_BRAND && (
+                  <Input
+                    id="marque-personnalisee"
+                    type="text"
+                    value={creationForm.brandCustom}
+                    onChange={(e) =>
+                      setCreationForm((prev) => ({
+                        ...prev,
+                        brandCustom: e.target.value,
+                      }))
+                    }
+                    placeholder="Saisissez le nom de la marque"
+                    maxLength={50}
+                    disabled={creating}
+                    className="mt-2"
+                  />
+                )}
               </div>
 
               {/* Format */}
               <div>
                 <Label htmlFor="format">Format de bouteille</Label>
-                <Input
+                <Select
                   id="format"
-                  type="text"
                   value={creationForm.format}
-                  onChange={(e) =>
-                    setCreationForm((prev) => ({ ...prev, format: e.target.value }))
+                  onValueChange={(value) =>
+                    setCreationForm((prev) => ({
+                      ...prev,
+                      format: value ?? "",
+                      formatCustom: value === OTHER_FORMAT ? "" : prev.formatCustom,
+                    }))
                   }
-                  placeholder="Ex: 6 kg, 12,5 kg"
-                  maxLength={20}
                   disabled={creating}
-                  required
-                />
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Choisir un grammage" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {formatOptions.map((f) => (
+                      <SelectItem key={f} value={f}>
+                        {f}
+                      </SelectItem>
+                    ))}
+                    <SelectSeparator />
+                    <SelectItem key={OTHER_FORMAT} value={OTHER_FORMAT}>
+                      <span className="flex items-center gap-1.5">
+                        <Plus className="size-3.5" aria-hidden />
+                        + Autre grammage
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                {creationForm.format === OTHER_FORMAT && (
+                  <Input
+                    id="format-personnalise"
+                    type="text"
+                    value={creationForm.formatCustom}
+                    onChange={(e) =>
+                      setCreationForm((prev) => ({
+                        ...prev,
+                        formatCustom: e.target.value,
+                      }))
+                    }
+                    placeholder="Ex: 12,5 kg"
+                    maxLength={30}
+                    disabled={creating}
+                    className="mt-2"
+                  />
+                )}
               </div>
 
               {/* Quantité */}
@@ -390,7 +579,10 @@ export default function DisponibilitesPage() {
                   min={1}
                   value={creationForm.quantity}
                   onChange={(e) =>
-                    setCreationForm((prev) => ({ ...prev, quantity: Number(e.target.value )} ))
+                    setCreationForm((prev) => ({
+                      ...prev,
+                      quantity: Number(e.target.value) || 1,
+                    }))
                   }
                   disabled={creating}
                   required
@@ -432,6 +624,7 @@ export default function DisponibilitesPage() {
                     onClick={() =>
                       setCreationForm((prev) => ({ ...prev, status: "disponible" }))
                     }
+                    disabled={creating}
                   >
                     Disponible
                   </button>
@@ -446,6 +639,7 @@ export default function DisponibilitesPage() {
                     onClick={() =>
                       setCreationForm((prev) => ({ ...prev, status: "a_confirmer" }))
                     }
+                    disabled={creating}
                   >
                     À confirmer
                   </button>
@@ -460,6 +654,7 @@ export default function DisponibilitesPage() {
                     onClick={() =>
                       setCreationForm((prev) => ({ ...prev, status: "indisponible" }))
                     }
+                    disabled={creating}
                   >
                     Indisponible
                   </button>
@@ -470,7 +665,12 @@ export default function DisponibilitesPage() {
               <div>
                 <Button
                   type="submit"
-                  disabled={creating || !creationForm.pointId || !creationForm.brand || !creationForm.format}
+                  disabled={
+                    creating ||
+                    !creationForm.pointId ||
+                    !effectiveBrand(creationForm) ||
+                    !effectiveFormat(creationForm)
+                  }
                   className="w-full"
                 >
                   {creating ? "Enregistrement…" : "Enregistrer la disponibilité"}

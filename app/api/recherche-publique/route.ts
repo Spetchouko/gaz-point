@@ -5,9 +5,10 @@ import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { isStale } from "@/lib/gaz"
-import { gasBrandMatches } from "@/lib/gas-brands"
+import { gasBrandMatches, gasFormatVariations, normalizeGasFormat, resolveOfficialGasBrand } from "@/lib/gas-brands"
 import { calculateDistanceKm } from "@/lib/distance"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
+import { getActiveVendorIds } from "@/lib/vendor-access"
 import type { SQL } from "drizzle-orm"
 
 const SEARCH_CACHE_TTL_MS = 5_000 // 5 secondes max : les disponibilités doivent être fraîches
@@ -100,8 +101,11 @@ async function fetchPointsWithFallback(
   userLat: number | null,
   userLng: number | null,
   radiusMeters: number | null,
+  activeVendorIds: Set<string>,
 ) {
-  // 1. D'abord, récupérer les points actifs avec LIMIT (pagination côté SQL, C-01 fix)
+  // 1. D'abord, récupérer les points actifs (pas de limite côté SQL : toutes
+  // les disponibilités doivent pouvoir être trouvées, indépendamment de la
+  // pagination des résultats).
   const allPoints = (await db
     .select({
       id: pointDeVente.id,
@@ -123,8 +127,7 @@ async function fetchPointsWithFallback(
       badge: pointDeVente.badge,
     })
     .from(pointDeVente)
-    .where(and(...pointConditions))
-    .limit(pageSize)) as unknown as Array<{
+    .where(and(...pointConditions))) as unknown as Array<{
     id: string
     name: string
     district: string | null
@@ -153,17 +156,39 @@ async function fetchPointsWithFallback(
   // 2. Construire les conditions pour les disponibilités
   const dispoConditions: SQL[] = [inArray(disponibilite.pointId, pointIds)]
 
+  // Seuls les vendeurs ayant un accès actif (abonnement ou promotion) et un
+  // compte non suspendu peuvent voir leurs disponibilités publiées.
+  if (activeVendorIds.size > 0) {
+    dispoConditions.push(inArray(disponibilite.vendorId, [...activeVendorIds]))
+  } else {
+    // Aucun vendeur éligible : aucune disponibilité ne doit être affichée.
+    dispoConditions.push(sql`1 = 0`)
+  }
+
   if (brand) {
-    dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
+    const officialBrand = resolveOfficialGasBrand(brand)
+    if (officialBrand && officialBrand !== brand) {
+      dispoConditions.push(
+        or(
+          ilike(disponibilite.brand, `%${brand}%`),
+          ilike(disponibilite.brand, `%${officialBrand}%`),
+        ) as SQL
+      )
+    } else {
+      dispoConditions.push(ilike(disponibilite.brand, `%${brand}%`))
+    }
   }
   if (format) {
-    dispoConditions.push(eq(disponibilite.format, format))
+    const formatVariants = gasFormatVariations(format)
+    if (formatVariants.length > 0) {
+      dispoConditions.push(inArray(disponibilite.format, formatVariants))
+    }
   }
 
   // Toujours filtrer par status "disponible" et non expiré
   dispoConditions.push(eq(disponibilite.status, "disponible"))
-  const notExpired: SQL | undefined = or(isNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
-  if (notExpired) dispoConditions.push(notExpired)
+  const notExpired = or(isNull(disponibilite.expiresAt), gt(disponibilite.expiresAt, new Date()))
+  dispoConditions.push(notExpired as SQL)
 
   // 3. Compter le total de disponibilités pour la pagination
   const totalCountResult = await db
@@ -176,6 +201,7 @@ async function fetchPointsWithFallback(
   const reports = (await db
     .select({
       id: disponibilite.id,
+      vendorId: disponibilite.vendorId,
       pointId: disponibilite.pointId,
       status: disponibilite.status,
       note: disponibilite.note,
@@ -197,6 +223,7 @@ async function fetchPointsWithFallback(
     .limit(pageSize)
     .offset(offset)) as unknown as Array<{
     id: string
+    vendorId: string | null
     pointId: string
     status: string
     note: string | null
@@ -222,7 +249,7 @@ async function fetchPointsWithFallback(
     if (!point) continue
 
     if (brand && !gasBrandMatches(report.brand, brand)) continue
-    if (format && (report.format ?? "").toLowerCase() !== format.toLowerCase()) continue
+    if (format && normalizeGasFormat(report.format) !== normalizeGasFormat(format)) continue
 
     const expired = report.expiresAt != null && new Date(report.expiresAt).getTime() < now.getTime()
     if (expired) continue
@@ -586,9 +613,9 @@ export async function GET(request: NextRequest) {
   const effectiveRadius = radiusMeters ?? DEFAULT_RADIUS_METERS
   const bypassCache = searchParams.get("refresh") === "1"
 
-  // Pagination params - default pageSize 50 for better UX
+  // Pagination params - default pageSize 10 pour une présentation CRM claire
   const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10))
-  const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "50", 10)))
+  const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "10", 10)))
   const offset = (page - 1) * pageSize
 
   const shouldRecordHistory = searchParams.get("history") === "1"
@@ -642,6 +669,10 @@ export async function GET(request: NextRequest) {
       if (zoneCondition) pointConditions.push(zoneCondition as any)
     }
 
+    // Récupère les vendeurs éligibles (abonnement/promo actif + compte non suspendu).
+    // Si aucun vendeur n'est éligible, aucune disponibilité n'est affichée.
+    const activeVendorIds = await getActiveVendorIds()
+
     const {
       results,
       totalCount,
@@ -659,13 +690,17 @@ export async function GET(request: NextRequest) {
       hasGeolocation,
       userLat,
       userLng,
-      effectiveRadius
+      effectiveRadius,
+      activeVendorIds
     )
 
-    // Quand aucune disponibilité classique n'est trouvée, les points
-    // proposant des services compatibles ont déjà été ajoutés à `results`
-    // par `fetchPointsWithFallback`. Pas besoin de les récupérer deux fois.
+    // Quand aucune disponibilité classique n'est trouvée, récupérer les
+    // points de vente proposant des services compatibles (échange, consigne,
+    // vente de bouteille chargée) pour la marque et le format recherchés.
     let alternatives: Alternative[] = []
+    if (usedFallback && brand && format) {
+      alternatives = await fetchAlternatives(pointConditions, brand, format)
+    }
 
     // Calculer les distances pour les alternatives si géolocalisation disponible
     if (hasGeolocation && userLat != null && userLng != null) {
@@ -679,7 +714,7 @@ export async function GET(request: NextRequest) {
           )
         }
       }
-      // Trier les alternatives par distance
+      // Trier les alternatives par distance (plus proche en premier)
       alternatives.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity))
     }
 
@@ -711,9 +746,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(response)
   } catch (err) {
     console.error("[GET /api/recherche-publique] Database error:", err)
-    // En cas d'erreur base de données (colonne manquante, etc.), on retourne
-    // une réponse vide plutôt qu'une erreur 500, pour ne pas casser l'UI.
-    // L'erreur est journalisée côté serveur pour débogage.
     await recordSearchHistory(0)
     return NextResponse.json(
       {
@@ -726,7 +758,7 @@ export async function GET(request: NextRequest) {
         disponibiliteIds: [],
         error: "La recherche est momentanément indisponible. Réessayez.",
       },
-      { status: 200 }
+      { status: 500 }
     )
   }
 }

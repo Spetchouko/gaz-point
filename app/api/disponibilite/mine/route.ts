@@ -212,21 +212,26 @@ export async function POST(req: NextRequest) {
 
     const brandKey = normalizeCatalogValue(brandName)
     const formatKey = normalizeCatalogValue(format)
-    const brandAllowed = (point.brands ?? []).some(
-      (item) => normalizeCatalogValue(item) === brandKey
-    )
-    const formatAllowed = (point.formats ?? []).some(
-      (item) => normalizeCatalogValue(item) === formatKey
-    )
 
-    if (!brandAllowed || !formatAllowed) {
-      return NextResponse.json(
-        {
-          error:
-            "Cette marque ou ce grammage ne fait pas partie des références déclarées pour votre dépôt.",
-        },
-        { status: 400 }
-      )
+    // Ajoute automatiquement la marque/format au catalogue du dépôt si absent.
+    const depotBrands = [...(point.brands ?? [])]
+    const depotFormats = [...(point.formats ?? [])]
+    let depotUpdated = false
+
+    if (!depotBrands.some((item) => normalizeCatalogValue(item) === brandKey)) {
+      depotBrands.push(brandName)
+      depotUpdated = true
+    }
+    if (!depotFormats.some((item) => normalizeCatalogValue(item) === formatKey)) {
+      depotFormats.push(format)
+      depotUpdated = true
+    }
+
+    if (depotUpdated) {
+      await db
+        .update(pointDeVente)
+        .set({ brands: depotBrands, formats: depotFormats, updatedAt: new Date() })
+        .where(eq(pointDeVente.id, point.id))
     }
 
     const [existing] = await db

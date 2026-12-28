@@ -1,11 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   Calendar,
-  CheckCircle,
   CheckCircle2,
   Package,
   QrCode,
@@ -68,7 +67,6 @@ import {
 } from "@/app/_components/vendor/vendor-ui"
 import { requestJson } from "@/lib/client-request"
 import { formatDateTime, formatPrice } from "@/lib/gaz"
-import type { VendorReservationDto } from "@/lib/vendor-dashboard"
 import { isValidReservationCodeLength } from "@/lib/reservation-code"
 import { cn } from "@/lib/utils"
 import { VendorPagination } from "./vendor-pagination"
@@ -131,8 +129,6 @@ type VerificationState = {
   completing: boolean
   deleting: boolean
 }
-
-export type ReservationSection = "unverified" | "verified"
 
 /** Composant de carte de détail pour la modale de vérification */
 function VerificationResultCard({
@@ -315,7 +311,7 @@ function VerificationResultCard({
         <div className="pt-2 border-t border-border/50">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="px-2 py-1 rounded bg-primary/10 text-primary font-medium">
-              {getServiceTypeLabel(getServiceType(reservation))}
+              Bouteille complète (achat)
             </span>
             {reservation.amountType && (
               <span className="px-2 py-1 rounded bg-muted border border-border">
@@ -341,26 +337,6 @@ function VerificationResultCard({
   )
 }
 
-/** Fonctions utilitaires pour le formatage des types de service */
-function getServiceType(res: VerifiedReservation): "gasSale" | "exchange" | "recharge" {
-  if (res.amountType === "consigne" && (res.gasSaleFee ?? 0) > 0) return "gasSale"
-  if ((res.exchangeFee ?? 0) > 0) return "exchange"
-  return "recharge"
-}
-
-function getServiceTypeLabel(serviceType: "gasSale" | "exchange" | "recharge"): string {
-  switch (serviceType) {
-    case "gasSale":
-      return "Bouteille complète (achat)"
-    case "exchange":
-      return "Échange bouteille"
-    case "recharge":
-      return "Recharge gaz"
-    default:
-      return "Recharge"
-  }
-}
-
 /** Composant principal du dashboard des réservations vendeur */
 export function VendorReservationsDashboard({
   depotName,
@@ -379,27 +355,19 @@ export function VendorReservationsDashboard({
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
 
-  // Pagination par section
-  const [unverifiedPage, setUnverifiedPage] = useState(1)
-  const [verifiedPage, setVerifiedPage] = useState(1)
+  // Pagination unique
+  const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [unverifiedTotal, setUnverifiedTotal] = useState(0)
-  const [verifiedTotal, setVerifiedTotal] = useState(0)
-  const [unverifiedTotalPages, setUnverifiedTotalPages] = useState(0)
-  const [verifiedTotalPages, setVerifiedTotalPages] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [totalPages, setTotalPages] = useState(0)
 
   // Sélection pour suppression en lot
-  const [unverifiedSelectedIds, setUnverifiedSelectedIds] = useState<Set<string>>(new Set())
-  const [verifiedSelectedIds, setVerifiedSelectedIds] = useState<Set<string>>(new Set())
-  const [unverifiedSelectAll, setUnverifiedSelectAll] = useState(false)
-  const [verifiedSelectAll, setVerifiedSelectAll] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [selectAll, setSelectAll] = useState(false)
 
   // Modale de suppression
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; code: string } | null>(null)
-  const [confirmBulkDelete, setConfirmBulkDelete] = useState<{
-    section: ReservationSection
-    count: number
-  } | null>(null)
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState<{ count: number } | null>(null)
 
   // Modale de vérification par code
   const [verifyOpen, setVerifyOpen] = useState(false)
@@ -415,21 +383,21 @@ export function VendorReservationsDashboard({
   })
   const [verifyCode, setVerifyCode] = useState("")
 
-  // AbortController pour annuler les requêtes obsolètes
+  // AbortController pour annuler la requête en cours lors d'un rechargement
   const abortControllerRef = useRef<AbortController | null>(null)
 
   // ── Chargement des données ──────────────────────────────────────────
 
   const fetchReservations = useCallback(
-    async (section: ReservationSection, page: number, size: number) => {
+    async (currentPage: number, size: number) => {
       const params = new URLSearchParams()
-      params.set("section", section)
-      params.set("page", String(page))
+      params.set("section", "all")
+      params.set("page", String(currentPage))
       params.set("pageSize", String(size))
       if (search.trim()) params.set("search", search.trim())
-      if (statusFilter !== "all" && section === "verified")
-        params.set("status", statusFilter)
+      if (statusFilter !== "all") params.set("status", statusFilter)
 
+      // Nouveau contrôleur pour cette requête uniquement
       const controller = new AbortController()
       abortControllerRef.current = controller
 
@@ -447,8 +415,9 @@ export function VendorReservationsDashboard({
         signal: controller.signal,
       })
 
+      // Si ce contrôleur a été abandonné par un appel plus récent, on ignore le résultat
       if (controller.signal.aborted) {
-        throw new Error("Requête annulée")
+        return null
       }
 
       return data
@@ -460,25 +429,22 @@ export function VendorReservationsDashboard({
     setLoading(true)
     setError(null)
 
+    // Annuler toute requête précédente avant d'en lancer une nouvelle
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
     }
 
     try {
-      const [unverifiedData, verifiedData] = await Promise.all([
-        fetchReservations("unverified", 1, pageSize),
-        fetchReservations("verified", 1, pageSize),
-      ])
+      const data = await fetchReservations(page, pageSize)
 
-      setItems([...unverifiedData.reservations, ...verifiedData.reservations])
-      setUnverifiedTotal(unverifiedData.pagination.total)
-      setUnverifiedTotalPages(unverifiedData.pagination.totalPages)
-      setVerifiedTotal(verifiedData.pagination.total)
-      setVerifiedTotalPages(verifiedData.pagination.totalPages)
+      // La requête a été abandonnée par un appel plus récent : on ignore le résultat
+      if (data === null) return
 
-      setUnverifiedPage(1)
-      setVerifiedPage(1)
+      setItems(data.reservations)
+      setTotal(data.pagination.total)
+      setTotalPages(data.pagination.totalPages)
     } catch (err) {
+      // Si la requête a été abandonnée par un changement de page/filtre, on ne signale pas d'erreur
       if (abortControllerRef.current?.signal.aborted) return
 
       setError({
@@ -489,98 +455,29 @@ export function VendorReservationsDashboard({
     } finally {
       setLoading(false)
     }
-  }, [fetchReservations, pageSize])
+  }, [fetchReservations, page, pageSize])
 
-  // Chargement initial et rechargement quand la taille de page change
+  // Chargement initial et rechargement quand la page, la taille de page, la recherche ou le filtre changent
   useEffect(() => {
     loadReservations()
   }, [loadReservations])
 
-  // Recharger une section quand sa page change
-  const loadUnverifiedPage = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    if (abortControllerRef.current) abortControllerRef.current.abort()
-
-    try {
-      const data = await fetchReservations("unverified", unverifiedPage, pageSize)
-      setItems((prev) => {
-        const verified = prev.filter(
-          (r) => r.status !== "pending" && r.status !== "en_attente"
-        )
-        return [...data.reservations, ...verified]
-      })
-      setUnverifiedTotal(data.pagination.total)
-      setUnverifiedTotalPages(data.pagination.totalPages)
-    } catch (err) {
-      if (abortControllerRef.current?.signal.aborted) return
-      setError({
-        message: err instanceof Error ? err.message : "Erreur lors du chargement",
-        retry: loadUnverifiedPage,
-      })
-    } finally {
-      setLoading(false)
-    }
-  }, [fetchReservations, unverifiedPage, pageSize])
-
-  const loadVerifiedPage = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    if (abortControllerRef.current) abortControllerRef.current.abort()
-
-    try {
-      const data = await fetchReservations("verified", verifiedPage, pageSize)
-      setItems((prev) => {
-        const unverified = prev.filter(
-          (r) => r.status === "pending" || r.status === "en_attente"
-        )
-        return [...unverified, ...data.reservations]
-      })
-      setVerifiedTotal(data.pagination.total)
-      setVerifiedTotalPages(data.pagination.totalPages)
-    } catch (err) {
-      if (abortControllerRef.current?.signal.aborted) return
-      setError({
-        message: err instanceof Error ? err.message : "Erreur lors du chargement",
-        retry: loadVerifiedPage,
-      })
-    } finally {
-      setLoading(false)
-    }
-  }, [fetchReservations, verifiedPage, pageSize])
-
+  // Reset de sélection quand les filtres ou la pagination changent
   useEffect(() => {
-    if (unverifiedPage > 0) loadUnverifiedPage()
-  }, [unverifiedPage, loadUnverifiedPage])
-
-  useEffect(() => {
-    if (verifiedPage > 0) loadVerifiedPage()
-  }, [verifiedPage, loadVerifiedPage])
-
-  // Reset de sélection quand les filtres changent
-  useEffect(() => {
-    setUnverifiedSelectedIds(new Set())
-    setUnverifiedSelectAll(false)
-  }, [unverifiedPage, search, statusFilter])
-
-  useEffect(() => {
-    setVerifiedSelectedIds(new Set())
-    setVerifiedSelectAll(false)
-  }, [verifiedPage, search, statusFilter])
+    setSelectedIds(new Set())
+    setSelectAll(false)
+  }, [page, pageSize, search, statusFilter])
 
   // ── Actions ──────────────────────────────────────────────────────────
 
   const runAction = useCallback(
-    async (
-      action: () => Promise<void>,
-      successMessage: string,
-      _reservationId?: string
-    ) => {
+    async (action: () => Promise<void>, successMessage: string) => {
       setError(null)
       try {
         await action()
         toast.success(successMessage)
-        router.refresh()
+        // Actualiser les données après l'action
+        void loadReservations()
       } catch (actionError) {
         setError({
           message:
@@ -591,7 +488,7 @@ export function VendorReservationsDashboard({
         })
       }
     },
-    [router]
+    [loadReservations]
   )
 
   const updateStatus = useCallback(
@@ -615,7 +512,7 @@ export function VendorReservationsDashboard({
             item.id === reservation.id ? { ...item, status: nextStatus } : item
           )
         )
-      }, "Réservation mise à jour", reservation.id)
+      }, "Réservation mise à jour")
     },
     [runAction]
   )
@@ -641,7 +538,7 @@ export function VendorReservationsDashboard({
             )
           )
         }
-      }, "Retrait confirmé", reservationId)
+      }, "Retrait confirmé")
     },
     [runAction]
   )
@@ -653,75 +550,60 @@ export function VendorReservationsDashboard({
     []
   )
 
-  const confirmDeleteReservation = useCallback(
-    (reservationId: string) => {
-      void runAction(async () => {
-        await requestJson(`/api/reservation/${reservationId}`, {
-          method: "DELETE",
-          credentials: "include",
-        })
-      }, "Réservation supprimée", reservationId)
-      setConfirmDelete(null)
-    },
-    [runAction]
-  )
+  const confirmDeleteReservation = useCallback(() => {
+    if (!confirmDelete) return
+    void runAction(async () => {
+      await requestJson(`/api/reservation/${confirmDelete.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      })
+    }, "Réservation supprimée")
+    setConfirmDelete(null)
+  }, [confirmDelete, runAction])
 
-  const handleBulkDelete = useCallback(
-    (section: ReservationSection, ids: string[]) => {
-      setConfirmBulkDelete({ section, count: ids.length })
-    },
-    []
-  )
-
-  const confirmBulkDeleteAction = useCallback(
-    async (section: ReservationSection, ids: string[]) => {
-      const uniqueIds = [...new Set(ids)]
-      if (uniqueIds.length === 0) return
-      try {
-        const payload = await requestJson<{
-          ok: boolean
-          count?: number
-          deletedIds?: string[]
-        }>("/api/reservation/bulk-delete", {
+  const confirmBulkDeleteAction = useCallback(async () => {
+    const uniqueIds = [...new Set(Array.from(selectedIds))]
+    if (uniqueIds.length === 0) return
+    try {
+      const payload = await requestJson<{
+        ok: boolean
+        count?: number
+        deletedIds?: string[]
+      }>(
+        "/api/reservation/bulk-delete",
+        {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ids: uniqueIds, scope: "vendor" }),
-        })
-        const deletedIds =
-          payload.deletedIds && payload.deletedIds.length > 0
-            ? payload.deletedIds
-            : uniqueIds
-        const deletedCount = payload.count ?? deletedIds.length
-        setItems((current) =>
-          current.filter((item) => !deletedIds.includes(item.id))
-        )
-        if (section === "unverified") {
-          setUnverifiedSelectedIds(new Set())
-          setUnverifiedSelectAll(false)
-          setUnverifiedTotal((t) => Math.max(0, t - deletedCount))
-        } else {
-          setVerifiedSelectedIds(new Set())
-          setVerifiedSelectAll(false)
-          setVerifiedTotal((t) => Math.max(0, t - deletedCount))
-        }
-        if (deletedCount === 0) {
-          toast.info("Ces réservations ont déjà été supprimées")
-        } else {
-          toast.success(`${deletedCount} réservation(s) supprimée(s)`)
-        }
-      } catch (bulkError) {
-        toast.error(
-          bulkError instanceof Error
-            ? bulkError.message
-            : "Erreur lors de la suppression en masse"
-        )
-      } finally {
-        setConfirmBulkDelete(null)
-        router.refresh()
+        },
+        { timeoutMs: 30_000 }
+      )
+      const deletedIds =
+        payload.deletedIds && payload.deletedIds.length > 0
+          ? payload.deletedIds
+          : uniqueIds
+      const deletedCount = payload.count ?? deletedIds.length
+      setItems((current) =>
+        current.filter((item) => !deletedIds.includes(item.id))
+      )
+      setSelectedIds(new Set())
+      setSelectAll(false)
+      setTotal((t) => Math.max(0, t - deletedCount))
+      if (deletedCount === 0) {
+        toast.info("Ces réservations ont déjà été supprimées")
+      } else {
+        toast.success(`${deletedCount} réservation(s) supprimée(s)`)
       }
-    },
-    [router]
-  )
+    } catch (bulkError) {
+      toast.error(
+        bulkError instanceof Error
+          ? bulkError.message
+          : "Erreur lors de la suppression en masse"
+      )
+    } finally {
+      setConfirmBulkDelete(null)
+    }
+  }, [selectedIds])
 
   // ── Vérification par code ──────────────────────────────────────────
 
@@ -905,6 +787,7 @@ export function VendorReservationsDashboard({
       setItems((current) =>
         current.filter((item) => item.id !== verifyState.result!.id)
       )
+      setTotal((t) => Math.max(0, t - 1))
 
       resetVerifyState()
       toast.success("Réservation supprimée")
@@ -922,16 +805,36 @@ export function VendorReservationsDashboard({
 
   const canVerify = isValidReservationCodeLength(verifyCode)
 
-  const unverifiedReservations = items.filter(
+  // Filtrage par statut côté client (l'API filtre déjà, mais on garde un filtrage
+  // de sécurité pour les combinaisons recherche + statut)
+  const filteredItems = useMemo(() => {
+    let result = items
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      result = result.filter(
+        (r) =>
+          r.reservationCode.toLowerCase().includes(q) ||
+          r.clientName.toLowerCase().includes(q) ||
+          r.brand.toLowerCase().includes(q) ||
+          r.pointName.toLowerCase().includes(q)
+      )
+    }
+    if (statusFilter !== "all") {
+      result = result.filter((r) => r.status === statusFilter)
+    }
+    return result
+  }, [items, search, statusFilter])
+
+  const unverifiedReservations = filteredItems.filter(
     (r) => r.status === "pending" || r.status === "en_attente"
   )
-  const verifiedReservations = items.filter(
+  const verifiedReservations = filteredItems.filter(
     (r) => r.status !== "pending" && r.status !== "en_attente"
   )
 
   // Sélections
-  const toggleUnverifiedSelection = useCallback((id: string) => {
-    setUnverifiedSelectedIds((prev) => {
+  const toggleSelection = useCallback((id: string) => {
+    setSelectedIds((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -939,32 +842,15 @@ export function VendorReservationsDashboard({
     })
   }, [])
 
-  const toggleVerifiedSelection = useCallback((id: string) => {
-    setVerifiedSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
-
-  const toggleUnverifiedSelectAll = useCallback(() => {
-    if (unverifiedSelectAll) {
-      setUnverifiedSelectedIds(new Set())
+  const toggleSelectAll = useCallback(() => {
+    if (selectAll) {
+      setSelectedIds(new Set())
+      setSelectAll(false)
     } else {
-      setUnverifiedSelectedIds(new Set(unverifiedReservations.map((r) => r.id)))
+      setSelectedIds(new Set(filteredItems.map((r) => r.id)))
+      setSelectAll(true)
     }
-    setUnverifiedSelectAll(!unverifiedSelectAll)
-  }, [unverifiedSelectAll, unverifiedReservations])
-
-  const toggleVerifiedSelectAll = useCallback(() => {
-    if (verifiedSelectAll) {
-      setVerifiedSelectedIds(new Set())
-    } else {
-      setVerifiedSelectedIds(new Set(verifiedReservations.map((r) => r.id)))
-    }
-    setVerifiedSelectAll(!verifiedSelectAll)
-  }, [verifiedSelectAll, verifiedReservations])
+  }, [selectAll, filteredItems])
 
   // ── Rendement ─────────────────────────────────────────────────────
 
@@ -1111,104 +997,101 @@ export function VendorReservationsDashboard({
       {/* SECTION B : Réservations reçues (non vérifiées) */}
       <VendorSectionCard
         title="Réservations reçues"
-        description={`${unverifiedTotal} en attente de vérification`}
+        description={`${unverifiedReservations.length} en attente de vérification`}
         contentClassName="p-0"
       >
-        {(loading && unverifiedReservations.length === 0 && unverifiedTotal === 0) || (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="size-8 text-muted-foreground animate-spin" />
-            <p className="mt-2 text-sm text-muted-foreground">Chargement…</p>
-          </div>
-        )}
-        {!loading &&
-          unverifiedReservations.length === 0 &&
-          unverifiedTotal === 0 ? (
-          <VendorEmptyState
-            icon={Calendar}
-            title="Aucune réservation en attente"
-            description="Les nouvelles réservations de vos clients apparaîtront ici. Elles restent confidentielles jusqu'à vérification."
-          />
-        ) : (
+        {(!loading || unverifiedReservations.length > 0 || total > 0) && (
           <>
-            {/* Barre de sélection */}
-            {unverifiedSelectedIds.size > 0 && (
-              <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/30">
-                <span className="text-sm font-medium text-foreground">
-                  {unverifiedSelectedIds.size} sélectionnée{unverifiedSelectedIds.size > 1 ? "s" : ""}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      handleBulkDelete("unverified", Array.from(unverifiedSelectedIds))
-                    }
-                    disabled={unverifiedSelectedIds.size === 0}
-                  >
-                    <Trash2 className="size-3.5 mr-1.5" />
-                    Supprimer la sélection
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setUnverifiedSelectedIds(new Set())
-                      setUnverifiedSelectAll(false)
-                    }}
-                  >
-                    Désélectionner
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            <div className="divide-y divide-border/50">
-              {unverifiedReservations.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between px-4 py-3 hover:bg-muted/30 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="checkbox"
-                      checked={unverifiedSelectedIds.has(item.id)}
-                      onChange={() => toggleUnverifiedSelection(item.id)}
-                      className="size-4 rounded border-border text-primary focus:ring-primary"
-                      aria-label={`Sélectionner ${item.reservationCode}`}
-                    />
-                    <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                      <Package className="size-5" />
-                    </div>
-                    <div>
-                      <p className="font-mono font-semibold text-foreground">
-                        {item.reservationCode}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Reçue le {formatDateTime(item.reservedAt)}
-                      </p>
+            {unverifiedReservations.length === 0 && total === 0 && !loading ? (
+              <VendorEmptyState
+                icon={Calendar}
+                title="Aucune réservation en attente"
+                description="Les nouvelles réservations de vos clients apparaîtront ici. Elles restent confidentielles jusqu'à vérification."
+              />
+            ) : unverifiedReservations.length > 0 ? (
+              <>
+                {/* Barre de sélection */}
+                {selectedIds.size > 0 && (
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/30">
+                    <span className="text-sm font-medium text-foreground">
+                      {selectedIds.size} sélectionnée{selectedIds.size > 1 ? "s" : ""}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => confirmBulkDeleteAction()}
+                        disabled={selectedIds.size === 0}
+                      >
+                        <Trash2 className="size-3.5 mr-1.5" />
+                        Supprimer la sélection
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedIds(new Set())
+                          setSelectAll(false)
+                        }}
+                      >
+                        Désélectionner
+                      </Button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
-                      Non vérifié
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
+                )}
 
-            <VendorPagination
-              currentPage={unverifiedPage}
-              totalPages={unverifiedTotalPages}
-              totalItems={unverifiedTotal}
-              pageSize={pageSize}
-              onPageChange={setUnverifiedPage}
-              onPageSizeChange={(size) => {
-                setPageSize(size)
-                setUnverifiedPage(1)
-              }}
-              sectionName="Réservations reçues"
-            />
+                <div className="divide-y divide-border/50">
+                  {unverifiedReservations.map((item) => (
+                    <div
+                      key={item.id}
+                      className={cn(
+                        "flex items-center justify-between px-4 py-3 hover:bg-muted/30 transition-colors",
+                        selectedIds.has(item.id) && "bg-primary/5"
+                      )}
+                    >
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => toggleSelection(item.id)}
+                          className="size-4 rounded border-border text-primary focus:ring-primary"
+                          aria-label={`Sélectionner ${item.reservationCode}`}
+                        />
+                        <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                          <Package className="size-5" />
+                        </div>
+                        <div>
+                          <p className="font-mono font-semibold text-foreground">
+                            {item.reservationCode}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Reçue le {formatDateTime(item.reservedAt)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
+                          Non vérifié
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <VendorPagination
+                  currentPage={page}
+                  totalPages={totalPages}
+                  totalItems={total}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size)
+                    setPage(1)
+                  }}
+                  sectionName="Réservations reçues"
+                />
+              </>
+            ) : null}
           </>
         )}
       </VendorSectionCard>
@@ -1216,241 +1099,232 @@ export function VendorReservationsDashboard({
       {/* SECTION C : Réservations vérifiées */}
       <VendorSectionCard
         title="Réservations vérifiées"
-        description={`${verifiedTotal} résultat${verifiedTotal > 1 ? "s" : ""}`}
+        description={`${verifiedReservations.length} résultat${verifiedReservations.length > 1 ? "s" : ""}`}
         contentClassName="p-0"
       >
-        {(loading && verifiedReservations.length === 0 && verifiedTotal === 0) || (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="size-8 text-muted-foreground animate-spin" />
-            <p className="mt-2 text-sm text-muted-foreground">Chargement…</p>
-          </div>
-        )}
-        {!loading &&
-          verifiedReservations.length === 0 &&
-          verifiedTotal === 0 ? (
-          <VendorEmptyState
-            icon={CheckCircle2}
-            title="Aucune réservation vérifiée"
-            description="Les réservations vérifiées apparaîtront ici avec leurs statuts et actions disponibles."
-          />
-        ) : (
+        {(!loading || verifiedReservations.length > 0 || total > 0) && (
           <>
-            {/* Filtres et sélection */}
-            <div className="p-3 border-b border-border/70">
-              <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
-                <div className="relative">
-                  <Search
-                    className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden
-                  />
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Filtrer par code, client, marque, dépôt…"
-                    className="pl-9"
-                    aria-label="Rechercher une réservation"
-                  />
-                </div>
-                <Select
-                  value={statusFilter}
-                  onValueChange={(value) => setStatusFilter(value ?? "all")}
-                >
-                  <SelectTrigger className="w-full" aria-label="Filtrer par statut">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Tous les statuts</SelectItem>
-                    <SelectItem value="confirmed">Confirmées</SelectItem>
-                    <SelectItem value="collected">Récupérées</SelectItem>
-                    <SelectItem value="terminee">Terminées</SelectItem>
-                    <SelectItem value="cancelled">Annulées</SelectItem>
-                    <SelectItem value="expired">Expirées</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Barre de sélection */}
-            {verifiedSelectedIds.size > 0 && (
-              <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/30">
-                <span className="text-sm font-medium text-foreground">
-                  {verifiedSelectedIds.size} sélectionnée{verifiedSelectedIds.size > 1 ? "s" : ""}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      handleBulkDelete("verified", Array.from(verifiedSelectedIds))
-                    }
-                    disabled={verifiedSelectedIds.size === 0}
-                  >
-                    <Trash2 className="size-3.5 mr-1.5" />
-                    Supprimer la sélection
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setVerifiedSelectedIds(new Set())
-                      setVerifiedSelectAll(false)
-                    }}
-                  >
-                    Désélectionner
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            <div className="divide-y divide-border/50">
-              {verifiedReservations.map((item) => {
-                const canConfirm =
-                  item.status === "pending" || item.status === "en_attente"
-                const canCollect = item.status === "confirmed"
-                const canComplete =
-                  item.status === "confirmed" || item.status === "collected"
-                const canCancel =
-                  item.status === "pending" ||
-                  item.status === "en_attente" ||
-                  item.status === "confirmed"
-                const isBusy = false
-                const isCollected = item.status === "collected"
-                const isTerminee = item.status === "terminee"
-                const isCancelled = item.status === "cancelled"
-                const isExpired = item.status === "expired"
-                const isSelected = verifiedSelectedIds.has(item.id)
-
-                return (
-                  <div
-                    key={item.id}
-                    className={cn(
-                      "flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 p-3 rounded-lg border border-border bg-card shadow-sm transition-all hover:shadow-sm",
-                      isSelected && "bg-primary/5 ring-2 ring-primary ring-offset-2"
-                    )}
-                  >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleVerifiedSelection(item.id)}
-                        className="size-4 rounded border-border text-primary shrink-0"
-                        aria-label={`Sélectionner ${item.reservationCode}`}
+            {verifiedReservations.length === 0 && total === 0 && !loading ? (
+              <VendorEmptyState
+                icon={CheckCircle2}
+                title="Aucune réservation vérifiée"
+                description="Les réservations vérifiées apparaîtront ici avec leurs statuts et actions disponibles."
+              />
+            ) : verifiedReservations.length > 0 ? (
+              <>
+                {/* Filtres et recherche */}
+                <div className="p-3 border-b border-border/70">
+                  <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
+                    <div className="relative">
+                      <Search
+                        className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden
                       />
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                        <Package className="size-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-mono font-semibold text-foreground truncate">
-                            {item.reservationCode}
-                          </p>
-                          <VendorStatusBadge
-                            status={item.status}
-                            label={STATUS_LABELS[item.status] ?? item.status}
-                          />
-                        </div>
-                        <p className="text-sm text-muted-foreground truncate">
-                          {item.clientName}
-                          {item.clientPhone ? ` · ${item.clientPhone}` : ""}
-                        </p>
-                        <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                          <span>{item.brand} · {item.format}</span>
-                          <span>{item.quantity} bouteille{item.quantity > 1 ? "s" : ""}</span>
-                          <span>{item.pointName ?? "Dépôt"}</span>
-                          <span>
-                            {AMOUNT_LABELS[item.amountType] ?? item.amountType}
-                          </span>
-                          <span className="tabular-nums font-medium text-foreground">
-                            {item.depotAmount != null
-                              ? formatPrice(item.depotAmount)
-                              : formatPrice(item.amount)}
-                          </span>
-                          <span>Réservée : {formatDateTime(item.reservedAt)}</span>
-                        </div>
-                      </div>
+                      <Input
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Filtrer par code, client, marque, dépôt…"
+                        className="pl-9"
+                        aria-label="Rechercher une réservation"
+                      />
                     </div>
-                    <div className="flex flex-wrap justify-end gap-2 sm:ml-4">
-                      {canConfirm && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isBusy}
-                          onClick={() => updateStatus(item, "confirm")}
-                        >
-                          Confirmer
-                        </Button>
-                      )}
-                      {canCollect && !isCollected && !isTerminee && (
-                        <Button
-                          size="sm"
-                          disabled={isBusy}
-                          onClick={() => void collectByCode(item.reservationCode, item.id)}
-                        >
-                          <CheckCircle2 className="size-3.5" aria-hidden />
-                          Retirer
-                        </Button>
-                      )}
-                      {canComplete && !isTerminee && !isCancelled && !isExpired && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={isBusy}
-                          onClick={() => updateStatus(item, "terminee")}
-                        >
-                          Terminer
-                        </Button>
-                      )}
-                      {canCancel && (
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          disabled={isBusy}
-                          onClick={() => updateStatus(item, "cancel")}
-                        >
-                          <XCircle className="size-3.5" aria-hidden />
-                          Annuler
-                        </Button>
-                      )}
-                      {!isCancelled && !isExpired && (
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          disabled={isBusy}
-                          onClick={() => deleteReservation(item.id, item.reservationCode)}
-                        >
-                          <Trash2 className="size-3.5" aria-hidden />
-                          Supprimer
-                        </Button>
-                      )}
+                    <Select
+                      value={statusFilter}
+                      onValueChange={(value) => setStatusFilter(value ?? "all")}
+                    >
+                      <SelectTrigger className="w-full" aria-label="Filtrer par statut">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Tous les statuts</SelectItem>
+                        <SelectItem value="confirmed">Confirmées</SelectItem>
+                        <SelectItem value="collected">Récupérées</SelectItem>
+                        <SelectItem value="terminee">Terminées</SelectItem>
+                        <SelectItem value="cancelled">Annulées</SelectItem>
+                        <SelectItem value="expired">Expirées</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {/* Barre de sélection */}
+                {selectedIds.size > 0 && (
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/30">
+                    <span className="text-sm font-medium text-foreground">
+                      {selectedIds.size} sélectionnée{selectedIds.size > 1 ? "s" : ""}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => confirmBulkDeleteAction()}
+                        disabled={selectedIds.size === 0}
+                      >
+                        <Trash2 className="size-3.5 mr-1.5" />
+                        Supprimer la sélection
+                      </Button>
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="sm"
                         onClick={() => {
-                          // TODO: Ouvrir le détail
+                          setSelectedIds(new Set())
+                          setSelectAll(false)
                         }}
-                        className="h-8 w-8"
-                        aria-label={`Consulter ${item.reservationCode}`}
                       >
-                        <Eye className="size-4" />
+                        Désélectionner
                       </Button>
                     </div>
                   </div>
                 )}
-              )}
-            </div>
 
-            <VendorPagination
-              currentPage={verifiedPage}
-              totalPages={verifiedTotalPages}
-              totalItems={verifiedTotal}
-              pageSize={pageSize}
-              onPageChange={setVerifiedPage}
-              onPageSizeChange={(size) => {
-                setPageSize(size)
-                setVerifiedPage(1)
-              }}
-              sectionName="Réservations vérifiées"
-            />
+                <div className="divide-y divide-border/50">
+                  {verifiedReservations.map((item) => {
+                    const canConfirm =
+                      item.status === "pending" || item.status === "en_attente"
+                    const canCollect = item.status === "confirmed"
+                    const canComplete =
+                      item.status === "confirmed" || item.status === "collected"
+                    const canCancel =
+                      item.status === "pending" ||
+                      item.status === "en_attente" ||
+                      item.status === "confirmed"
+                    const isCollected = item.status === "collected"
+                    const isTerminee = item.status === "terminee"
+                    const isCancelled = item.status === "cancelled"
+                    const isExpired = item.status === "expired"
+                    const isSelected = selectedIds.has(item.id)
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          "flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 p-3 rounded-lg border border-border bg-card shadow-sm transition-all hover:shadow-sm",
+                          isSelected && "bg-primary/5 ring-2 ring-primary ring-offset-2"
+                        )}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelection(item.id)}
+                            className="size-4 rounded border-border text-primary shrink-0"
+                            aria-label={`Sélectionner ${item.reservationCode}`}
+                          />
+                          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                            <Package className="size-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-mono font-semibold text-foreground truncate">
+                                {item.reservationCode}
+                              </p>
+                              <VendorStatusBadge
+                                status={item.status}
+                                label={STATUS_LABELS[item.status] ?? item.status}
+                              />
+                            </div>
+                            <p className="text-sm text-muted-foreground truncate">
+                              {item.clientName}
+                              {item.clientPhone ? ` · ${item.clientPhone}` : ""}
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
+                              <span>{item.brand} · {item.format}</span>
+                              <span>
+                                {item.quantity} bouteille{item.quantity > 1 ? "s" : ""}
+                              </span>
+                              <span>{item.pointName ?? "Dépôt"}</span>
+                              <span>
+                                {AMOUNT_LABELS[item.amountType] ?? item.amountType}
+                              </span>
+                              <span className="tabular-nums font-medium text-foreground">
+                                {item.depotAmount != null
+                                  ? formatPrice(item.depotAmount)
+                                  : formatPrice(item.amount)}
+                              </span>
+                              <span>Réservée : {formatDateTime(item.reservedAt)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-2 sm:ml-4">
+                          {canConfirm && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => updateStatus(item, "confirm")}
+                            >
+                              Confirmer
+                            </Button>
+                          )}
+                          {canCollect && !isCollected && !isTerminee && (
+                            <Button
+                              size="sm"
+                              onClick={() => void collectByCode(item.reservationCode, item.id)}
+                            >
+                              <CheckCircle2 className="size-3.5" aria-hidden />
+                              Retirer
+                            </Button>
+                          )}
+                          {canComplete && !isTerminee && !isCancelled && !isExpired && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => updateStatus(item, "terminee")}
+                            >
+                              Terminer
+                            </Button>
+                          )}
+                          {canCancel && (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => updateStatus(item, "cancel")}
+                            >
+                              <XCircle className="size-3.5" aria-hidden />
+                              Annuler
+                            </Button>
+                          )}
+                          {!isCancelled && !isExpired && (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => deleteReservation(item.id, item.reservationCode)}
+                            >
+                              <Trash2 className="size-3.5" aria-hidden />
+                              Supprimer
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              // TODO: Ouvrir le détail
+                            }}
+                            className="h-8 w-8"
+                            aria-label={`Consulter ${item.reservationCode}`}
+                          >
+                            <Eye className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                })
+                }
+                </div>
+
+                <VendorPagination
+                  currentPage={page}
+                  totalPages={totalPages}
+                  totalItems={total}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size)
+                    setPage(1)
+                  }}
+                  sectionName="Réservations vérifiées"
+                />
+              </>
+            ) : null}
           </>
         )}
       </VendorSectionCard>
@@ -1591,7 +1465,7 @@ export function VendorReservationsDashboard({
           <AlertDialogFooter>
             <AlertDialogCancel>Retour</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => confirmDelete && confirmDeleteReservation(confirmDelete.id)}
+              onClick={confirmDeleteReservation}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Supprimer définitivement
@@ -1617,17 +1491,7 @@ export function VendorReservationsDashboard({
           <AlertDialogFooter>
             <AlertDialogCancel>Retour</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() =>
-                confirmBulkDelete &&
-                confirmBulkDeleteAction(
-                  confirmBulkDelete.section,
-                  Array.from(
-                    confirmBulkDelete.section === "unverified"
-                      ? unverifiedSelectedIds
-                      : verifiedSelectedIds
-                  )
-                )
-              }
+              onClick={confirmBulkDeleteAction}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Supprimer définitivement

@@ -33,6 +33,10 @@ export function PointDeVenteDropdown({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  // Libellé visible (nom — district) du point sélectionné. Permet d'afficher
+  // le nom même si la liste des points n'est pas encore rechargée après une
+  // sélection, évitant que l'identifiant technique ne s'affiche par erreur.
+  const [selectedLabel, setSelectedLabel] = useState<string>("")
   const containerRef = useRef<HTMLDivElement>(null)
   const { user, isLoading: sessionLoading } = useDashboardSession()
 
@@ -128,7 +132,10 @@ export function PointDeVenteDropdown({
           className="truncate"
           style={{ color: disabled ? "var(--muted-foreground)" : "inherit" }}
         >
-          {selectedPoint ? formatPointLabel(selectedPoint, placeholder) : placeholder}
+          {selectedLabel ||
+            (selectedPoint
+              ? formatPointLabel(selectedPoint, placeholder)
+              : placeholder)}
         </span>
         <svg
           width="16"
@@ -177,6 +184,7 @@ export function PointDeVenteDropdown({
                   className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors hover:bg-primary/5 group"
                   onClick={() => {
                     onSelect(point.id)
+                    setSelectedLabel(formatPointLabel(point, placeholder))
                     setOpen(false)
                   }}
                 >

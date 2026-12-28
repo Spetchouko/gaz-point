@@ -117,3 +117,44 @@ export function suggestGasBrands(query: string): readonly OfficialGasBrand[] {
   if (!key) return []
   return OFFICIAL_GAS_BRANDS.filter((brand) => normalizeGasBrandKey(brand).startsWith(key))
 }
+
+/**
+ * Normalise un format de bouteille pour la comparaison entre la création
+ * (formulaire vendeur) et la recherche (filtre format).
+ *
+ * - Remplace les points décimaux par des virgules : "12.5 kg" → "12,5 kg"
+ * - Normalise les espaces multiples en un seul
+ * - Passe en minuscules pour la comparaison
+ *
+ * Retourne null pour une valeur vide ou absente.
+ */
+export function normalizeGasFormat(value: string | null | undefined): string | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed
+    .replace(/\s+/g, " ")
+    .replace(/\./g, ",")
+    .toLowerCase()
+}
+
+/**
+ * Retourne les variantes d'un format pour la recherche en base de données.
+ * Inclut la valeur originale, la version normalisée (virgule) et, le cas
+ * échéant, la version point, afin de retrouver les disponibilités stockées
+ * sous l'un ou l'autre format (ex: "12,5 kg" et "12.5 kg").
+ */
+export function gasFormatVariations(value: string | null | undefined): string[] {
+  if (!value) return []
+  const trimmed = value.trim()
+  if (!trimmed) return []
+  const variations = new Set<string>()
+  variations.add(trimmed)
+  const normalized = normalizeGasFormat(trimmed)
+  if (normalized) variations.add(normalized)
+  // Ajouter la version avec point si la normalisation a produit une virgule
+  if (normalized && normalized.includes(",")) {
+    variations.add(normalized.replace(/,/g, "."))
+  }
+  return Array.from(variations)
+}

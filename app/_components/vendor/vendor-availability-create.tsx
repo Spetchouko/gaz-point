@@ -24,6 +24,10 @@ import {
 } from "@/app/_components/vendor/vendor-ui"
 import { requestJson } from "@/lib/client-request"
 import type { VendorDepotDto } from "@/lib/vendor-dashboard"
+import { CatalogCombobox } from "@/app/_components/catalog-combobox"
+
+type CatalogBrand = { id: string; name: string; nameKey: string }
+type CatalogFormat = { id: string; name: string; nameKey: string }
 
 type ActionError = {
   message: string
@@ -35,7 +39,14 @@ const REGISTERED_HREF = "/dashboard/depot/disponibilites-enregistrees"
 export function VendorAvailabilityCreate({
   depots,
   isCompact = false,
-}: { depots: VendorDepotDto[]; isCompact?: boolean }) {
+  catalogBrands,
+  catalogFormats,
+}: {
+  depots: VendorDepotDto[]
+  isCompact?: boolean
+  catalogBrands: CatalogBrand[]
+  catalogFormats: CatalogFormat[]
+}) {
   const formRef = useRef<HTMLFormElement | null>(null)
   const [selectedDepotId, setSelectedDepotId] = useState<string>(depots[0]?.id ?? "")
   const [brand, setBrand] = useState(depots[0]?.brands[0] ?? "")
@@ -53,13 +64,23 @@ export function VendorAvailabilityCreate({
     [depots, selectedDepotId]
   )
 
-  // When depot changes, reset brand/format to its first values (render-adjust pattern).
+  // Quand le dépôt change, réinitialise marque/format vers ses premières valeurs.
   const [prevDepotId, setPrevDepotId] = useState<string | null>(depot?.id ?? null)
   if ((depot?.id ?? null) !== prevDepotId) {
     setPrevDepotId(depot?.id ?? null)
     setBrand(depot?.brands[0] ?? "")
     setFormat(depot?.formats[0] ?? "")
   }
+
+  // Options du combobox : toutes les marques/formats du catalogue DB.
+  const brandOptions = useMemo<{ value: string; label: string }[]>(
+    () => catalogBrands.map((b) => ({ value: b.name, label: b.name })),
+    [catalogBrands]
+  )
+  const formatOptions = useMemo<{ value: string; label: string }[]>(
+    () => catalogFormats.map((f) => ({ value: f.name, label: f.name })),
+    [catalogFormats]
+  )
 
   const handleAdd = (event: React.FormEvent) => {
     event.preventDefault()
@@ -204,40 +225,42 @@ export function VendorAvailabilityCreate({
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label htmlFor="dispo-brand" className={isCompact ? "text-sm" : undefined}>Marque</Label>
-                  <Select value={brand} onValueChange={(value) => setBrand(value ?? "")} disabled={savingAdd || depot.brands.length === 0}>
-                    <SelectTrigger id="dispo-brand" className="w-full">
-                      <SelectValue placeholder={depot.brands.length === 0 ? "Aucune marque déclarée" : "Choisir une marque"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {depot.brands.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {depot.brands.length === 0 && (
+                  <Label htmlFor="dispo-brand" className={isCompact ? "text-sm" : undefined}>
+                    Marque
+                  </Label>
+                  <CatalogCombobox
+                      id="dispo-brand"
+                      label="Marque"
+                      value={brand}
+                      onValueChange={(value) => setBrand(value ?? "")}
+                      options={brandOptions}
+                      placeholder="Rechercher ou saisir une marque…"
+                      disabled={savingAdd}
+                      addLabel="Ajouter"
+                      noMatchLabel="Aucune marque trouvée"
+                    />
+                  {(depot?.brands.length ?? 0) === 0 && (
                     <p className="text-xs text-muted-foreground">
                       Modifiez ce dépôt pour y ajouter des marques.
                     </p>
                   )}
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="dispo-format" className={isCompact ? "text-sm" : undefined}>Grammage</Label>
-                  <Select value={format} onValueChange={(value) => setFormat(value ?? "")} disabled={savingAdd || depot.formats.length === 0}>
-                    <SelectTrigger id="dispo-format" className="w-full">
-                      <SelectValue placeholder={depot.formats.length === 0 ? "Aucun grammage déclaré" : "Choisir un grammage"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {depot.formats.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {depot.formats.length === 0 && (
+                  <Label htmlFor="dispo-format" className={isCompact ? "text-sm" : undefined}>
+                    Grammage
+                  </Label>
+                  <CatalogCombobox
+                      id="dispo-format"
+                      label="Grammage"
+                      value={format}
+                      onValueChange={(value) => setFormat(value ?? "")}
+                      options={formatOptions}
+                      placeholder="Rechercher ou saisir un grammage…"
+                      disabled={savingAdd}
+                      addLabel="Ajouter"
+                      noMatchLabel="Aucun format trouvé"
+                    />
+                  {(depot?.formats.length ?? 0) === 0 && (
                     <p className="text-xs text-muted-foreground">
                       Modifiez ce dépôt pour y ajouter des grammages.
                     </p>
@@ -247,7 +270,9 @@ export function VendorAvailabilityCreate({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <Label htmlFor="dispo-quantity" className={isCompact ? "text-sm" : undefined}>Quantité</Label>
+                  <Label htmlFor="dispo-quantity" className={isCompact ? "text-sm" : undefined}>
+                    Quantité
+                  </Label>
                   <Input
                     id="dispo-quantity"
                     type="number"
@@ -259,7 +284,9 @@ export function VendorAvailabilityCreate({
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="dispo-price" className={isCompact ? "text-sm" : undefined}>Prix (FCFA)</Label>
+                  <Label htmlFor="dispo-price" className={isCompact ? "text-sm" : undefined}>
+                    Prix (FCFA)
+                  </Label>
                   <Input
                     id="dispo-price"
                     type="number"
@@ -274,7 +301,9 @@ export function VendorAvailabilityCreate({
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="dispo-note" className={isCompact ? "text-sm" : undefined}>Note</Label>
+                <Label htmlFor="dispo-note" className={isCompact ? "text-sm" : undefined}>
+                  Note
+                </Label>
                 <Textarea
                   id="dispo-note"
                   rows={2}

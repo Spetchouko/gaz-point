@@ -30,6 +30,8 @@ export type ResultatRechercheCardProps = {
   hasExchange?: boolean
   hasGasSale?: boolean
   deliveryFee?: number | null
+  /** Prix de la bouteille (FCFA) lorsqu'il est renseigné. */
+  price?: number | null
   /** Distance à vol d'oiseau depuis la position du client, en km. */
   distanceKm?: number | null
   /** Quand true, la carte surligne ce point (marqueur cliqué). */
@@ -69,6 +71,7 @@ export function ResultatRechercheCard({
   hasExchange = false,
   hasGasSale = false,
   deliveryFee = null,
+  price = null,
   distanceKm = null,
   isHighlighted = false,
   ratingAverage,
@@ -260,14 +263,24 @@ export function ResultatRechercheCard({
           </div>
         )}
 
-        {/* LIGNE 2 — marque à gauche, grammage à droite, uniquement si renseignés */}
-        {(brand || format) && (
+        {/* LIGNE 2 — marque à gauche, grammage et prix à droite, uniquement si renseignés */}
+        {(brand || format || price != null) && (
           <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
             <span className="min-w-0 truncate font-medium text-foreground">
               {brand ?? ""}
             </span>
             <span className="shrink-0 text-right text-muted-foreground">
               {format ?? ""}
+              {price != null && format && price > 0 && (
+                <span className="ml-1 text-xs font-semibold text-foreground">
+                  · {formatPrice(price)} FCFA
+                </span>
+              )}
+              {price != null && !format && price > 0 && (
+                <span className="text-xs font-semibold text-foreground">
+                  {formatPrice(price)} FCFA
+                </span>
+              )}
             </span>
           </div>
         )}

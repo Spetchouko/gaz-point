@@ -62,7 +62,6 @@ export async function GET(req: NextRequest) {
       .from(reservation)
       .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
       .where(and(...conditions))
-      .catch(() => [{ count: 0 }])
 
     const total = totalResult[0]?.count ?? 0
 

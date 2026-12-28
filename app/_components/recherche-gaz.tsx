@@ -107,8 +107,6 @@ export function RechercheGaz({
   const [error, setError] = useState<string | null>(null)
   const [reservationPoint, setReservationPoint] = useState<SearchResult | null>(null)
   const [geoState, setGeoState] = useState<GeolocationState>("idle")
-  const [userLat, setUserLat] = useState<number | null>(null)
-  const [userLng, setUserLng] = useState<number | null>(null)
 
   const handleReserve = async (
     disponibiliteId: string,
@@ -135,6 +133,9 @@ export function RechercheGaz({
     setReservationPoint(null)
   }
 
+  /** Geolocation activation banner state. */
+  const [geoActivationShown, setGeoActivationShown] = useState(false)
+
   /**
    * Demande la géolocalisation du navigateur.
    * Retourne les coordonnées si l'autorisation est accordée, null sinon.
@@ -143,6 +144,7 @@ export function RechercheGaz({
     return new Promise((resolve) => {
       if (!navigator.geolocation) {
         setGeoState("unavailable")
+        setGeoActivationShown(true)
         resolve(null)
         return
       }
@@ -153,15 +155,13 @@ export function RechercheGaz({
         (position) => {
           const { latitude, longitude } = position.coords
           setGeoState("granted")
-          setUserLat(latitude)
-          setUserLng(longitude)
           setLocationLabel("Ma position actuelle")
+          setGeoActivationShown(false)
           resolve({ lat: latitude, lng: longitude })
         },
         (error) => {
           setGeoState(error.code === error.PERMISSION_DENIED ? "denied" : "unavailable")
-          setUserLat(null)
-          setUserLng(null)
+          setGeoActivationShown(true)
           resolve(null)
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
@@ -178,13 +178,8 @@ export function RechercheGaz({
       return
     }
 
-    // Si aucun critère n'est renseigné, demander la géolocalisation
-    const hasCriteria = brand || format || zone
-    let geoCoords: { lat: number; lng: number } | null = null
-
-    if (!hasCriteria) {
-      geoCoords = await requestGeolocation()
-    }
+    // Toujours demander la géolocalisation au lancement d'une recherche
+    const geoCoords: { lat: number; lng: number } | null = await requestGeolocation()
 
     const criteria = searchService.normalizeCriteria({
       brand: brand || undefined,
@@ -382,6 +377,37 @@ export function RechercheGaz({
           </Button>
         </form>
       </Card>
+
+      {!redirectToResults && geoActivationShown && geoState === "denied" && (
+        <div className="mt-4 bg-blue-600 border border-blue-500 rounded-xl p-4 sm:p-6 shadow-sm">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="size-5 text-blue-100 mt-0.5 shrink-0" aria-hidden />
+            <div>
+              <p className="mt-0 text-base font-medium text-white">
+                Activez votre position
+              </p>
+              <p className="mt-1 text-sm text-blue-100">
+                Autorisez l&rsquo;accès à votre position pour trouver les
+                points de vente de gaz les plus proches de vous.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setGeoActivationShown(false)
+                void requestGeolocation()
+              }}
+            >
+              <RefreshCw className="size-3 mr-1" aria-hidden />
+              Réessayer la localisation
+            </Button>
+          </div>
+        </div>
+      )}
 
       {!redirectToResults && loading && (
         <div className="mt-4 flex items-center justify-center gap-2 text-sm text-white">

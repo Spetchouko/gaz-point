@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { MapPin, RefreshCw, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { getSlotInfo } from "@/lib/publicite-config";
 
 interface AdSlot {
   id: string;
@@ -39,7 +40,6 @@ export default function EmplacementsPage() {
     emptyState()
   );
   const [refreshKey, setRefreshKey] = useState(0);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const cache = useRef(new Map<string, unknown>());
 
   const fetchSlots = useCallback(() => {
@@ -73,7 +73,6 @@ export default function EmplacementsPage() {
         const payload = (await response.json()) as SlotsResponse;
         cache.current.set(cacheKey, payload);
         setSlotsState({ data: payload.slots, loading: false, error: null });
-        setLastUpdated(new Date());
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -152,7 +151,6 @@ export default function EmplacementsPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {slots.map((slot) => {
-          const targeting = []; // Les campagnes sont chargées par l'onglet Campagnes
           return (
             <Card key={slot.id} className="p-5">
               <div className="flex items-start gap-3">
@@ -182,28 +180,37 @@ export default function EmplacementsPage() {
                 </span>
               </div>
 
-              {slot.formatConfig && (
-                <dl className="mt-4 pt-4 border-t border-border grid grid-cols-2 gap-3 text-sm">
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Présentation</dt>
-                    <dd className="font-medium capitalize">
-                      {slot.formatConfig.presentation ?? "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Ratio</dt>
-                    <dd className="font-medium">
-                      {slot.formatConfig.ratio ?? "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-xs text-muted-foreground">Colonnes</dt>
-                    <dd className="font-medium">
-                      {slot.formatConfig.columns?.toString() ?? "—"}
-                    </dd>
-                  </div>
-                </dl>
-              )}
+              {(() => {
+                const info = getSlotInfo(slot.id);
+                return (
+                  <dl className="mt-4 pt-4 border-t border-border grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Format</dt>
+                      <dd className="font-medium capitalize">
+                        {info.format}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Dimensions</dt>
+                      <dd className="font-medium">
+                        {info.recommended.width} × {info.recommended.height} px
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Ratio</dt>
+                      <dd className="font-medium">
+                        {info.recommended.ratio}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">Surface</dt>
+                      <dd className="font-medium capitalize">
+                        {info.surface}
+                      </dd>
+                    </div>
+                  </dl>
+                );
+              })()}
             </Card>
           );
         })}
@@ -212,7 +219,7 @@ export default function EmplacementsPage() {
       <p className="text-sm text-muted-foreground">
         Les données proviennent du registre central des emplacements
         ({slots.length} configurés). Un emplacement sans campagne éligible
-        n'affiche rien côté public.
+        n&apos;affiche rien c&ocirc;t&eacute; public.
       </p>
     </section>
   );

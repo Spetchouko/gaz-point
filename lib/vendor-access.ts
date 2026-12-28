@@ -1,6 +1,6 @@
 import { db } from "@/db"
-import { vendorSubscription, vendorPromoAccess, manualSubscriptionRequest } from "@/db/schema"
-import { and, desc, eq } from "drizzle-orm"
+import { user, vendorSubscription, vendorPromoAccess, manualSubscriptionRequest } from "@/db/schema"
+import { and, desc, eq, gt } from "drizzle-orm"
 import {
   UNKNOWN_VENDOR_SUBSCRIPTION_DISPLAY,
   isPromoActiveAt,
@@ -373,4 +373,53 @@ export async function getVendorShellAccessProps(
     accessSource: access.display.accessSource,
     subscriptionDisplay: access.display,
   }
+}
+
+/**
+ * Récupère l'ensemble des identifiants de vendeurs qui ont actuellement un
+ * accès valide (abonnement payant actif OU accès promotionnel actif) ET un
+ * compte utilisateur actif (non suspendu).
+ *
+ * Utilisé par la recherche publique pour ne jamais afficher les
+ * disponibilités de vendeurs suspendus ou sans abonnement valide.
+ *
+ * Les deux requêtes s'exécutent en parallèle. Le jeu retourné est vide quand
+ * aucun vendeur ne remplit les conditions, ce qui masque toutes les
+ * disponibilités côté public (sécurité par défaut).
+ */
+export async function getActiveVendorIds(): Promise<Set<string>> {
+  const now = new Date()
+
+  const [subRows, promoRows] = await Promise.all([
+    db
+      .select({ vendorId: vendorSubscription.vendorId })
+      .from(vendorSubscription)
+      .innerJoin(user, eq(vendorSubscription.vendorId, user.id))
+      .where(
+        and(
+          eq(vendorSubscription.status, "active"),
+          gt(vendorSubscription.currentPeriodEnd, now),
+          eq(user.isActive, true),
+          eq(user.role, "vendor")
+        )
+      ),
+    db
+      .select({ vendorId: vendorPromoAccess.vendorId })
+      .from(vendorPromoAccess)
+      .innerJoin(user, eq(vendorPromoAccess.vendorId, user.id))
+      .where(
+        and(
+          eq(vendorPromoAccess.status, "active"),
+          gt(vendorPromoAccess.periodEnd, now),
+          eq(user.isActive, true),
+          eq(user.role, "vendor")
+        )
+      ),
+  ])
+
+  const activeVendorIds = new Set<string>()
+  for (const row of subRows) activeVendorIds.add(row.vendorId)
+  for (const row of promoRows) activeVendorIds.add(row.vendorId)
+
+  return activeVendorIds
 }

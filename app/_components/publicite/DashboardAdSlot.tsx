@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { getSlotInfo } from "@/lib/publicite-config";
-import { PubliciteCard } from "./PubliciteCard";
 import { PubliciteCarousel } from "./PubliciteCarousel";
 import type { AdSlotBannerData } from "@/lib/publicite";
 
@@ -55,7 +54,7 @@ function fetchDashboardAds(slotId: string): Promise<AdSlotBannerData[]> {
 }
 
 /**
- * DashboardAdSlot — Emplacement publicitaire discret pour dashboard.
+ * DashboardAdSlot — Emplacement publicitaire pour dashboard (client/vendeur).
  *
  * - Chargement différé lorsque le conteneur approche du viewport (aucune
  *   requête inutile si l'emplacement n'est pas visible).
@@ -63,7 +62,8 @@ function fetchDashboardAds(slotId: string): Promise<AdSlotBannerData[]> {
  *   requête répétée à chaque rendu.
  * - Retourne `null` tant que rien n'est chargé/éligible ou en cas d'erreur :
  *   aucun cadre vide, aucune hauteur réservée.
- * - Une seule publicité : carte statique ; plusieurs : carrousel.
+ * - Utilise le carousel commun (800 × 300 px, ratio 8:3) avec badge
+ *   « Publicité » et titre « Espace publicitaire ».
  */
 export function DashboardAdSlot({
   slotId,
@@ -141,21 +141,14 @@ export function DashboardAdSlot({
           aria-label={`Emplacement publicitaire : ${slotInfo.label}`}
           role="region"
           aria-roledescription="emplacement publicitaire"
+          className="mx-auto max-w-[800px] w-full px-4"
         >
-          {eligible.length === 1 ? (
-            <PubliciteCard
-              slotId={slotId}
-              slotLabel={slotInfo.label}
-              ads={eligible}
-            />
-          ) : (
-            <PubliciteCarousel
-              slotId={slotId}
-              slotLabel={slotInfo.label}
-              ads={eligible}
-              className="mx-auto max-w-md"
-            />
-          )}
+          <PubliciteCarousel
+            slotId={slotId}
+            slotLabel={slotInfo.label}
+            ads={eligible}
+            className="w-full"
+          />
         </div>
       )}
     </div>

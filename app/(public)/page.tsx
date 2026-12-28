@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     locale: "fr_FR",
     url: "https://www.gazpoints.com/",
     siteName: "GazPoints",
-    description: "GazPoints est la plateforme qui vous permet de rechercher et de vérifier la disponibilité des bouteilles de gaz auprès des points de vente au Cameroun.",
+    description: "GazPoints est la plateforme qui vous permet de rechercher et de vérifier la disponibilité des bouteilles de gaz domestique auprès des points de vente au Cameroun.",
   },
   alternates: {
     canonical: "https://www.gazpoints.com/",
@@ -89,23 +89,25 @@ export default async function Home() {
       />
       <Hero />
 
-      {/* GP-PUBLIC-01 : après la zone principale de recherche — Format bannière */}
-      <AdSlotPublic
-        slotId="GP-PUBLIC-01"
-        format="banner"
-        ads={campaignsBySlot?.["GP-PUBLIC-01"]}
-        priority
-      />
+      {/* GP-PUBLIC-01 : après la zone principale de recherche — Carousel publicitaire */}
+      <div className="mx-auto max-w-[800px] w-full px-4 py-4">
+        <AdSlotPublic
+          slotId="GP-PUBLIC-01"
+          ads={campaignsBySlot?.["GP-PUBLIC-01"]}
+          priority
+        />
+      </div>
 
       <Storytelling />
       <Benefices />
 
-      {/* GP-PUBLIC-03 : entre les sections informatives — Format grille asymétrique */}
-      <AdSlotPublic
-        slotId="GP-PUBLIC-03"
-        format="grid"
-        ads={campaignsBySlot?.["GP-PUBLIC-03"]}
-      />
+      {/* GP-PUBLIC-03 : entre les sections informatives — Carousel publicitaire */}
+      <div className="mx-auto max-w-[800px] w-full px-4 py-4">
+        <AdSlotPublic
+          slotId="GP-PUBLIC-03"
+          ads={campaignsBySlot?.["GP-PUBLIC-03"]}
+        />
+      </div>
 
       <Solution />
       <Fiabilite />
@@ -115,12 +117,13 @@ export default async function Home() {
       <Acces />
       <CtaFinal />
 
-      {/* GP-PUBLIC-04 : avant le pied de page — Format carrousel */}
-      <AdSlotPublic
-        slotId="GP-PUBLIC-04"
-        format="carousel"
-        ads={campaignsBySlot?.["GP-PUBLIC-04"]}
-      />
+      {/* GP-PUBLIC-04 : avant le pied de page — Carousel publicitaire */}
+      <div className="mx-auto max-w-[800px] w-full px-4 py-4">
+        <AdSlotPublic
+          slotId="GP-PUBLIC-04"
+          ads={campaignsBySlot?.["GP-PUBLIC-04"]}
+        />
+      </div>
     </>
   )
 }

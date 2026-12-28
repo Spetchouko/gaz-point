@@ -20,8 +20,8 @@ import { Card } from "@/components/ui/card"
 import { GasBrandAutocomplete } from "@/app/_components/gas-brand-autocomplete"
 import { Input } from "@/components/ui/input"
 import { ResultatRechercheCard } from "@/app/_components/cards/resultat-recherche-card"
+import { ResultatAlternativeCard } from "@/app/_components/cards/resultat-alternative-card"
 import DisponibiliteModal from "@/app/_components/disponibilite-modal"
-import { SearchMap } from "@/app/_components/map/SearchMap"
 import { bottleFormats } from "@/lib/gaz"
 import { useSafeSession } from "@/lib/auth-session"
 import { trackEvent } from "@/lib/analytics"
@@ -29,11 +29,13 @@ import {
   normalizeCoordinate,
   SearchError,
   searchService,
+  type Alternative,
   type SearchCriteria,
   type SearchResultItem,
   type SearchResponse,
 } from "@/lib/search-service"
 import { useGeolocation } from "@/lib/use-geolocation"
+import { cn } from "@/lib/utils"
 import {
   CLOSED_OVERLAY,
   closeOverlay,
@@ -47,6 +49,7 @@ import {
 type ViewState =
   | "loading"
   | "results"
+  | "alternatives"
   | "empty"
   | "error"
   | "auth"
@@ -303,6 +306,7 @@ export function ResultatsRecherche() {
   const userId = session?.user?.id ?? null
 
   const [results, setResults] = useState<SearchResultItem[]>([])
+  const [alternatives, setAlternatives] = useState<Alternative[]>([])
   const [fetchState, setFetchState] = useState<ViewState>("loading")
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined)
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(null)
@@ -371,9 +375,10 @@ export function ResultatsRecherche() {
     if (isPending || !userId) return
 
     let cancelled = false
+    const controller = new AbortController()
 
     searchService
-      .search(criteria)
+      .search(criteria, { signal: controller.signal })
       .then((response: SearchResponse) => {
         if (cancelled) return
         const resultsWithDistance = response.results.map((item) => {
@@ -381,7 +386,15 @@ export function ResultatsRecherche() {
           return item
         })
         setResults(resultsWithDistance)
-        setFetchState(resultsWithDistance.length > 0 ? "results" : "empty")
+        setAlternatives(response.alternatives ?? [])
+        const hasAlternatives = response.alternatives && response.alternatives.length > 0
+        setFetchState(
+          resultsWithDistance.length > 0
+            ? "results"
+            : hasAlternatives
+              ? "alternatives"
+              : "empty"
+        )
         setSettledRequestKey(requestKey)
         setIsSearching(false)
         setPagination({
@@ -399,6 +412,10 @@ export function ResultatsRecherche() {
       })
       .catch((error) => {
         if (cancelled) return
+        // Si la requête a été annulée par l'AbortController, ne pas mettre à jour l'état
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return
+        }
         if (error instanceof SearchError) {
           const { code, status } = error
           if (code === "NETWORK_ERROR") {
@@ -427,6 +444,7 @@ export function ResultatsRecherche() {
 
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [criteria, brand, format, zone, userLat, userLng, isPending, userId, attempt, requestKey])
 
@@ -546,32 +564,6 @@ export function ResultatsRecherche() {
         onSearch={handleSearch}
       />
 
-      {(
-        isSearching ||
-        userLocation != null ||
-        (results.length > 0 && results.some((p) => p.latitude != null))
-      ) && (
-        <section className="space-y-4">
-          <SearchMap
-            userLocation={userLocation}
-            points={results}
-            alternatives={[]}
-            selectedId={overlay.disponibiliteId ?? null}
-            onPointSelect={(point) => {
-              if ("disponibiliteId" in point && point.disponibiliteId) {
-                setOverlay((current) => openDetails(current, point.disponibiliteId))
-              }
-              trackEvent({
-                eventType: "search_results_viewed",
-                path: "/resultats-recherche",
-              })
-            }}
-            isSearching={isSearching}
-            className="h-[300px] md:h-[420px] w-full rounded-2xl border border-border bg-card shadow-sm"
-          />
-        </section>
-      )}
-
       <section className="space-y-4" aria-live="polite">
         {state === "auth" && (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-4 py-12 text-center shadow-sm">
@@ -623,14 +615,58 @@ export function ResultatsRecherche() {
           </div>
         )}
 
-        {state === "empty" && (
+        {state === "alternatives" ? (
+          <section className="space-y-4">
+            <div className="space-y-4">
+              <h2 className="font-heading text-xl font-extrabold tracking-tight text-foreground">
+                Points de vente de gaz à proximité
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Aucune disponibilité de bouteille n&rsquo;est actuellement signalée pour
+                votre recherche. Voici des points de vente qui proposent des services
+                d&rsquo;échange de bouteilles ou d&rsquo;achat de bouteilles de gaz
+                complètes.
+              </p>
+              <div className="resultats-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-3 gap-3 sm:gap-4 md:gap-4 lg:gap-4 xl:gap-4">
+                {alternatives.map((alt) => (
+                  <ResultatAlternativeCard
+                    key={alt.id}
+                    id={alt.id}
+                    name={alt.name}
+                    district={alt.district}
+                    address={alt.address}
+                    phone={alt.phone}
+                    services={alt.services}
+                    ratingAverage={alt.ratingAverage}
+                    ratingCount={alt.ratingCount}
+                    badge={alt.badge}
+                    distanceKm={alt.distanceKm ?? null}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-center gap-2 mt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setFetchState("loading")
+                    setAttempt((value) => value + 1)
+                  }}
+                  className="h-11 w-full gap-2 rounded-xl sm:w-auto"
+                >
+                  <RefreshCw className="size-4" aria-hidden />
+                  Relancer la recherche
+                </Button>
+              </div>
+            </div>
+          </section>
+        ) : state === "empty" ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-4 py-12 text-center shadow-sm">
             <Search className="size-10 text-primary" aria-hidden />
-            <p className="mt-4 text-base font-bold text-foreground">
-              Aucune disponibilité trouvée pour le moment.
+            <p className="mt-4 text-base font-semibold text-foreground">
+              Aucune disponibilité trouvée pour le moment
             </p>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Nous n'avons pas encore trouvé de point de vente correspondant à votre recherche. Nous vous invitons à réessayer ultérieurement.
+              Nous vous invitons à réessayer ultérieurement.
             </p>
             <Button
               variant="outline"
@@ -644,7 +680,7 @@ export function ResultatsRecherche() {
               Relancer la recherche
             </Button>
           </div>
-        )}
+        ) : null}
 
         {state === "results" && (
           <>
@@ -654,7 +690,7 @@ export function ResultatsRecherche() {
               </h1>
               {pagination.totalCount > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  {pagination.totalCount} point{pagination.totalCount > 1 ? "s" : ""} trouvé{pagination.totalCount > 1 ? "s" : ""}
+                  {`Affichage de ${((pagination.page - 1) * pagination.pageSize + 1)} à ${Math.min(pagination.page * pagination.pageSize, pagination.totalCount)} sur ${pagination.totalCount} résultat${pagination.totalCount > 1 ? "s" : ""}`}
                   {pagination.usedFallback && (
                     <span className="ml-2 px-2 py-0.5 text-xs bg-amber-100 text-amber-800 rounded-full">
                       Affichage des points avec services (échange/vente)
@@ -694,6 +730,7 @@ export function ResultatsRecherche() {
                     disponibiliteId={point.disponibiliteId}
                     vendorId={point.vendorId}
                     isOwnPoint={isOwnPoint}
+                    price={point.price ?? null}
                     ratingAverage={point.ratingAverage}
                     ratingCount={point.ratingCount}
                     badge={point.badge}
@@ -705,9 +742,9 @@ export function ResultatsRecherche() {
                 )
               })}
             </div>
-            {/* Pagination */}
+            {/* Pagination avec numéros de pages */}
             {pagination.totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-center gap-2 px-4 py-4 border-t border-border">
+              <div className="mt-6 flex items-center justify-center gap-1 px-4 py-4 border-t border-border">
                 <Button
                   variant="outline"
                   size="sm"
@@ -717,9 +754,34 @@ export function ResultatsRecherche() {
                   <ChevronLeft className="size-4 mr-1" aria-hidden />
                   Précédent
                 </Button>
-                <span className="text-sm text-muted-foreground px-4">
-                  Page {pagination.page} / {pagination.totalPages}
-                </span>
+                {/* Numéros de pages : afficher jusqu'à 5 pages autour de la page courante */}
+                {(() => {
+                  const pages: number[] = []
+                  const showPages = 5
+                  let start = Math.max(1, pagination.page - Math.floor(showPages / 2))
+                  let end = Math.min(pagination.totalPages, start + showPages - 1)
+                  if (end - start < showPages - 1) {
+                    start = Math.max(1, end - showPages + 1)
+                  }
+                  for (let i = start; i <= end; i++) {
+                    pages.push(i)
+                  }
+                  return pages.map((p) => (
+                    <Button
+                      key={p}
+                      variant={p === pagination.page ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => handlePageChange(p)}
+                      className={cn(
+                        "w-9 h-9",
+                        p === pagination.page &&
+                          "bg-primary text-primary-foreground shadow-sm",
+                      )}
+                    >
+                      {p}
+                    </Button>
+                  ))
+                })()}
                 <Button
                   variant="outline"
                   size="sm"

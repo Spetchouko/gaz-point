@@ -309,16 +309,20 @@ export default function VendorSubscriptionPage() {
       {/* Subscription Status Card — Reorganized */}
       <Card className="shadow-sm border-border/50">
         <CardHeader className="pb-4 text-center">
-          <div className="flex flex-col items-center justify-center gap-2">
-            <div className="flex items-center gap-2 justify-center">
+          <div className="flex flex-col items-center justify-center gap-3 sm:gap-4 text-center">
+            <div className="flex items-center gap-2 flex-wrap justify-center min-w-0 w-full">
               <StatusIcon className={cn("size-5", statusConfig.color)} />
-              <CardTitle className="flex items-center gap-2 text-xl">Statut de l&apos;abonnement</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-xl min-w-0 break-words sm:break-normal sm:whitespace-normal">
+                Statut de l'abonnement
+              </CardTitle>
             </div>
-            <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1 mx-auto")}>
+            <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1 shrink-0")}>
               {hasKnownStatus ? display.title : "Statut indisponible"}
             </Badge>
           </div>
-          <CardDescription className="mt-1 mx-auto max-w-md">Informations détaillées sur votre abonnement vendeur</CardDescription>
+          <CardDescription className="mt-1 mx-auto max-w-sm sm:max-w-none break-words">
+            Informations détaillées sur votre abonnement vendeur
+          </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
@@ -331,8 +335,8 @@ export default function VendorSubscriptionPage() {
               <div className="flex-1 text-sm">
                 <p className="font-medium text-amber-800">Statut indisponible</p>
                 <p className="mt-1 text-amber-700">
-                  Nous n&apos;avons pas pu récupérer votre statut réel pour le moment.
-                  Aucune situation n&apos;est présumée : réessayez dans un instant pour
+                  Nous n'avons pas pu récupérer votre statut réel pour le moment.
+                  Aucune situation n'est présumée : réessayez dans un instant pour
                   afficher votre abonnement ou votre accès promotionnel.
                 </p>
               </div>
@@ -379,18 +383,16 @@ export default function VendorSubscriptionPage() {
                   <Shield className="mt-0.5 size-5 shrink-0 text-blue-600" />
                   <div className="flex-1 text-sm">
                     <p className="font-medium text-blue-800 mb-1 break-words">
-                      F&eacute;licitations ! Vous b&eacute;n&eacute;ficiez d&apos;un acc&egrave;s promotionnel offert
-                      par GazPoints.
+                      Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints.
                     </p>
                     <p className="mt-1 text-blue-700 break-words">
-                      Profitez pleinement de toutes les fonctionnalités de votre
-                      espace vendeur pendant la période qui vous a été accordée.
+                      Profitez pleinement de toutes les fonctionnalités de votre espace vendeur pendant la période qui vous a été accordée.
                     </p>
                   </div>
                 </div>
               )}
               {/* Main Info Grid */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {/* Price — masqué pour un accès promotionnel (aucun paiement) */}
               {!isPromoKind && (
                 <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
@@ -503,7 +505,7 @@ export default function VendorSubscriptionPage() {
                     <span className="font-medium">Demande refusée</span>
                   </div>
                   <p className="text-sm text-destructive/80">
-                    Votre pr&eacute;c&eacute;dente demande d&apos;abonnement a &eacute;t&eacute; refus&eacute;e. Vous pouvez soumettre une nouvelle demande.
+                    Votre précédente demande d'abonnement a été refusée. Vous pouvez soumettre une nouvelle demande.
                   </p>
                 </div>
               )}
@@ -514,7 +516,7 @@ export default function VendorSubscriptionPage() {
                   <Button
                     onClick={() => void handlePaySubscription()}
                     disabled={paying || isPaidActive}
-                    className="w-full sm:w-auto min-w-[280px] h-12 gap-2"
+                    className="w-full sm:w-auto h-11 gap-2 max-w-md"
                     size="lg"
                   >
                     {paying ? (
@@ -561,8 +563,8 @@ export default function VendorSubscriptionPage() {
                       </p>
                       <p className="text-sm text-muted-foreground mt-0.5">
                         {displayKind === "promo_active"
-                          ? "Vous b&eacute;n&eacute;ficiez d&apos;un acc&egrave;s gratuit accord&eacute; par l&apos;administrateur. Aucun pr&eacute;l&eacute;vement n&apos;est effectu&eacute; pendant cette p&eacute;riode. Vous pourrez souscrire un abonnement payant &agrave; tout moment depuis cette page."
-                          : `L&apos;acc&egrave;s promotionnel est termin&eacute;. Souscrivez un abonnement payant de ${(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour continuer &agrave; utiliser votre dashboard vendeur.`}
+                          ? "Vous bénéficiez d'un accès gratuit accordé par l'administrateur. Aucun prélèvement n'est effectué pendant cette période. Vous pourrez souscrire un abonnement payant à tout moment depuis cette page."
+                          : `L'accès promotionnel est terminé. Souscrivez un abonnement payant de ${(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour continuer à utiliser votre dashboard vendeur.`}
                       </p>
                     </>
                   ) : isManualRejected ? (
@@ -584,7 +586,7 @@ export default function VendorSubscriptionPage() {
                       <p className="font-medium text-foreground">Renouvellement automatique</p>
                       <p className="text-sm text-muted-foreground mt-0.5">
                         Votre abonnement se renouvelle automatiquement tous les 30 jours.
-                        Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s&apos;effectue via Mobile Money (MTN MoMo ou Orange Money).
+                        Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s'effectue via Mobile Money (MTN MoMo ou Orange Money).
                         Vous pouvez résilier à tout moment depuis cette page.
                       </p>
                     </>
@@ -595,7 +597,7 @@ export default function VendorSubscriptionPage() {
 
             {/* Features included */}
             <div className="pt-2 border-t">
-              <h3 className="text-lg font-semibold mb-4">Ce que l&apos;abonnement inclut</h3>
+              <h3 className="text-lg font-semibold mb-4">Ce que l'abonnement inclut</h3>
               <ul className="grid gap-3 sm:grid-cols-2">
                 <li className="flex items-center gap-2 text-sm text-muted-foreground">
                   <CheckCircle2 className="size-4 text-success shrink-0" />
@@ -658,25 +660,25 @@ export default function VendorSubscriptionPage() {
               >
                 {/* First Row: Security & Payment */}
                 <div className="flex flex-wrap gap-3 mb-4">
-                  <div className="flex-1 min-w-[160px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <Lock className="size-4 text-primary" />
                     </div>
                     <span className="text-sm font-medium text-foreground">Paiement sécurisé</span>
                   </div>
-                  <div className="flex-1 min-w-[140px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <Smartphone className="size-4 text-primary" />
                     </div>
                     <span className="text-sm font-medium text-foreground">MTN MoMo</span>
                   </div>
-                  <div className="flex-1 min-w-[160px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <Smartphone className="size-4 text-primary" />
                     </div>
                     <span className="text-sm font-medium text-foreground">Orange Money</span>
                   </div>
-                  <div className="flex-1 min-w-[160px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <CheckCircle2 className="size-4 text-primary" />
                     </div>
@@ -686,25 +688,25 @@ export default function VendorSubscriptionPage() {
 
                 {/* Second Row: Conditions & Renewal */}
                 <div className="flex flex-wrap gap-3">
-                  <div className="flex-1 min-w-[180px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <RefreshCw className="size-4 text-primary" />
                     </div>
                     <span className="text-sm font-medium text-foreground">Renouvellement auto.</span>
                   </div>
-                  <div className="flex-1 min-w-[160px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <XCircle className="size-4 text-primary" />
                     </div>
                     <span className="text-sm font-medium text-foreground">Résiliable à tout moment</span>
                   </div>
-                  <div className="flex-1 min-w-[160px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <Calendar className="size-4 text-primary" />
                     </div>
                     <span className="text-sm font-medium text-foreground">Durée : 30 jours</span>
                   </div>
-                  <div className="flex-1 min-w-[160px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <DollarSign className="size-4 text-primary" />
                     </div>
@@ -712,7 +714,7 @@ export default function VendorSubscriptionPage() {
                       Abonnement : {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA
                     </span>
                   </div>
-                  <div className="flex-1 min-w-[180px] flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
                     <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
                       <FileText className="size-4 text-primary" />
                     </div>
@@ -835,7 +837,7 @@ export default function VendorSubscriptionPage() {
           <div className="mt-6 pt-4 border-t border-border/50 flex justify-end">
             <Link
               href="/dashboard/vendeur/abonnement/detail"
-              className="flex items-center gap-1 text-sm text-primary hover:underline whitespace-nowrap"
+              className="flex items-center gap-1 text-sm text-primary hover:underline"
             >
               <ChevronRight className="size-4" />
               Voir les détails

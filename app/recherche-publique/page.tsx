@@ -30,9 +30,9 @@ async function RecherchePubliqueAd() {
   }
   if (ads.length === 0) return null
   return (
-    <div className="container mx-auto max-w-7xl px-4 pb-10 sm:px-6 lg:px-8">
-      {/* GP-PUBLIC-02 : après les résultats de recherche — Format carte */}
-      <AdSlotPublic slotId="GP-PUBLIC-02" format="card" ads={ads} />
+    <div className="mx-auto max-w-[800px] w-full px-4 py-4">
+      {/* GP-PUBLIC-02 : après les résultats de recherche — Carousel publicitaire */}
+      <AdSlotPublic slotId="GP-PUBLIC-02" ads={ads} />
     </div>
   )
 }

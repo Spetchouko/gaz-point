@@ -2,6 +2,7 @@ import { VendorAvailabilityCreate } from "@/app/_components/vendor/vendor-availa
 import { VendorLoadError } from "@/app/_components/vendor/vendor-load-error"
 import { requireVendor } from "@/lib/session"
 import { getVendorDepots } from "@/lib/vendor-dashboard"
+import { getCatalogBrands, getCatalogFormats } from "@/lib/catalog"
 
 export const dynamic = "force-dynamic"
 
@@ -21,5 +22,17 @@ export default async function DisponibiliteNouvellePage() {
     )
   }
 
-  return <VendorAvailabilityCreate depots={depots} isCompact />
+  const [catalogBrands, catalogFormats] = await Promise.all([
+    getCatalogBrands(),
+    getCatalogFormats(),
+  ])
+
+  return (
+    <VendorAvailabilityCreate
+      depots={depots}
+      isCompact
+      catalogBrands={catalogBrands}
+      catalogFormats={catalogFormats}
+    />
+  )
 }

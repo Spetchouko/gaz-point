@@ -1,15 +1,4 @@
-import {
-  PubliciteBanner,
-} from "./PubliciteBanner";
-import {
-  PubliciteCard,
-} from "./PubliciteCard";
-import {
-  PubliciteGrid,
-} from "./PubliciteGrid";
-import {
-  PubliciteCarousel,
-} from "./PubliciteCarousel";
+import { PubliciteCarousel } from "./PubliciteCarousel";
 import { getCachedAdCampaignsForSlot, getSlotInfo } from "@/lib/publicite";
 import type { AdSlotBannerData } from "@/lib/publicite";
 import type { AdFormat } from "@/lib/publicite-config";
@@ -19,7 +8,7 @@ export type { AdFormat };
 export interface AdSlotPublicProps {
   /** Identifiant de l'emplacement publicitaire (ex: GP-PUBLIC-01) */
   slotId: string;
-  /** Format de présentation (par défaut celui du registre central) */
+  /** Format de présentation (toujours "carousel" pour les 6 emplacements) */
   format?: AdFormat;
   /** Publicités déjà récupérées par la page (évite les requêtes redondantes) */
   ads?: AdSlotBannerData[];
@@ -36,16 +25,16 @@ export interface AdSlotPublicProps {
  *   pour tous les emplacements) ou récupérées via le cache serveur.
  * - Retourne `null` si aucune campagne éligible : aucun cadre, aucune hauteur
  *   réservée, aucun élément HTML quand l'emplacement est vide.
+ * - Tous les 6 emplacements utilisent le carousel commun (format 800 × 300 px,
+ *   ratio 8:3).
  */
 export async function AdSlotPublic({
   slotId,
-  format,
   ads: adsProp,
   className,
   priority = false,
 }: AdSlotPublicProps) {
   const info = getSlotInfo(slotId);
-  const resolvedFormat = format ?? info.format;
 
   const ads =
     adsProp !== undefined
@@ -57,46 +46,14 @@ export async function AdSlotPublic({
     return null;
   }
 
-  switch (resolvedFormat) {
-    case "banner":
-      return (
-        <PubliciteBanner
-          slotId={slotId}
-          slotLabel={info.label}
-          ads={ads}
-          className={className}
-          priority={priority}
-        />
-      );
-    case "card":
-      return (
-        <PubliciteCard
-          slotId={slotId}
-          slotLabel={info.label}
-          ads={ads}
-          className={className}
-          priority={priority}
-        />
-      );
-    case "grid":
-      return (
-        <PubliciteGrid
-          slotId={slotId}
-          slotLabel={info.label}
-          ads={ads}
-          className={className}
-          priority={priority}
-        />
-      );
-    case "carousel":
-      return (
-        <PubliciteCarousel
-          slotId={slotId}
-          slotLabel={info.label}
-          ads={ads}
-          className={className}
-          priority={priority}
-        />
-      );
-  }
+  // Tous les emplacements utilisent le carousel commun.
+  return (
+    <PubliciteCarousel
+      slotId={slotId}
+      slotLabel={info.label}
+      ads={ads}
+      className={className}
+      priority={priority}
+    />
+  );
 }
