@@ -26,17 +26,22 @@ Exemple : `NEXT_PUBLIC_SEARCH_API_URL=https://api.gazpoints.com`
 
 ### 3.1 Recherche de points de vente
 
-**GET** `{BASE_URL}/search`
+Deux points d'entrée, selon le contexte de l'utilisateur :
 
-Paramètres de requête :
+- **GET** `/api/recherche` — recherche authentifiée (client connecté). Nécessite une session valide.
+- **GET** `/api/recherche-publique` — recherche publique (sans authentification).
+
+Paramètres de requête communs :
 
 | Paramètre | Type | Obligatoire | Description |
 |-----------|------|-------------|-------------|
 | `brand` | string | Non | Marque de bouteille (ex: "Total", "Tradex") |
 | `format` | string | Non | Format de bouteille (ex: "6 kg", "12,5 kg", "15 kg") |
 | `zone` | string | Non | Quartier, ville ou point de repère (ex: "Akwa", "Bonamoussadi") |
-| `limit` | number | Non | Nombre max de résultats (1-100, défaut 50) |
-| `offset` | number | Non | Décalage pour pagination (défaut 0) |
+| `lat` / `lng` | number | Non | Coordonnées GPS du client (tri et filtre par distance) |
+| `radius` | number | Non | Rayon de recherche en mètres (défaut 3000) |
+| `page` | number | Non | Numéro de page (défaut 1) |
+| `pageSize` | number | Non | Résultats par page (défaut 10, maximum 10) |
 
 **Réponse (200 OK)** :
 
@@ -76,9 +81,14 @@ Paramètres de requête :
       "gasSaleEnabled": false
     }
   ],
-  "total": 42,
-  "limit": 50,
-  "offset": 0
+  "count": 10,
+  "totalCount": 42,
+  "page": 1,
+  "pageSize": 10,
+  "totalPages": 5,
+  "disponibiliteIds": ["uuid"],
+  "usedFallback": false,
+  "alternatives": []
 }
 ```
 
@@ -140,11 +150,13 @@ En cas d'erreur, le corps de la réponse doit être :
 
 ## 6. Pagination
 
-- `limit` : nombre maximum de résultats par page (défaut 50, max 100).
-- `offset` : nombre de résultats à ignorer (défaut 0).
-- `total` : nombre total de résultats disponibles (indépendant de `limit`).
+- `page` : numéro de la page (défaut 1).
+- `pageSize` : nombre maximum de résultats par page (défaut 10, maximum 10).
+- `totalCount` : nombre total de résultats disponibles (indépendant de `pageSize`).
+- `totalPages` : `Math.ceil(totalCount / pageSize)`.
 
-Le frontend calcule le nombre de pages : `Math.ceil(total / limit)`.
+Le backend applique la pagination en base (LIMIT/OFFSET). Le frontend calcule le
+nombre de pages : `Math.ceil(totalCount / pageSize)`.
 
 ## 7. Règles de validation
 

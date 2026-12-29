@@ -255,8 +255,8 @@ export default function VendorSubscriptionPage() {
 
   if (initialLoading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="size-8 animate-spin text-primary" />
+      <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
+        <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
         <p className="mt-3 text-sm text-muted-foreground">
           Chargement de votre abonnement…
         </p>
@@ -294,56 +294,69 @@ export default function VendorSubscriptionPage() {
             : "Date de fin"
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto px-4 py-8">
+    <div className="w-full space-y-5 sm:space-y-6">
       {/* Header */}
-      <div className="text-center space-y-2">
-        <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <CreditCard className="size-8" />
+      <div className="space-y-2 text-center">
+        <div className="mx-auto mb-3 flex size-12 sm:size-16 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <CreditCard className="size-6 sm:size-8" aria-hidden />
         </div>
-        <h1 className="text-3xl font-bold tracking-tight">Abonnement Vendeur GazPoints</h1>
-        <p className="text-muted-foreground">
+        <h1 className="text-2xl font-bold tracking-tight break-words text-balance sm:text-3xl">
+          Abonnement Vendeur GazPoints
+        </h1>
+        <p className="text-sm text-muted-foreground break-words sm:text-base">
           Gérez votre abonnement pour accéder au tableau de bord vendeur
         </p>
       </div>
 
       {/* Subscription Status Card — Reorganized */}
-      <Card className="shadow-sm border-border/50">
-        <CardHeader className="pb-4 text-center">
-          <div className="flex flex-col items-center justify-center gap-3 sm:gap-4 text-center">
-            <div className="flex items-center gap-2 flex-wrap justify-center min-w-0 w-full">
-              <StatusIcon className={cn("size-5", statusConfig.color)} />
-              <CardTitle className="flex items-center gap-2 text-xl min-w-0 break-words sm:break-normal sm:whitespace-normal">
-                Statut de l'abonnement
-              </CardTitle>
+      <Card className="w-full min-w-0 shadow-sm border-border/50">
+        <CardHeader className="grid-cols-1 pb-4 min-w-0">
+          <div className="flex w-full min-w-0 flex-col gap-3">
+            <div className="flex w-full min-w-0 flex-col items-start gap-2">
+              <div className="flex w-full min-w-0 items-start gap-2.5">
+                <StatusIcon
+                  className={cn("mt-0.5 size-5 shrink-0", statusConfig.color)}
+                  aria-hidden
+                />
+                <CardTitle className="min-w-0 flex-1 break-words text-lg leading-snug [overflow-wrap:anywhere] sm:text-xl">
+                  Statut de l’abonnement
+                </CardTitle>
+              </div>
+              <Badge
+                variant={statusConfig.variant}
+                className={cn(
+                  statusConfig.color,
+                  "mt-1 h-auto w-fit max-w-full shrink whitespace-normal break-words px-3 py-1 text-left text-xs leading-snug [overflow-wrap:anywhere] sm:text-sm"
+                )}
+              >
+                {hasKnownStatus ? display.title : "Statut indisponible"}
+              </Badge>
             </div>
-            <Badge variant={statusConfig.variant} className={cn(statusConfig.color, "text-sm px-3 py-1 shrink-0")}>
-              {hasKnownStatus ? display.title : "Statut indisponible"}
-            </Badge>
+            <CardDescription className="text-sm leading-snug break-words [overflow-wrap:anywhere]">
+              Informations détaillées sur votre abonnement vendeur
+            </CardDescription>
           </div>
-          <CardDescription className="mt-1 mx-auto max-w-sm sm:max-w-none break-words">
-            Informations détaillées sur votre abonnement vendeur
-          </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-6">
+        <CardContent className="min-w-0 space-y-5 sm:space-y-6">
           {loadError && !hasLoaded && !refreshing ? (
             <div
-              className="flex flex-col gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-start"
+              className="flex min-w-0 flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-start sm:gap-4"
               role="alert"
             >
-              <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-600" />
-              <div className="flex-1 text-sm">
+              <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-600" aria-hidden />
+              <div className="min-w-0 flex-1 text-sm break-words">
                 <p className="font-medium text-amber-800">Statut indisponible</p>
                 <p className="mt-1 text-amber-700">
-                  Nous n'avons pas pu récupérer votre statut réel pour le moment.
-                  Aucune situation n'est présumée : réessayez dans un instant pour
+                  Nous n’avons pas pu récupérer votre statut réel pour le moment.
+                  Aucune situation n’est présumée : réessayez dans un instant pour
                   afficher votre abonnement ou votre accès promotionnel.
                 </p>
               </div>
               <Button
                 type="button"
                 variant="outline"
-                className="gap-2 shrink-0"
+                className="h-auto min-h-9 w-full gap-2 whitespace-normal py-2 sm:w-auto"
                 disabled={refreshing}
                 onClick={() => {
                   setRefreshing(true)
@@ -362,69 +375,52 @@ export default function VendorSubscriptionPage() {
             <>
               {refreshErrorMessage && (
                 <div
-                  className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:flex-row sm:items-start"
+                  className="flex min-w-0 items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3"
                   role="alert"
                 >
-                  <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-600" />
-                  <div className="flex-1 text-sm">
-                    <p className="font-medium text-amber-800 mb-1">
+                  <AlertCircle className="mt-0.5 size-5 shrink-0 text-amber-600" aria-hidden />
+                  <div className="min-w-0 flex-1 text-sm break-words">
+                    <p className="mb-1 font-medium text-amber-800">
                       Rechargement échoué
                     </p>
-                    <p className="mt-1 text-amber-700">{refreshErrorMessage}</p>
-                  </div>
-                </div>
-              )}
-              {/* Message promotionnel — affiché sous l'en-tête quand accès promo actif */}
-              {isPromoKind && display?.kind === "promo_active" && (
-                <div
-                  className="rounded-lg border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-start gap-4"
-                  role="status"
-                >
-                  <Shield className="mt-0.5 size-5 shrink-0 text-blue-600" />
-                  <div className="flex-1 text-sm">
-                    <p className="font-medium text-blue-800 mb-1 break-words">
-                      Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints.
-                    </p>
-                    <p className="mt-1 text-blue-700 break-words">
-                      Profitez pleinement de toutes les fonctionnalités de votre espace vendeur pendant la période qui vous a été accordée.
-                    </p>
+                    <p className="text-amber-700">{refreshErrorMessage}</p>
                   </div>
                 </div>
               )}
               {/* Main Info Grid */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
               {/* Price — masqué pour un accès promotionnel (aucun paiement) */}
               {!isPromoKind && (
-                <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                    <DollarSign className="size-4 shrink-0" />
-                    Prix mensuel
+                <div className="min-w-0 rounded-xl bg-muted/30 p-3.5 sm:p-4 border border-border/50">
+                  <div className="mb-1 flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                    <DollarSign className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 break-words">Prix mensuel</span>
                   </div>
-                  <p className="text-2xl font-bold tabular-nums text-foreground">
+                  <p className="text-xl font-bold tabular-nums text-foreground break-words sm:text-2xl">
                     {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA
                   </p>
                 </div>
               )}
 
               {/* Duration */}
-              <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                  <Clock className="size-4 shrink-0" />
-                  Durée
+              <div className="min-w-0 rounded-xl bg-muted/30 p-3.5 sm:p-4 border border-border/50">
+                <div className="mb-1 flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 break-words">Durée</span>
                 </div>
-                <p className="text-2xl font-bold tabular-nums text-foreground">
+                <p className="text-xl font-bold tabular-nums text-foreground break-words sm:text-2xl">
                   {relevantDurationDays ? `${relevantDurationDays} jours` : "—"}
                 </p>
               </div>
 
               {/* Start Date */}
               {relevantStartDate && (
-                <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                    <Calendar className="size-4 shrink-0" />
-                    Date de début
+                <div className="min-w-0 rounded-xl bg-muted/30 p-3.5 sm:p-4 border border-border/50">
+                  <div className="mb-1 flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                    <Calendar className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 break-words">Date de début</span>
                   </div>
-                  <p className="text-xl font-bold tabular-nums text-foreground">
+                  <p className="text-lg font-bold tabular-nums text-foreground break-words sm:text-xl">
                     {formatDate(relevantStartDate)}
                   </p>
                 </div>
@@ -432,12 +428,12 @@ export default function VendorSubscriptionPage() {
 
               {/* Expiry Date */}
               {relevantEndDate && (
-                <div className="rounded-xl bg-muted/30 p-4 border border-border/50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                    <Calendar className="size-4 shrink-0" />
-                    {endDateLabel}
+                <div className="min-w-0 rounded-xl bg-muted/30 p-3.5 sm:p-4 border border-border/50">
+                  <div className="mb-1 flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                    <Calendar className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 break-words">{endDateLabel}</span>
                   </div>
-                  <p className="text-xl font-bold tabular-nums text-foreground">
+                  <p className="text-lg font-bold tabular-nums text-foreground break-words sm:text-xl">
                     {formatDate(relevantEndDate)}
                   </p>
                 </div>
@@ -448,14 +444,14 @@ export default function VendorSubscriptionPage() {
                 const days = display?.daysRemaining ?? null
                 if (days === null || days < 0) return null
                 return (
-                  <div className="sm:col-span-2 lg:col-span-1 rounded-xl bg-primary/5 p-4 border border-primary/10">
-                    <div className="flex items-center gap-2 text-sm text-primary mb-1">
-                      <Zap className="size-4 shrink-0" />
-                      Jours restants
+                  <div className="min-w-0 sm:col-span-2 lg:col-span-1 rounded-xl bg-primary/5 p-3.5 sm:p-4 border border-primary/10">
+                    <div className="mb-1 flex items-start gap-2 text-xs sm:text-sm text-primary">
+                      <Zap className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      <span className="min-w-0 break-words">Jours restants</span>
                     </div>
-                    <p className="text-3xl font-bold tabular-nums text-primary">
+                    <p className="text-2xl font-bold tabular-nums text-primary break-words sm:text-3xl">
                       {days}
-                      <span className="text-lg font-normal text-muted-foreground ml-1">jour{days > 1 ? "s" : ""}</span>
+                      <span className="ml-1 text-base font-normal text-muted-foreground sm:text-lg">jour{days > 1 ? "s" : ""}</span>
                     </p>
                   </div>
                 )
@@ -463,12 +459,12 @@ export default function VendorSubscriptionPage() {
 
               {/* Barre de progression de validité — abonnement payé uniquement */}
               {isPaidActive && subscription?.currentPeriodStart && subscription?.currentPeriodEnd && (
-                <div className="sm:col-span-2 lg:col-span-4 rounded-xl bg-muted/30 p-4 border border-border/50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <Clock className="size-4 shrink-0" />
-                    Progression de validité
+                <div className="col-span-full min-w-0 rounded-xl bg-muted/30 p-3.5 sm:p-4 border border-border/50">
+                  <div className="mb-2 flex items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                    <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 break-words">Progression de validité</span>
                   </div>
-                  <div className="w-full bg-muted rounded-full h-3">
+                  <div className="h-3 w-full rounded-full bg-muted">
                     <div
                       className="h-3 rounded-full bg-primary transition-all duration-300"
                       style={{
@@ -476,7 +472,7 @@ export default function VendorSubscriptionPage() {
                       }}
                     />
                   </div>
-                  <p className="text-sm text-muted-foreground mt-1">
+                  <p className="mt-2 text-xs sm:text-sm text-muted-foreground break-words">
                     Votre abonnement payé est valide pendant 30 jours. La barre indique la part restante de validité.
                   </p>
                 </div>
@@ -484,12 +480,12 @@ export default function VendorSubscriptionPage() {
 
               {/* Manual Pending Status */}
               {isManualPending && manualConfig && (
-                <div className="sm:col-span-2 lg:col-span-4 rounded-xl bg-amber/5 p-4 border border-amber/20">
-                  <div className="flex items-center gap-2 text-sm text-amber-800 mb-2">
-                    <Clock className="size-4 shrink-0" />
-                    <span className="font-medium">Paiement en cours de validation</span>
+                <div className="col-span-full min-w-0 rounded-xl bg-amber/5 p-3.5 sm:p-4 border border-amber/20">
+                  <div className="mb-2 flex items-start gap-2 text-xs sm:text-sm text-amber-800">
+                    <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 font-medium break-words">Paiement en cours de validation</span>
                   </div>
-                  <div className="space-y-1 text-sm text-amber-700">
+                  <div className="space-y-1 text-xs sm:text-sm text-amber-700 break-words">
                     <p>Votre demande a été soumise et attend la validation de notre équipe.</p>
                     <p>Montant : {manualConfig.amount.toLocaleString("fr-FR")} {manualConfig.currency}</p>
                     <p>Date de soumission : {formatDate(display?.subscriptionEndDate ?? null)}</p>
@@ -499,50 +495,50 @@ export default function VendorSubscriptionPage() {
 
               {/* Manual Rejected Status */}
               {isManualRejected && (
-                <div className="sm:col-span-2 lg:col-span-4 rounded-xl bg-destructive/5 p-4 border border-destructive/20">
-                  <div className="flex items-center gap-2 text-sm text-destructive mb-2">
-                    <AlertCircle className="size-4 shrink-0" />
-                    <span className="font-medium">Demande refusée</span>
+                <div className="col-span-full min-w-0 rounded-xl bg-destructive/5 p-3.5 sm:p-4 border border-destructive/20">
+                  <div className="mb-2 flex items-start gap-2 text-xs sm:text-sm text-destructive">
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span className="min-w-0 font-medium break-words">Demande refusée</span>
                   </div>
-                  <p className="text-sm text-destructive/80">
-                    Votre précédente demande d'abonnement a été refusée. Vous pouvez soumettre une nouvelle demande.
+                  <p className="text-xs sm:text-sm text-destructive/80 break-words">
+                    Votre précédente demande d’abonnement a été refusée. Vous pouvez soumettre une nouvelle demande.
                   </p>
                 </div>
               )}
 
               {/* Payment Button — visible tant que l'abonnement n'est pas actif ni en attente */}
               {!isPaidActive && !isManualPending && (
-                <div className="sm:col-span-2 lg:col-span-4 flex flex-col items-center gap-3">
+                <div className="col-span-full flex w-full min-w-0 flex-col items-stretch gap-3 sm:items-center">
                   <Button
                     onClick={() => void handlePaySubscription()}
                     disabled={paying || isPaidActive}
-                    className="w-full sm:w-auto h-11 gap-2 max-w-md"
+                    className="h-auto min-h-11 w-full max-w-full gap-2 whitespace-normal break-words px-4 py-2.5 text-center sm:w-auto sm:max-w-md"
                     size="lg"
                   >
                     {paying ? (
                       <>
-                        <Loader2 className="size-4 animate-spin" />
-                        Initialisation du paiement…
+                        <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+                        <span className="min-w-0">Initialisation du paiement…</span>
                       </>
                     ) : isPaidActive ? (
                       <>
-                        <CheckCircle2 className="size-4" />
-                        {display?.title}
+                        <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+                        <span className="min-w-0">{display?.title}</span>
                       </>
                     ) : (
                       <>
-                        <CreditCard className="size-4" />
-                        Payer mon abonnement
+                        <CreditCard className="size-4 shrink-0" aria-hidden />
+                        <span className="min-w-0">Payer mon abonnement</span>
                       </>
                     )}
                   </Button>
                   {paymentError && (
                     <div
-                      className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive max-w-md"
+                      className="flex w-full min-w-0 max-w-full items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-xs sm:text-sm text-destructive sm:max-w-md"
                       role="alert"
                     >
-                      <AlertCircle className="size-4 shrink-0 mt-0.5" />
-                      <span>{paymentError}</span>
+                      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      <span className="min-w-0 break-words">{paymentError}</span>
                     </div>
                   )}
                 </div>
@@ -550,18 +546,18 @@ export default function VendorSubscriptionPage() {
             </div>
 
             {/* Renewal Info */}
-            <div className="rounded-lg bg-muted/30 p-4 border border-border/50">
-              <div className="flex items-start gap-3">
-                <div className="flex-shrink-0 mt-0.5 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                  <Zap className="size-4 text-primary" />
+            <div className="min-w-0 rounded-lg bg-muted/30 p-3.5 sm:p-4 border border-border/50">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 mt-0.5">
+                  <Zap className="size-4 text-primary" aria-hidden />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   {isPromoKind ? (
                     <>
-                      <p className="font-medium text-foreground">
+                      <p className="font-medium text-foreground break-words text-sm sm:text-base">
                         {displayKind === "promo_active" ? "Accès promotionnel" : "Souscrire un abonnement"}
                       </p>
-                      <p className="text-sm text-muted-foreground mt-0.5">
+                      <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground break-words">
                         {displayKind === "promo_active"
                           ? "Vous bénéficiez d'un accès gratuit accordé par l'administrateur. Aucun prélèvement n'est effectué pendant cette période. Vous pourrez souscrire un abonnement payant à tout moment depuis cette page."
                           : `L'accès promotionnel est terminé. Souscrivez un abonnement payant de ${(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour continuer à utiliser votre dashboard vendeur.`}
@@ -569,24 +565,24 @@ export default function VendorSubscriptionPage() {
                     </>
                   ) : isManualRejected ? (
                     <>
-                      <p className="font-medium text-foreground">Souscrire un abonnement</p>
-                      <p className="text-sm text-muted-foreground mt-0.5">
+                      <p className="font-medium text-foreground break-words text-sm sm:text-base">Souscrire un abonnement</p>
+                      <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground break-words">
                         Votre précédente demande a été refusée. Souscrivez un abonnement payant de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA pour accéder à votre dashboard vendeur.
                       </p>
                     </>
                   ) : displayKind === "none" ? (
                     <>
-                      <p className="font-medium text-foreground">Souscrire un abonnement</p>
-                      <p className="text-sm text-muted-foreground mt-0.5">
+                      <p className="font-medium text-foreground break-words text-sm sm:text-base">Souscrire un abonnement</p>
+                      <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground break-words">
                         Souscrivez un abonnement payant de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA via Mobile Money (MTN MoMo ou Orange Money) pour accéder à votre dashboard vendeur.
                       </p>
                     </>
                   ) : (
                     <>
-                      <p className="font-medium text-foreground">Renouvellement automatique</p>
-                      <p className="text-sm text-muted-foreground mt-0.5">
+                      <p className="font-medium text-foreground break-words text-sm sm:text-base">Renouvellement automatique</p>
+                      <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground break-words">
                         Votre abonnement se renouvelle automatiquement tous les 30 jours.
-                        Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s'effectue via Mobile Money (MTN MoMo ou Orange Money).
+                        Le prélèvement de {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA s’effectue via Mobile Money (MTN MoMo ou Orange Money).
                         Vous pouvez résilier à tout moment depuis cette page.
                       </p>
                     </>
@@ -597,31 +593,31 @@ export default function VendorSubscriptionPage() {
 
             {/* Features included */}
             <div className="pt-2 border-t">
-              <h3 className="text-lg font-semibold mb-4">Ce que l'abonnement inclut</h3>
-              <ul className="grid gap-3 sm:grid-cols-2">
-                <li className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  Accès au tableau de bord vendeur
+              <h3 className="mb-3 text-base font-semibold break-words sm:text-lg sm:mb-4">Ce que l’abonnement inclut</h3>
+              <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                <li className="flex min-w-0 items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="min-w-0 break-words">Accès au tableau de bord vendeur</span>
                 </li>
-                <li className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  Création et gestion de points de vente
+                <li className="flex min-w-0 items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="min-w-0 break-words">Création et gestion de points de vente</span>
                 </li>
-                <li className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  Publication de disponibilités (gaz, marques, formats)
+                <li className="flex min-w-0 items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="min-w-0 break-words">Publication de disponibilités (gaz, marques, formats)</span>
                 </li>
-                <li className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  Réception et gestion des réservations
+                <li className="flex min-w-0 items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="min-w-0 break-words">Réception et gestion des réservations</span>
                 </li>
-                <li className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  Statistiques de visibilité de vos annonces
+                <li className="flex min-w-0 items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="min-w-0 break-words">Statistiques de visibilité de vos annonces</span>
                 </li>
-                <li className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-success shrink-0" />
-                  Badge vendeur certifié sur la plateforme
+                <li className="flex min-w-0 items-start gap-2 text-xs sm:text-sm text-muted-foreground">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                  <span className="min-w-0 break-words">Badge vendeur certifié sur la plateforme</span>
                 </li>
               </ul>
             </div>
@@ -629,22 +625,22 @@ export default function VendorSubscriptionPage() {
           )}
 
           {/* Security & Conditions Card — Collapsible Horizontal Cards Layout */}
-          <Card className="border-border/50 shadow-sm">
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-xl">
-                  <Shield className="size-5 text-primary" />
-                  Sécurité et conditions
+          <Card className="w-full min-w-0 border-border/50 shadow-sm">
+            <CardHeader className="grid-cols-1 pb-2 min-w-0">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <CardTitle className="flex min-w-0 items-start gap-2 text-base sm:text-xl">
+                  <Shield className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+                  <span className="min-w-0 break-words">Sécurité et conditions</span>
                 </CardTitle>
                 <button
                   type="button"
                   onClick={() => setSecurityExpanded(!securityExpanded)}
-                  className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors p-1 rounded"
+                  className="flex shrink-0 items-center gap-1 rounded p-1.5 text-xs sm:text-sm text-muted-foreground transition-colors hover:text-foreground"
                   aria-expanded={securityExpanded}
                   aria-controls="security-content"
                 >
                   <ChevronDown
-                    className={cn("size-4 transition-transform duration-200", securityExpanded && "rotate-180")}
+                    className={cn("size-4 shrink-0 transition-transform duration-200", securityExpanded && "rotate-180")}
                     aria-hidden
                   />
                   <span className="hidden sm:inline">{securityExpanded ? "Masquer" : "Afficher"}</span>
@@ -654,74 +650,76 @@ export default function VendorSubscriptionPage() {
             <CardContent id="security-content">
               <div
                 className={cn(
-                  "overflow-hidden transition-all duration-300 ease-in-out",
-                  securityExpanded ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"
+                  "grid transition-[grid-template-rows,opacity] duration-300 ease-in-out motion-reduce:transition-none",
+                  securityExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
                 )}
               >
+                <div className="min-h-0 overflow-hidden">
                 {/* First Row: Security & Payment */}
-                <div className="flex flex-wrap gap-3 mb-4">
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <Lock className="size-4 text-primary" />
+                <div className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 sm:mb-4 sm:gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <Lock className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">Paiement sécurisé</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Paiement sécurisé</span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <Smartphone className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <Smartphone className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">MTN MoMo</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">MTN MoMo</span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <Smartphone className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <Smartphone className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">Orange Money</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Orange Money</span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <CheckCircle2 className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <CheckCircle2 className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">Confirmation paiement</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Confirmation paiement</span>
                   </div>
                 </div>
 
                 {/* Second Row: Conditions & Renewal */}
-                <div className="flex flex-wrap gap-3">
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <RefreshCw className="size-4 text-primary" />
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 sm:gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <RefreshCw className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">Renouvellement auto.</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Renouvellement auto.</span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <XCircle className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <XCircle className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">Résiliable à tout moment</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Résiliable à tout moment</span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <Calendar className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <Calendar className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">Durée : 30 jours</span>
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Durée : 30 jours</span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <DollarSign className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <DollarSign className="size-4 text-primary" aria-hidden />
                     </div>
-                    <span className="text-sm font-medium text-foreground">
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">
                       Abonnement : {(subscription?.amount ?? 5000).toLocaleString("fr-FR")} FCFA
                     </span>
                   </div>
-                  <div className="flex-1 flex items-center gap-2 p-3 rounded-lg bg-muted/30 border border-border/50">
-                    <div className="flex-shrink-0 size-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <FileText className="size-4 text-primary" />
+                  <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border/50 bg-muted/30 p-3">
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <FileText className="size-4 text-primary" aria-hidden />
                     </div>
-                    <Link href="/cgv" className="text-sm font-medium text-primary hover:underline">
+                    <Link href="/cgv" className="min-w-0 flex-1 break-words text-xs font-medium text-primary hover:underline sm:text-sm">
                       CGV complètes
                     </Link>
                   </div>
+                </div>
                 </div>
               </div>
             </CardContent>
@@ -731,8 +729,8 @@ export default function VendorSubscriptionPage() {
           {(() => {
             // Message unique déduit des données réelles (payant ou promotionnel).
             // Aucun message n'est montré si le statut n'a pas pu être récupéré.
-            // Le cas promo_active est déjà affiché dans l'encart sous l'en-tête
-            // pour éviter toute répétition.
+            // Le cas promo_active est déjà décrit dans le bloc « Accès promotionnel »
+            // ci-dessus pour éviter toute répétition.
             let warning: { title: string; message: string; variant: "destructive" | "warning" | "success" | "info"; icon: typeof AlertCircle } | null = null
 
             if (hasKnownStatus && display && display.kind !== "promo_active") {
@@ -819,12 +817,12 @@ export default function VendorSubscriptionPage() {
                     : "text-amber-800"
 
             return (
-              <div className={cn("rounded-lg border", borderColor, bgColor, "p-4")} role="alert">
-                <div className="flex items-start gap-3">
-                  <Icon className={cn("mt-0.5 size-5 shrink-0", iconColor)} />
-                  <div className="text-sm">
-                    <p className="font-medium text-foreground mb-1 break-words">{warning.title}</p>
-                    <p className={cn("text-muted-foreground", messageColor, "break-words")}>
+              <div className={cn("min-w-0 rounded-lg border p-3.5 sm:p-4", borderColor, bgColor)} role="alert">
+                <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+                  <Icon className={cn("mt-0.5 size-5 shrink-0", iconColor)} aria-hidden />
+                  <div className="min-w-0 flex-1 text-xs sm:text-sm">
+                    <p className="mb-1 font-medium text-foreground break-words">{warning.title}</p>
+                    <p className={cn("text-muted-foreground break-words", messageColor)}>
                       {warning.message}
                     </p>
                   </div>
@@ -834,12 +832,12 @@ export default function VendorSubscriptionPage() {
           })()}
 
           {/* Voir les détails — positionné en bas de la carte */}
-          <div className="mt-6 pt-4 border-t border-border/50 flex justify-end">
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-border/50 pt-4">
             <Link
               href="/dashboard/vendeur/abonnement/detail"
-              className="flex items-center gap-1 text-sm text-primary hover:underline"
+              className="inline-flex max-w-full items-center gap-1 text-sm text-primary break-words hover:underline"
             >
-              <ChevronRight className="size-4" />
+              <ChevronRight className="size-4 shrink-0" aria-hidden />
               Voir les détails
             </Link>
           </div>
@@ -847,9 +845,9 @@ export default function VendorSubscriptionPage() {
       </Card>
 
       {/* Back Link */}
-      <div className="text-center pt-4">
-        <Link href="/dashboard/vendeur" className="flex items-center justify-center gap-1 text-sm text-primary hover:underline">
-          <ArrowLeft className="size-4" />
+      <div className="pt-2 text-center">
+        <Link href="/dashboard/vendeur" className="inline-flex max-w-full items-center justify-center gap-1.5 text-sm text-primary break-words hover:underline">
+          <ArrowLeft className="size-4 shrink-0" aria-hidden />
           Retour au tableau de bord
         </Link>
       </div>

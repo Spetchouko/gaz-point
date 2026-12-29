@@ -14,6 +14,7 @@ import {
   Truck,
   X,
 } from "lucide-react"
+import { requestJson } from "@/lib/client-request"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -294,6 +295,66 @@ export default function DisponibiliteReservationModal({
   const view = useMemo(() => buildDisponibiliteView(item, detail), [item, detail])
   const availableServices = useMemo(() => listDisponibiliteServices(view), [view])
 
+  // Charger le détail de la disponibilité depuis l'API (avec timeout pour éviter
+  // un chargement infini si le serveur ne répond pas).
+  const detailAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!item.disponibiliteId) {
+      setLoadingDetail(false)
+      return
+    }
+
+    const previousController = detailAbortRef.current
+    if (previousController) {
+      previousController.abort()
+    }
+    const controller = new AbortController()
+    detailAbortRef.current = controller
+
+    let cancelled = false
+
+    async function loadDetail() {
+      try {
+        setLoadingDetail(true)
+        setLoadError(null)
+        const payload = await requestJson<DisponibiliteApiData>(
+          `/api/disponibilite/${encodeURIComponent(item.disponibiliteId)}`,
+          {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+            signal: controller.signal,
+          },
+          { timeoutMs: 10_000 }
+        )
+        if (!cancelled && !controller.signal.aborted) {
+          if (payload?.disponibilite && payload?.pointDeVente) {
+            setDetail(payload)
+          } else {
+            setLoadError("Réponse inattendue du serveur")
+          }
+        }
+      } catch (error) {
+        if (!cancelled && !controller.signal.aborted) {
+          setLoadError(
+            error instanceof Error
+              ? error.message
+              : "Impossible de charger les détails"
+          )
+        }
+      } finally {
+        if (!cancelled) setLoadingDetail(false)
+      }
+    }
+
+    void loadDetail()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [item.disponibiliteId])
+
   const isOwnPoint =
     currentUserRole === "vendor" &&
     currentUserId !== null &&
@@ -419,8 +480,12 @@ export default function DisponibiliteReservationModal({
       setSubmitError("Cette disponibilité n'est plus réservable.")
       return
     }
-    if (quantity < 1 || quantity > maxQuantity || servicesTotal.total <= 0) {
+    if (quantity < 1 || quantity > maxQuantity) {
       setSubmitError(`Choisissez une quantité entre 1 et ${maxQuantity}.`)
+      return
+    }
+    if (!view.brand || !view.format) {
+      setSubmitError("Cette disponibilité ne précise pas la marque et le format.")
       return
     }
 
@@ -455,7 +520,6 @@ export default function DisponibiliteReservationModal({
     view.brand,
     view.format,
     isReservable,
-    servicesTotal.total,
     mainService,
     onConfirmed,
   ])
@@ -695,7 +759,8 @@ export default function DisponibiliteReservationModal({
             !isReservable ||
             quantity < 1 ||
             quantity > maxQuantity ||
-            servicesTotal.total <= 0
+            !view.brand ||
+            !view.format
           }
           className="h-11 flex-1 gap-2 text-sm font-semibold sm:flex-none sm:px-6 shadow-sm shadow-green-200/60 hover:shadow-green-300/80 transition-all"
         >

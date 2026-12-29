@@ -284,8 +284,17 @@ export function ResultatsRecherchePublique() {
   const refresh = params.get("refresh") === "1"
   const latParam = params.get("lat")
   const lngParam = params.get("lng")
+  const pageParam = params.get("page")
+  const pageSizeParam = params.get("pageSize")
   const userLat = latParam ? Number(latParam) : null
   const userLng = lngParam ? Number(lngParam) : null
+  const pageFromUrl = Number.parseInt(pageParam ?? "1", 10)
+  const pageSizeFromUrl = Number.parseInt(pageSizeParam ?? "10", 10)
+  const page = Number.isFinite(pageFromUrl) && pageFromUrl >= 1 ? pageFromUrl : 1
+  const pageSize =
+    Number.isFinite(pageSizeFromUrl) && pageSizeFromUrl >= 1
+      ? Math.min(10, pageSizeFromUrl)
+      : 10
 
   const criteria = useMemo(
     () =>
@@ -307,6 +316,11 @@ export function ResultatsRecherchePublique() {
   const [isSearching, setIsSearching] = useState(false)
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [overlay, setOverlay] = useState<DisponibiliteOverlayState>(CLOSED_OVERLAY)
+  // Item sélectionné pour la modale de détail/réservation.
+  // Stocké séparément de `results` afin que la modale s'ouvre même si l'item
+  // n'est plus présent dans la liste courante (pagination, rechargement,
+  // état vide/alternatives).
+  const [modalItem, setModalItem] = useState<SearchResultItem | null>(null)
   const [, startTransition] = useTransition()
   const {
     state: geoState,
@@ -320,8 +334,8 @@ export function ResultatsRecherchePublique() {
     totalPages: number
     usedFallback?: boolean
   }>({
-    page: 1,
-    pageSize: 50,
+    page,
+    pageSize,
     totalCount: 0,
     totalPages: 0,
   })
@@ -336,6 +350,8 @@ export function ResultatsRecherchePublique() {
         zone,
         userLat,
         userLng,
+        page,
+        pageSize,
         attempt,
         refresh,
         userLocation?.lat,
@@ -347,6 +363,8 @@ export function ResultatsRecherchePublique() {
       zone,
       userLat,
       userLng,
+      page,
+      pageSize,
       attempt,
       refresh,
       userLocation?.lat,
@@ -382,7 +400,12 @@ export function ResultatsRecherchePublique() {
     const currentSeq = ++responseSequencer
 
     searchService
-      .searchPublic(criteria, { refresh, signal: controller.signal })
+      .searchPublic(criteria, {
+        page,
+        pageSize,
+        refresh,
+        signal: controller.signal,
+      })
       .then((response: SearchResponse) => {
         // Ignorer les réponses obsolètes (race condition).
         if (cancelled || currentSeq !== responseSequencer) return
@@ -442,7 +465,7 @@ export function ResultatsRecherchePublique() {
       cancelled = true
       controller.abort()
     }
-  }, [criteria, brand, format, zone, userLat, userLng, attempt, requestKey, refresh])
+  }, [criteria, page, pageSize, brand, format, zone, userLat, userLng, attempt, requestKey, refresh])
 
   const handleSearch = useCallback(
     async (nextCriteria: SearchCriteria, manual = false) => {
@@ -501,15 +524,16 @@ export function ResultatsRecherchePublique() {
 
   // Une seule fenêtre superposée : l'état partagé porte la disponibilité
   // sélectionnée et l'étape affichée pour toutes les cartes.
-  const selectedItem = overlay.disponibiliteId
-    ? results.find((point) => point.disponibiliteId === overlay.disponibiliteId) ?? null
-    : null
+  // modalItem est défini directement au clic (voir handleOpenDetails /
+  // handleOpenReservation) pour éviter que la modale ne reste fermée quand
+  // l'item n'est plus présent dans `results` (pagination, rechargement).
 
   const handleOpenDetails = useCallback((point: SearchResultItem) => {
     trackEvent({
       eventType: "availability_viewed",
       path: "/resultats-recherche",
     })
+    setModalItem(point)
     setOverlay((current) => openDetails(current, point.disponibiliteId))
   }, [])
 
@@ -518,6 +542,7 @@ export function ResultatsRecherchePublique() {
       eventType: "reservation_clicked",
       path: "/resultats-recherche",
     })
+    setModalItem(point)
     setOverlay((current) =>
       openReservation(current, point.disponibiliteId, point.quantity)
     )
@@ -532,6 +557,7 @@ export function ResultatsRecherchePublique() {
 
   const handleOverlayClose = useCallback(() => {
     setOverlay(closeOverlay())
+    setModalItem(null)
   }, [])
 
   return (
@@ -744,16 +770,16 @@ export function ResultatsRecherchePublique() {
         )}
       </section>
 
-      {selectedItem && (
+      {modalItem && (
         <DisponibiliteModal
-          key={selectedItem.disponibiliteId}
-          item={selectedItem}
+          key={modalItem.disponibiliteId}
+          item={modalItem}
           step={overlay.step}
           quantity={overlay.quantity}
           onStepChange={handleOverlayStepChange}
           onQuantityChange={(quantity) =>
             setOverlay((current) =>
-              setReservationQuantity(current, quantity, selectedItem.quantity)
+              setReservationQuantity(current, quantity, modalItem.quantity)
             )
           }
           onClose={handleOverlayClose}

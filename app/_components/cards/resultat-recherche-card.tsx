@@ -148,7 +148,7 @@ export function ResultatRechercheCard({
           {isOwnPoint ? (
             <div className="flex items-center justify-center rounded-lg border border-border bg-muted/50 px-2 text-xs text-muted-foreground">
               <Info className="size-3" aria-hidden />
-              <span className="whitespace-nowrap">Réservation interdite</span>
+              <span className="whitespace-nowrap">Votre propre point de vente</span>
             </div>
           ) : (
             <Button

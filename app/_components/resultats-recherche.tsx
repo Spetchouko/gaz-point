@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import {
@@ -287,8 +287,19 @@ export function ResultatsRecherche() {
   const zone = params.get("zone")?.trim() ?? ""
   const latParam = params.get("lat")
   const lngParam = params.get("lng")
+  const pageParam = params.get("page")
+  const pageSizeParam = params.get("pageSize")
   const userLat = latParam ? Number(latParam) : null
   const userLng = lngParam ? Number(lngParam) : null
+  // pageSize est plafonné à 10 par le serveur ; on lit la valeur demandée
+  // côté client pour l'afficher et la renvoyer à chaque navigation.
+  const pageFromUrl = Number.parseInt(pageParam ?? "1", 10)
+  const pageSizeFromUrl = Number.parseInt(pageSizeParam ?? "10", 10)
+  const page = Number.isFinite(pageFromUrl) && pageFromUrl >= 1 ? pageFromUrl : 1
+  const pageSize =
+    Number.isFinite(pageSizeFromUrl) && pageSizeFromUrl >= 1
+      ? Math.min(10, pageSizeFromUrl)
+      : 10
 
   const criteria = useMemo(
     () =>
@@ -314,12 +325,18 @@ export function ResultatsRecherche() {
   const [isSearching, setIsSearching] = useState(false)
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [overlay, setOverlay] = useState<DisponibiliteOverlayState>(CLOSED_OVERLAY)
+  // Item sélectionné pour la modale de détail/réservation.
+  // Stocké séparément de `results` afin que la modale s'ouvre même si l'item
+  // n'est plus présent dans la liste courante (pagination, rechargement,
+  // état vide/alternatives).
+  const [modalItem, setModalItem] = useState<SearchResultItem | null>(null)
   const [, startTransition] = useTransition()
   const {
     state: geoState,
     location: geoLocation,
     request: requestGeo,
   } = useGeolocation()
+  const searchAbortRef = useRef<AbortController | null>(null)
   const [pagination, setPagination] = useState<{
     page: number
     pageSize: number
@@ -327,8 +344,8 @@ export function ResultatsRecherche() {
     totalPages: number
     usedFallback?: boolean
   }>({
-    page: 1,
-    pageSize: 20,
+    page,
+    pageSize,
     totalCount: 0,
     totalPages: 0,
   })
@@ -341,6 +358,8 @@ export function ResultatsRecherche() {
         zone,
         userLat,
         userLng,
+        page,
+        pageSize,
         attempt,
         userLocation?.lat,
         userLocation?.lng,
@@ -351,6 +370,8 @@ export function ResultatsRecherche() {
       zone,
       userLat,
       userLng,
+      page,
+      pageSize,
       attempt,
       userLocation?.lat,
       userLocation?.lng,
@@ -374,13 +395,25 @@ export function ResultatsRecherche() {
   useEffect(() => {
     if (isPending || !userId) return
 
-    let cancelled = false
+    // Annuler la requête précédente pour éviter qu'une réponse obsolète
+    // écrase une recherche plus récente (race condition).
+    const previousController = searchAbortRef.current
+    if (previousController) {
+      previousController.abort()
+    }
     const controller = new AbortController()
+    searchAbortRef.current = controller
+
+    let cancelled = false
+    let responseSequencer = 0
+    const currentSeq = ++responseSequencer
 
     searchService
-      .search(criteria, { signal: controller.signal })
+      .search(criteria, { page, pageSize, signal: controller.signal })
       .then((response: SearchResponse) => {
-        if (cancelled) return
+        // Ignorer les réponses obsolètes ou annulées.
+        if (cancelled || currentSeq !== responseSequencer) return
+        if (controller.signal.aborted) return
         const resultsWithDistance = response.results.map((item) => {
           if (item.distanceKm != null) return item
           return item
@@ -411,7 +444,7 @@ export function ResultatsRecherche() {
         })
       })
       .catch((error) => {
-        if (cancelled) return
+        if (cancelled || controller.signal.aborted) return
         // Si la requête a été annulée par l'AbortController, ne pas mettre à jour l'état
         if (error instanceof DOMException && error.name === "AbortError") {
           return
@@ -446,7 +479,20 @@ export function ResultatsRecherche() {
       cancelled = true
       controller.abort()
     }
-  }, [criteria, brand, format, zone, userLat, userLng, isPending, userId, attempt, requestKey])
+  }, [
+    criteria,
+    page,
+    pageSize,
+    brand,
+    format,
+    zone,
+    userLat,
+    userLng,
+    isPending,
+    userId,
+    attempt,
+    requestKey,
+  ])
 
   const pathname = usePathname()
 
@@ -518,9 +564,9 @@ export function ResultatsRecherche() {
 
   // Une seule fenêtre superposée : l'état partagé porte la disponibilité
   // sélectionnée et l'étape affichée pour toutes les cartes.
-  const selectedItem = overlay.disponibiliteId
-    ? results.find((point) => point.disponibiliteId === overlay.disponibiliteId) ?? null
-    : null
+  // modalItem est défini directement au clic (voir handleOpenDetails /
+  // handleOpenReservation) pour éviter que la modale ne reste fermée quand
+  // l'item n'est plus présent dans `results` (pagination, rechargement).
 
   const handleOpenDetails = useCallback((point: SearchResultItem) => {
     trackEvent({
@@ -528,6 +574,7 @@ export function ResultatsRecherche() {
       path: "/resultats-recherche",
       metadata: { zone: criteria.zone ?? "" },
     })
+    setModalItem(point)
     setOverlay((current) => openDetails(current, point.disponibiliteId))
   }, [criteria.zone])
 
@@ -537,6 +584,7 @@ export function ResultatsRecherche() {
       path: "/resultats-recherche",
       metadata: { zone: criteria.zone ?? "" },
     })
+    setModalItem(point)
     setOverlay((current) =>
       openReservation(current, point.disponibiliteId, point.quantity)
     )
@@ -551,6 +599,7 @@ export function ResultatsRecherche() {
 
   const handleOverlayClose = useCallback(() => {
     setOverlay(closeOverlay())
+    setModalItem(null)
   }, [])
 
   return (
@@ -797,16 +846,16 @@ export function ResultatsRecherche() {
         )}
       </section>
 
-      {selectedItem && (
+      {modalItem && (
         <DisponibiliteModal
-          key={selectedItem.disponibiliteId}
-          item={selectedItem}
+          key={modalItem.disponibiliteId}
+          item={modalItem}
           step={overlay.step}
           quantity={overlay.quantity}
           onStepChange={handleOverlayStepChange}
           onQuantityChange={(quantity) =>
             setOverlay((current) =>
-              setReservationQuantity(current, quantity, selectedItem.quantity)
+              setReservationQuantity(current, quantity, modalItem.quantity)
             )
           }
           onClose={handleOverlayClose}

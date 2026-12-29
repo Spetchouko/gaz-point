@@ -111,7 +111,9 @@ const promoActive = resolveVendorSubscriptionDisplay({
   now: NOW,
 })
 expectEq("promo actif : kind", promoActive.kind, "promo_active")
-expectEq("promo actif : titre exact", promoActive.title, "Félicitations ! Vous bénéficiez d'un accès promotionnel offert par GazPoints.")
+expectEq("promo actif : titre exact", promoActive.title, "Accès promotionnel actif")
+expectEq("promo actif : plus de message de félicitations dans le titre", promoActive.title.includes("Félicitations"), false)
+expectEq("promo actif : plus de formule « accès promotionnel offert » dans le titre", promoActive.title.toLowerCase().includes("accès promotionnel offert"), false)
 expectEq("promo actif : accès", promoActive.hasAccess, true)
 expectEq("promo actif : source", promoActive.accessSource, "promo")
 expectEq("promo actif : jours restants", promoActive.daysRemaining, 25)

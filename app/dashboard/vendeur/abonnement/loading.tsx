@@ -1,6 +1,6 @@
 export default function AbonnementLoading() {
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6" aria-busy="true" aria-label="Chargement de l'abonnement">
+    <div className="w-full space-y-5 sm:space-y-6" aria-busy="true" aria-label="Chargement de l'abonnement">
       <div className="h-7 w-64 animate-pulse rounded bg-muted" />
       <div className="h-4 w-96 max-w-full animate-pulse rounded bg-muted/60" />
       <div className="grid gap-4 lg:grid-cols-3">

@@ -12,6 +12,7 @@ import {
   Truck,
   X,
 } from "lucide-react"
+import { requestJson } from "@/lib/client-request"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -338,22 +339,16 @@ export default function DisponibiliteDetailModal({
       try {
         setLoadingDetail(true)
         setLoadError(null)
-        const response = await fetch(
+        const payload = await requestJson<DisponibiliteApiData>(
           `/api/disponibilite/${encodeURIComponent(item.disponibiliteId)}`,
           {
+            method: "GET",
             headers: { Accept: "application/json" },
             cache: "no-store",
             signal: controller.signal,
-          }
+          },
+          { timeoutMs: 10_000 }
         )
-        if (!response.ok) {
-          throw new Error(
-            response.status === 404
-              ? "Disponibilité introuvable"
-              : "Détails indisponibles pour le moment"
-          )
-        }
-        const payload = (await response.json()) as DisponibiliteApiData
         if (!payload?.disponibilite || !payload?.pointDeVente) {
           throw new Error("Réponse inattendue du serveur")
         }
@@ -361,7 +356,9 @@ export default function DisponibiliteDetailModal({
       } catch (error) {
         if (!cancelled && !controller.signal.aborted) {
           setLoadError(
-            error instanceof Error ? error.message : "Impossible de charger les détails"
+            error instanceof Error
+              ? error.message
+              : "Impossible de charger les détails"
           )
         }
       } finally {

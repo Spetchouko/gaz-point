@@ -7,6 +7,8 @@ import {
   type AccountAccessDecision,
   type AuthAccountRecord,
 } from "@/lib/auth-routing"
+
+export type { AccountAccessDecision }
 import { withTransientRetry } from "@/lib/transient-retry"
 
 export type AuthAccountLoader = (
@@ -74,9 +76,19 @@ export async function getAuthenticatedAccountAccess(
       return { status: "unauthenticated" }
     }
 
-    const account = await loadAccount(userId)
+    let account: AuthAccountRecord | null = null
+    try {
+      account = await loadAccount(userId)
+    } catch {
+      // Échec de lecture du compte utilisateur : on considère l'accès comme
+      // une erreur de session, sans faire planter le rendu de la page.
+      return { status: "session_error" }
+    }
     return evaluateAccountAccess(account)
   } catch {
+    // Toute erreur (connexion Neon, table session manquante, timeout, etc.)
+    // retourne une décision d'erreur de session. Jamais d'erreur levée :
+    // la page appelante doit pouvoir rediriger ou afficher un état dégradé.
     return { status: "session_error" }
   }
 }

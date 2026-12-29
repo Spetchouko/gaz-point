@@ -3,7 +3,10 @@ import { Suspense } from "react"
 import { redirect } from "next/navigation"
 import type { Metadata } from "next"
 import { auth } from "@/lib/auth"
-import { getAuthenticatedAccountAccess } from "@/lib/auth-access"
+import {
+  getAuthenticatedAccountAccess,
+  type AccountAccessDecision,
+} from "@/lib/auth-access"
 import {
   CLIENT_RESULTS_PATH,
   resolveClientResultsAccess,
@@ -51,7 +54,17 @@ export default async function ResultatsRecherchePage({
 }) {
   const params = await searchParams
   const requestHeaders = await headers()
-  const access = await getAuthenticatedAccountAccess(requestHeaders)
+
+  let access: AccountAccessDecision
+  try {
+    access = await getAuthenticatedAccountAccess(requestHeaders)
+  } catch {
+    // Défensif : getAuthenticatedAccountAccess ne doit jamais lever, mais en
+    // cas d'erreur imprévue (connexion Neon, table session, etc.), on traite
+    // comme une erreur de session pour rediriger proprement vers /connexion
+    // au lieu d'afficher une erreur 500 qui bloquerait toute la page.
+    access = { status: "session_error" }
+  }
 
   if (access.status !== "ready" || !access.role) {
     redirect(loginRedirect(params))

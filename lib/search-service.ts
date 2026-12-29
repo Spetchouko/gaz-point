@@ -141,8 +141,10 @@ export class SearchService {
 
   /**
    * Construit l'URL de recherche à partir des critères avec pagination.
+   *
+   * pageSize est plafonné à 10 résultats par page (exigence métier).
    */
-  buildSearchUrl(criteria: SearchCriteria, page = 1, pageSize = 20): string {
+  buildSearchUrl(criteria: SearchCriteria, page = 1, pageSize = 10): string {
     const params = new URLSearchParams()
     if (criteria.brand) params.set("brand", criteria.brand)
     if (criteria.format) params.set("format", criteria.format)
@@ -160,7 +162,7 @@ export class SearchService {
   /**
    * Construit l'URL de recherche publique à partir des critères avec pagination.
    */
-  buildPublicSearchUrl(criteria: SearchCriteria, page = 1, pageSize = 50, refresh = false): string {
+  buildPublicSearchUrl(criteria: SearchCriteria, page = 1, pageSize = 10, refresh = false): string {
     const params = new URLSearchParams()
     if (criteria.brand) params.set("brand", criteria.brand)
     if (criteria.format) params.set("format", criteria.format)
@@ -229,7 +231,7 @@ export class SearchService {
     criteria: SearchCriteria,
     options: { page?: number; pageSize?: number; signal?: AbortSignal } = {}
   ): Promise<SearchResponse> {
-    const { page = 1, pageSize = 20, signal } = options
+    const { page = 1, pageSize = 10, signal } = options
     const url = this.buildSearchUrl(criteria, page, pageSize)
 
     let res: Response
@@ -296,7 +298,7 @@ export class SearchService {
     criteria: SearchCriteria,
     options: { page?: number; pageSize?: number; signal?: AbortSignal; refresh?: boolean } = {}
   ): Promise<SearchResponse> {
-    const { page = 1, pageSize = 50, signal, refresh = false } = options
+    const { page = 1, pageSize = 10, signal, refresh = false } = options
     const url = this.buildPublicSearchUrl(criteria, page, pageSize, refresh)
 
     let res: Response
@@ -402,8 +404,8 @@ export class SearchService {
 
     const pageSize =
       typeof raw.pageSize === "number" && Number.isFinite(raw.pageSize)
-        ? raw.pageSize
-        : 20
+        ? Math.min(10, Math.max(1, raw.pageSize))
+        : 10
 
     const totalPages =
       typeof raw.totalPages === "number" && Number.isFinite(raw.totalPages)

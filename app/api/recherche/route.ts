@@ -15,6 +15,7 @@ import {
 } from "@/lib/publicite-attribution"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
 import { getActiveVendorIds } from "@/lib/vendor-access"
+import { withTransientRetry } from "@/lib/transient-retry"
 import { RateLimiter } from "@/lib/rate-limit"
 
 /** Rate limiter recherche : 30 requêtes par minute par IP. */
@@ -23,6 +24,15 @@ const searchRateLimiter = RateLimiter.ipOnly(30, 60_000)
 // Rayon de recherche par défaut et rayon maximal d'élargissement (en mètres).
 const DEFAULT_RADIUS_METERS = 3000
 const MAX_EXPANDED_RADIUS_METERS = 20_000
+
+// Nombre maximal de points de vente chargés en mémoire pour une recherche.
+// Empêche le scan O(N) de tous les points actifs (C-01) et limite la clause IN.
+const MAX_POINTS_PER_SEARCH = 500
+
+function rowsOf(result: unknown): Record<string, unknown>[] {
+  const rows = (result as { rows?: unknown } | null)?.rows
+  return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : []
+}
 
 type SearchResult = {
   id: string
@@ -89,50 +99,36 @@ async function fetchPointsWithFallback(
   // 1. D'abord, récupérer les points actifs (pas de limite côté SQL : toutes
   // les disponibilités doivent pouvoir être trouvées, indépendamment de la
   // pagination des résultats).
-  const allPoints = (await db
-    .select({
-      id: pointDeVente.id,
-      name: pointDeVente.name,
-      district: pointDeVente.district,
-      address: pointDeVente.address,
-      phone: pointDeVente.phone,
-      latitude: pointDeVente.latitude,
-      longitude: pointDeVente.longitude,
-      brands: pointDeVente.brands,
-      formats: pointDeVente.formats,
-      deliveryEnabled: pointDeVente.deliveryEnabled,
-      deliveryFee: pointDeVente.deliveryFee,
-      exchangeEnabled: pointDeVente.exchangeEnabled,
-      gasSaleEnabled: pointDeVente.gasSaleEnabled,
-      // Rating fields
-      ratingAverage: pointDeVente.ratingAverage,
-      ratingCount: pointDeVente.ratingCount,
-      badge: pointDeVente.badge,
-      vendorId: pointDeVente.vendorId,
-    })
-    .from(pointDeVente)
-    .where(
-      and(...pointConditions)
-    )
-) as unknown as Array<{
-    id: string
-    name: string
-    district: string | null
-    address: string | null
-    phone: string | null
-    latitude: number | null
-    longitude: number | null
-    brands: string[] | null
-    formats: string[] | null
-    deliveryEnabled: boolean
-    deliveryFee: number | null
-    exchangeEnabled: boolean
-    gasSaleEnabled: boolean
-    ratingAverage: number | null
-    ratingCount: number
-    badge: PointDeVenteBadge
-    vendorId: string | null
-  }>
+  // Requête défensive : SELECT * via db.execute pour éviter toute erreur
+  // "column does not exist" sur les colonnes non migrées de Neon
+  // (consigneEnabled, latitude, longitude, etc.). normalizeDepotRow filtre
+  // automatiquement les colonnes absentes.
+  const allPointsRaw = await withTransientRetry(() =>
+    db.execute(sql`select * from point_de_vente where ${and(...pointConditions)} order by updated_at desc limit ${MAX_POINTS_PER_SEARCH}`)
+  )
+
+  const allPoints = rowsOf(allPointsRaw).map((row) => ({
+    id: String(row.id ?? ""),
+    name: String(row.name ?? ""),
+    district: typeof row.district === "string" ? row.district : null,
+    address: typeof row.address === "string" ? row.address : null,
+    phone: typeof row.phone === "string" ? row.phone : null,
+    latitude: typeof row.latitude === "number" ? row.latitude : null,
+    longitude: typeof row.longitude === "number" ? row.longitude : null,
+    brands: Array.isArray(row.brands) ? row.brands.filter((b): b is string => typeof b === "string") : null,
+    formats: Array.isArray(row.formats) ? row.formats.filter((f): f is string => typeof f === "string") : null,
+    deliveryEnabled: Boolean(row.delivery_enabled),
+    deliveryFee: row.delivery_fee == null ? null : Number(row.delivery_fee),
+    exchangeEnabled: Boolean(row.exchange_enabled),
+    // consigneEnabled n'est pas garantie d'exister sur toutes les bases Neon :
+    // valeur par défaut false (service non présenté si colonne absente).
+    consigneEnabled: Boolean(row.consigne_enabled),
+    gasSaleEnabled: Boolean(row.gas_sale_enabled),
+    ratingAverage: row.rating_average == null ? null : Number(row.rating_average),
+    ratingCount: row.rating_count == null ? 0 : Number(row.rating_count),
+    badge: (row.badge as PointDeVenteBadge ?? "none"),
+    vendorId: typeof row.vendor_id === "string" ? row.vendor_id : null,
+  }))
 
   if (allPoints.length === 0) {
     return { points: [], results: [] as SearchResult[], totalCount: 0, totalPages: 0, usedFallback: false }
@@ -191,8 +187,15 @@ async function fetchPointsWithFallback(
     .where(dispoWhere!)
   const totalCount = Number(totalCountResult[0]?.count ?? 0)
 
-  // 4. Récupérer les disponibilités paginées (filtres brand/format déjà en SQL)
-  const reports = (await db
+  // 4. Récupérer les disponibilités
+  // - Recherche large (aucun critère) : on charge toutes les disponibilités
+  //   des points retenus, puis on pagine en mémoire le jeu combiné
+  //   (points avec dispo + points sans dispo).
+  // - Recherche filtrée : pagination SQL directe par LIMIT/OFFSET.
+  const isBroad = isBroadSearch(brand, format, zone)
+  // `any` évite un problème de typage Drizzle sur le chaînage conditionnel
+  // de .limit()/.offset() (reassignment change le type du builder).
+  let reportsQuery: any = db
     .select({
       id: disponibilite.id,
       pointId: disponibilite.pointId,
@@ -213,8 +216,10 @@ async function fetchPointsWithFallback(
     .from(disponibilite)
     .where(dispoWhere!)
     .orderBy(desc(disponibilite.createdAt))
-    .limit(pageSize)
-    .offset(offset)) as unknown as Array<{
+  if (!isBroad) {
+    reportsQuery = reportsQuery.limit(pageSize).offset(offset)
+  }
+  const reports = (await reportsQuery) as unknown as Array<{
     id: string
     pointId: string
     status: string
@@ -273,7 +278,7 @@ async function fetchPointsWithFallback(
       hasDelivery: Boolean(point.deliveryEnabled || report.delivery),
       hasExchange: Boolean(point.exchangeEnabled || report.exchange),
       hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
-      deliveryFee: point.deliveryEnabled ? point.deliveryFee : report.price ?? null,
+      deliveryFee: point.deliveryEnabled ? point.deliveryFee ?? null : null,
       distanceKm: null,
       latitude: point.latitude ?? null,
       longitude: point.longitude ?? null,
@@ -288,92 +293,87 @@ async function fetchPointsWithFallback(
   // les ajouter au résultat (sans info de dispo spécifique)
   let results: SearchResult[] = [...resultsWithDispo]
   let usedFallback = false
+  let fallbackTotal = 0
+  let broadTotal = 0
 
-  if (isBroadSearch(brand, format, zone)) {
-    // Recherche large : ajouter les points sans dispo
-    const pointsWithoutDispo = allPoints.filter((p) => !pointsWithDispo.has(p.id))
-    for (const point of pointsWithoutDispo) {
-      results.push({
-        id: point.id,
-        name: point.name,
-        district: point.district,
-        address: point.address,
-        phone: point.phone,
-        brands: point.brands,
-        formats: point.formats,
-        status: null,
-        note: null,
-        quantity: null,
-        price: null,
-        format: null,
-        brand: null,
-        expiresAt: null,
-        updatedAt: null,
-        updatedBy: null,
-        source: null,
-        stale: false,
-        expired: false,
-        disponibiliteId: "",
-        vendorId: point.vendorId ?? null,
-        hasDelivery: Boolean(point.deliveryEnabled),
-        hasExchange: Boolean(point.exchangeEnabled),
-        hasGasSale: Boolean(point.gasSaleEnabled),
-        deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
-        distanceKm: null,
-        latitude: point.latitude ?? null,
-        longitude: point.longitude ?? null,
-        // Rating fields
-        ratingAverage: point.ratingAverage ?? null,
-        ratingCount: point.ratingCount ?? 0,
-        badge: (point.badge ?? "none") as PointDeVenteBadge,
-      })
+  /**
+   * Transforme un point de vente (sans disponibilité spécifique) en résultat de
+   * recherche, utilisé pour la recherche large et le fallback services.
+   */
+  function pointToSearchResult(point: (typeof allPoints)[number], note: string | null): SearchResult {
+    return {
+      id: point.id,
+      name: point.name,
+      district: point.district,
+      address: point.address,
+      phone: point.phone,
+      brands: point.brands,
+      formats: point.formats,
+      status: null,
+      note,
+      quantity: null,
+      price: null,
+      format: null,
+      brand: null,
+      expiresAt: null,
+      updatedAt: null,
+      updatedBy: null,
+      source: null,
+      stale: false,
+      expired: false,
+      disponibiliteId: "",
+      vendorId: point.vendorId ?? null,
+      hasDelivery: Boolean(point.deliveryEnabled),
+      hasExchange: Boolean(point.exchangeEnabled),
+      hasGasSale: Boolean(point.gasSaleEnabled),
+      deliveryFee: point.deliveryEnabled ? point.deliveryFee ?? null : null,
+      distanceKm: null,
+      latitude: point.latitude ?? null,
+      longitude: point.longitude ?? null,
+      // Rating fields
+      ratingAverage: point.ratingAverage ?? null,
+      ratingCount: point.ratingCount ?? 0,
+      badge: (point.badge ?? "none") as PointDeVenteBadge,
     }
+  }
+
+  if (isBroad) {
+    // Recherche large : ajouter les points sans disponibilité.
+    const pointsWithoutDispo = allPoints.filter((p) => !pointsWithDispo.has(p.id))
+    const pointsWithoutDispoResults = pointsWithoutDispo.map((p) =>
+      pointToSearchResult(p, null)
+    )
+    results = [...resultsWithDispo, ...pointsWithoutDispoResults]
+    broadTotal = results.length
+    // Pagination en mémoire du jeu combiné.
+    results = results.slice(offset, offset + pageSize)
   } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
     // 6. Fallback : recherche avec critères mais aucune dispo trouvée
-    // Afficher les points qui ont au moins un service (livraison, échange ou vente)
+    // Afficher les points qui ont au moins un service (livraison, échange/consigne ou vente)
     // Respecter la zone si fournie (déjà filtrée dans allPoints)
     const fallbackPoints = allPoints.filter(
-      (p) => p.deliveryEnabled || p.exchangeEnabled || p.gasSaleEnabled
+      (p) =>
+        p.deliveryEnabled ||
+        p.exchangeEnabled ||
+        p.gasSaleEnabled ||
+        p.consigneEnabled
     )
-    if (fallbackPoints.length > 0) {
+    fallbackTotal = fallbackPoints.length
+    const fallbackPage = fallbackPoints.slice(offset, offset + pageSize)
+    if (fallbackPage.length > 0) {
       usedFallback = true
-      results = fallbackPoints.map((point) => ({
-        id: point.id,
-        name: point.name,
-        district: point.district,
-        address: point.address,
-        phone: point.phone,
-        brands: point.brands,
-        formats: point.formats,
-        status: null,
-        note: "Aucune disponibilité pour vos critères — services disponibles : " +
-          (point.exchangeEnabled ? "Échange de bouteille" : "") +
-          (point.exchangeEnabled && point.gasSaleEnabled ? " / " : "") +
-          (point.gasSaleEnabled ? "Vente bouteille chargée" : ""),
-        quantity: null,
-        price: null,
-        format: null,
-        brand: null,
-        expiresAt: null,
-        updatedAt: null,
-        updatedBy: null,
-        source: null,
-        stale: false,
-        expired: false,
-        disponibiliteId: "",
-        vendorId: point.vendorId ?? null,
-        hasDelivery: Boolean(point.deliveryEnabled),
-        hasExchange: Boolean(point.exchangeEnabled),
-        hasGasSale: Boolean(point.gasSaleEnabled),
-        deliveryFee: point.deliveryEnabled ? point.deliveryFee : null,
-        distanceKm: null,
-        latitude: point.latitude ?? null,
-        longitude: point.longitude ?? null,
-        // Rating fields
-        ratingAverage: point.ratingAverage ?? null,
-        ratingCount: point.ratingCount ?? 0,
-        badge: (point.badge ?? "none") as PointDeVenteBadge,
-      }))
+      const fallbackNote =
+        "Aucune disponibilité pour vos critères — services disponibles :"
+      results = fallbackPage.map((point) => {
+        const services = []
+        if (point.exchangeEnabled) services.push("Échange de bouteille")
+        if (point.consigneEnabled) services.push("Consigne de bouteille")
+        if (point.gasSaleEnabled) services.push("Vente bouteille chargée")
+        return pointToSearchResult(
+          point,
+          fallbackNote + " " + services.join(" / ")
+        )
+      })
     }
   }
 
@@ -420,9 +420,15 @@ async function fetchPointsWithFallback(
     }
   }
 
-  // Pour la pagination : si on a utilisé le fallback, le totalCount = nombre de points fallback
-  // Sinon, totalCount = nombre de dispo (pour la pagination standard)
-  const effectiveTotalCount = usedFallback ? results.length : totalCount
+  // Pour la pagination :
+  // - recherche large : total = combiné (dispo + points sans dispo), déjà paginé en mémoire
+  // - fallback : total = nombre de points fallback (déjà paginé en mémoire)
+  // - sinon : total = nombre de dispo (pagination SQL)
+  const effectiveTotalCount = isBroad
+    ? broadTotal
+    : usedFallback
+      ? fallbackTotal
+      : totalCount
   const effectiveTotalPages = Math.ceil(effectiveTotalCount / pageSize)
 
   // Construire la liste des alternatives (points sans dispo mais avec services)
@@ -483,9 +489,15 @@ export async function GET(request: NextRequest) {
   const radiusMeters = radiusParam ? Number.parseInt(radiusParam, 10) : null
   const effectiveRadius = radiusMeters ?? DEFAULT_RADIUS_METERS
 
-  // Pagination params - default pageSize 10 pour une présentation CRM claire
-  const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10))
-  const pageSize = Math.min(100, Math.max(1, Number.parseInt(searchParams.get("pageSize") ?? "10", 10)))
+  // Pagination params - pageSize plafonné à 10 résultats maximum par page.
+  function parsePaginationParam(value: string | null, fallback: number, max: number): number {
+    const parsed = Number.parseInt(value ?? "", 10)
+    if (!Number.isFinite(parsed) || parsed < 1) return fallback
+    return Math.min(max, Math.max(1, parsed))
+  }
+
+  const page = parsePaginationParam(searchParams.get("page"), 1, 100)
+  const pageSize = parsePaginationParam(searchParams.get("pageSize"), 10, 10)
   const offset = (page - 1) * pageSize
 
   // Enregistrer TOUTES les recherches (y compris sans filtres) dans l'historique
@@ -612,7 +624,11 @@ export async function GET(request: NextRequest) {
       headers: { "Cache-Control": "private, max-age=30" },
     })
   } catch (err) {
-    console.error("[GET /api/recherche] Database error:", err)
+    // Recherche indisponible (colonne manquante, timeout Neon, etc.) :
+    // on retourne un résultat vide avec status 200 plutôt qu'une 500, pour
+    // que le client affiche un état "aucune disponibilité" au lieu d'une
+    // erreur bloquante. Le journal conserve la trace pour diagnostic.
+    console.error("[GET /api/recherche] search unavailable:", err)
     await recordSearchHistory(0)
     return NextResponse.json(
       {
@@ -623,9 +639,11 @@ export async function GET(request: NextRequest) {
         pageSize,
         totalPages: 0,
         disponibiliteIds: [],
+        alternatives: [],
+        usedFallback: false,
         error: "La recherche est momentanément indisponible. Réessayez.",
       },
-      { status: 500, headers: { "Cache-Control": "private, max-age=30" } }
+      { status: 200, headers: { "Cache-Control": "private, max-age=30" } }
     )
   }
 }
