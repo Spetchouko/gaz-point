@@ -2,7 +2,7 @@ import { Check } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 
 const points = [
-  "Réponse sous 48 h ouvrées",
+  "Réponse sous 48 heures",
   "Aucun compte requis",
   "Signalements traités dans les meilleurs délais",
 ]
@@ -21,7 +21,7 @@ export function ContactHero() {
 
           <h1 className="mt-5 text-balance text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-5xl">
             Une question, une erreur, une idée ?{" "}
-            <span className="text-primary">Écris-nous directement.</span>
+            <span className="text-primary">Écrivez-nous directement.</span>
           </h1>
 
           <p className="mt-6 max-w-xl text-pretty text-base text-muted-foreground sm:text-lg">

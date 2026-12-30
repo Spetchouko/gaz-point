@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
 export const metadata: Metadata = {
-  title: { absolute: "Politique relative aux cookies | GazPoints" },
+  title: "Politique relative aux cookies",
   description:
     "Politique cookies de GazPoints : liste des cookies et traceurs utilisés, leurs finalités, durées, et comment gérer vos préférences via le bandeau de consentement ou les paramètres de votre navigateur.",
   openGraph: {

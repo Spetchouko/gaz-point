@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   const message = String(payload.message ?? "").trim()
 
   if (!nom || !email || !message) {
-    return badRequest("Renseigne ton nom, ton email et ton message.")
+    return badRequest("Renseignez votre nom, votre email et votre message.")
   }
   if (!emailPattern.test(email)) {
     return badRequest("L'adresse email n'est pas valide.")
@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true })
   } catch {
     return NextResponse.json(
-      { ok: false, error: "L'envoi a échoué. Réessaie ou écris-nous par email." },
+      { ok: false, error: "L'envoi a échoué. Réessayez ou écrivez-nous par email." },
       { status: 500 }
     )
   }

@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
 export const metadata: Metadata = {
-  title: { absolute: "Politique de confidentialité | GazPoints" },
+  title: "Politique de confidentialité",
   description:
     "Politique de confidentialité de GazPoints : données collectées, finalités, base légale, conservation, sécurité, droits des utilisateurs et coordonnées du responsable de traitement à Douala, Cameroun.",
   openGraph: {

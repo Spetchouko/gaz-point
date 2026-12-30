@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
-import { WebPageJsonLd, LocalBusinessJsonLd, BreadcrumbJsonLd } from "@/app/_components/json-ld"
+import { WebPageJsonLd, BreadcrumbJsonLd } from "@/app/_components/json-ld"
 import Link from "next/link"
 
 export const metadata: Metadata = {
-  title: "Points de vente de gaz à Douala – Bonanjo | GazPoints",
+  title: "Points de vente de gaz à Douala – Bonanjo",
   description:
-    "Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité en temps réel sur GazPoints.",
+    "Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité sur GazPoints. Plateforme de recherche de gaz domestique au Cameroun.",
   alternates: {
     canonical: "https://www.gazpoints.com/points-de-vente/bonanjo",
   },
@@ -14,15 +14,15 @@ export const metadata: Metadata = {
     locale: "fr_FR",
     url: "https://www.gazpoints.com/points-de-vente/bonanjo",
     siteName: "GazPoints",
-    title: "Points de vente de gaz à Douala – Bonanjo | GazPoints",
+    title: "Points de vente de gaz à Douala – Bonanjo",
     description:
-      "Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité en temps réel sur GazPoints.",
+      "Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité sur GazPoints.",
   },
   twitter: {
     card: "summary",
-    title: "Points de vente de gaz à Douala – Bonanjo | GazPoints",
+    title: "Points de vente de gaz à Douala – Bonanjo",
     description:
-      "Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité en temps réel sur GazPoints.",
+      "Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité sur GazPoints.",
   },
 }
 
@@ -36,19 +36,11 @@ export default function QuartierBonanjoPage() {
   return (
     <div className="min-h-screen bg-[var(--section-green)] overflow-x-hidden">
       <WebPageJsonLd
-        name="Points de vente de gaz à Douala – Bonanjo | GazPoints"
-        description="Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité en temps réel sur GazPoints."
+        name="Points de vente de gaz à Douala – Bonanjo"
+        description="Trouvez les points de vente de bouteilles de gaz à Bonanjo (Douala) et vérifiez leur disponibilité sur GazPoints."
         url="https://www.gazpoints.com/points-de-vente/bonanjo"
         datePublished={new Date().toISOString()}
         dateModified={new Date().toISOString()}
-      />
-      <LocalBusinessJsonLd
-        name="GazPoints"
-        description="Plateforme de recherche et de réservation de bouteilles de gaz domestique au Cameroun."
-        address="ISTAMA Sable, Bonamoussadi, Douala, Cameroun"
-        phone="+237672072550"
-        areaServed="Bonamoussadi/Douala"
-        url="https://www.gazpoints.com/points-de-vente/bonanjo"
       />
       <BreadcrumbJsonLd items={breadcrumbItems} />
       <div className="container mx-auto px-4 py-12 sm:px-6 lg:px-8">

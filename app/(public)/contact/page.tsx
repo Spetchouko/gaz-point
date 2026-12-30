@@ -14,7 +14,7 @@ import {
 const now = new Date().toISOString()
 
 export const metadata: Metadata = {
-  title: { absolute: "Contact | GazPoints" },
+  title: "Contact",
   description:
     "Écrivez à GazPoints : email, téléphone, WhatsApp et adresse à Douala. Signalez une information fausse, un point de vente manquant, ou rejoignez GazPoints en tant que vendeur (5 000 FCFA/mois).",
   openGraph: {
@@ -57,12 +57,12 @@ export default function Contact() {
     {
       question: "Comment devenir vendeur sur GazPoints ?",
       answer:
-        "Rejoignez notre espace vendeur pour 5 000 FCFA/mois. Inscription des points de vente, publication d'offres et gestion des disponibilités.",
+        "Devenez vendeur sur GazPoints pour 5 000 FCFA/mois. Inscrivez votre point de vente, publiez vos offres et gérez vos disponibilités.",
     },
     {
       question: "Quelles sont les coordonnées de GazPoints ?",
       answer:
-        "Vous pouvez nous écrire à contact@gazpoints.com ou nous appeler au +237672072550. Nous sommes basés à Douala.",
+        "Vous pouvez nous écrire à gazpoints@gmail.com ou nous appeler au +237672072550. Nous sommes basés à Douala, Cameroun.",
     },
   ]
 

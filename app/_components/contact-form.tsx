@@ -61,11 +61,11 @@ export function ContactForm() {
           </Badge>
 
           <h2 className="mt-5 text-balance text-3xl font-bold tracking-tight text-foreground sm:text-4xl md:text-5xl">
-            Envoie-nous{" "}<span className="text-primary">ta demande</span>
+            Envoyez-nous{" "}<span className="text-primary">votre demande</span>
           </h2>
 
           <p className="mt-4 text-pretty text-base text-muted-foreground sm:text-lg">
-            Un objet clair, c'est une réponse en quelques heures au lieu de plusieurs jours. Vous n'avez aucun compte à créer.
+            Un sujet précis nous permet de vous répondre en quelques heures plutôt qu'en plusieurs jours. Aucun compte n'est nécessaire.
           </p>
         </div>
 
@@ -74,8 +74,8 @@ export function ContactForm() {
             <CardHeader>
               <CardTitle className="text-xl">Le formulaire</CardTitle>
               <CardDescription>
-                Ta demande arrive directement dans notre boîte email. Réponse sous
-                48 h ouvrées.
+                Votre demande arrive directement dans notre boîte de réception. Réponse sous
+                48 heures.
               </CardDescription>
             </CardHeader>
 
@@ -85,7 +85,7 @@ export function ContactForm() {
                   <AlertTitle>Message envoyé</AlertTitle>
                   <AlertDescription>
                     Merci ! Votre demande est bien reçue, nous vous répondrons par
-                    email sous 48 h ouvrées.
+                    email sous 48 heures.
                   </AlertDescription>
                 </Alert>
               ) : (

@@ -16,7 +16,7 @@ const canaux = [
     value: "gazpoints@gmail.com",
     description:
       "Le canal principal. C'est ici que vous nous écrivez pour tout le reste.",
-    note: "Réponse sous 48 h ouvrées.",
+    note: "Réponse sous 48 heures.",
   },
   {
     icon: MessageCircle,
@@ -24,7 +24,7 @@ const canaux = [
     href: "https://wa.me/237659169960",
     value: "+237 659 16 99 60",
     description:
-      "Pour envoyer une photo de l'écran ou la photo d'un point de vente qui manque.",
+      "Envoyez une photo de votre écran ou d'un point de vente manquant.",
     note: "Les photos sont traitées comme des signalements.",
   },
   {
@@ -32,7 +32,7 @@ const canaux = [
     title: "Adresse",
     value: "Douala, Bonamoussadi — ISTAMA Sable",
     description:
-      "Courrier, réclamation écrite, et pièces à conviction.",
+      "Pour le courrier, les réclamations écrites et les pièces à conviction.",
     note: "Douala, Cameroun.",
   },
 ]

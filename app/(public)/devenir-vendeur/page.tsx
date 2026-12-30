@@ -8,7 +8,7 @@ import { WebPageJsonLd } from "@/app/_components/json-ld"
 const now = new Date().toISOString()
 
 export const metadata: Metadata = {
-  title: { absolute: "Devenir Vendeur | GazPoints" },
+  title: "Devenir vendeur",
   description:
     "Devenez vendeur GazPoints : publiez vos disponibilités de bouteilles de gaz en temps réel et attirez des clients à Douala et au Cameroun. Inscription à 5 000 FCFA/mois.",
   openGraph: {

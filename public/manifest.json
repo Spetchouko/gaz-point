@@ -1,6 +1,7 @@
 {
-  "name": "MyWebSite",
-  "short_name": "MySite",
+  "name": "GazPoints",
+  "short_name": "GazPoints",
+  "description": "Recherchez et vérifiez la disponibilité des bouteilles de gaz domestique auprès des points de vente au Cameroun.",
   "icons": [
     {
       "src": "/web-app-manifest-192x192.png",
@@ -15,7 +16,9 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#ffffff",
-  "background_color": "#ffffff",
-  "display": "standalone"
+  "theme_color": "#174A7E",
+  "background_color": "#FFFFFF",
+  "display": "standalone",
+  "lang": "fr",
+  "start_url": "/"
 }

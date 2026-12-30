@@ -27,28 +27,29 @@ use_case_4: "Gérer un espace vendeur de gaz"
 
 # Geographic Coverage
 primary_region: "Cameroun"
-secondary_regions: ["Douala", "Yaoundé", "Bamenda", "Buéa"]
-coverage_note: "Architecture progressive pour ajouter d'autres villes camerounaises"
+secondary_regions: ["Douala"]
+coverage_note: "Douala est la zone de lancement et de développement prioritaire. La couverture s'étend progressivement avec les points de vente référencés. Pas de couverture garantie de toutes les villes et quartiers du Cameroun."
 
 # Key Features
 feature_1: "Recherche par marque et format de bouteille"
-feature_2: "Réservation en ligne de bouteilles de gaz"
-feature_3: "Gestion d'espace vendeur"
-feature_4: "Profil usager gratuit à vie"
-feature_5: "Support technique dédié"
+feature_2: "Vérification des disponibilités en temps réel"
+feature_3: "Réservation en ligne de bouteilles de gaz"
+feature_4: "Espace usager gratuit à vie"
+feature_5: "Espace vendeur avec tableau de bord dédié"
 
 # Contact
-contact_email: "contact@gazpoints.com"
+contact_email: "gazpoints@gmail.com"
 contact_phone: "+237672072550"
 
 # Data Freshness
-content_update_frequency: "Daily"
-availability_data_updates: "Real-time via API"
+content_update_frequency: "Regular"
+availability_data_updates: "Provided by sellers via their dashboard"
 
 # Schema.org Types Maintained
 schema_organization: "Organization"
 schema_website: "WebSite"
-schema_localbusiness: "LocalBusiness" (for verified partners only)
+schema_webpage: "WebPage"
+schema_breadcrumb: "BreadcrumbList"
 schema_faqpage: "FAQPage"
 
 # API Endpoints

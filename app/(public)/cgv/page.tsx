@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
 export const metadata: Metadata = {
-  title: { absolute: "Conditions générales de vente | GazPoints" },
+  title: "Conditions générales de vente",
   description:
     "Conditions générales de vente de l'abonnement vendeur GazPoints (5 000 FCFA/mois) : souscription, paiement, résiliation, remboursement, obligations des parties et service après-vente.",
   openGraph: {
@@ -106,7 +106,7 @@ const document: LegalDocument = {
         "Publier uniquement des informations exactes, à jour et conformes à la réglementation camerounaise sur le gaz domestique (arrêtés ministériels sur les prix homologués, conditions de stockage, signalétique).",
         "Ne pas publier de disponibilités pour des points de vente dont il n'est pas le dépositaire légitime.",
         "Mettre à jour ou retirer les disponibilités épuisées dans les meilleurs délais (idéalement dans la journée).",
-        "Répondre aux demandes de vérification de l'équipe GazPoints sous 48h ouvrées.",
+        "Répondre aux demandes de vérification de l'équipe GazPoints sous 48 heures.",
         "Informer GazPoints de tout changement d'adresse, de téléphone, de statut juridique ou de cessation d'activité.",
         "Ne pas céder, sous-louer ou partager son accès au tableau de bord.",
       ],

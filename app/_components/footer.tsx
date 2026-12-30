@@ -11,6 +11,7 @@ export function Footer() {
   const shortcutsMobileTablet = [
     { label: "Accueil", href: "/" },
     { label: "Trouver mon gaz", href: "/?#recherche-gaz" },
+    { label: "Nos services", href: "/services" },
     { label: "Comment ça marche ?", href: "/#comment-ca-marche" },
     { label: "À propos", href: "/a-propos" },
   ];
@@ -18,6 +19,7 @@ export function Footer() {
   const shortcutsDesktop = [
     { label: "Accueil", href: "/" },
     { label: "Trouver du gaz", href: "/?#recherche-gaz" },
+    { label: "Nos services", href: "/services" },
     { label: "Comment ça marche", href: "/#comment-ca-marche" },
     { label: "À propos", href: "/a-propos" },
     { label: "Contact", href: "/contact" },

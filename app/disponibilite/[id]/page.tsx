@@ -3,9 +3,9 @@ import type { Metadata } from "next"
 import DisponibiliteDetail from "./components/disponibilite-detail"
 
 export const metadata: Metadata = {
-  title: "Détail de la disponibilité | GazPoints",
+  title: "Détail de la disponibilité de gaz | GazPoints",
   description:
-    "Consultez les détails d'une disponibilité de gaz et réservez une bouteille.",
+    "Consultez les détails d'une disponibilité de gaz et réservez une bouteille auprès d'un point de vente au Cameroun.",
 }
 
 export const dynamic = "force-dynamic"

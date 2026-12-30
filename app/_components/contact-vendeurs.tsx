@@ -11,10 +11,10 @@ import {
 import { Separator } from "@/components/ui/separator"
 
 const avantages = [
-  "Un espace professionnel pour publier tes stocks en temps réel",
+  "Un espace professionnel pour publier vos stocks en temps réel",
   "Une fiche vérifiée avec badge certifié et contact direct",
   "Une place prioritaire dans les résultats de recherche",
-  "Des statistiques de vues et d'appels générés",
+  "Des statistiques sur les vues et les appels reçus",
 ]
 
 export function ContactVendeurs() {
@@ -35,7 +35,7 @@ export function ContactVendeurs() {
               </div>
 
               <h2 className="mt-6 text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Vendez-vous du gaz et n’apparaissez pas encore sur GazPoints ?
+                Vous vendez du gaz et n'êtes pas encore sur GazPoints ?
               </h2>
 
               <p className="mt-4 text-pretty text-base text-muted-foreground">

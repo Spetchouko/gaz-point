@@ -26,7 +26,12 @@ console.log("Bascule unique des choix de réservation")
 
 let selected: DisponibiliteServiceKey[] = []
 
-// 1. Échange de bouteille : sélection puis désélection
+// 1. Aucun service sélectionné par défaut (services entièrement facultatifs)
+expectEq("aucun service au départ", selected, [])
+expectEq("aucun service principal au départ", getMainService(selected), null)
+expectEq("livraison absente au départ", hasDeliverySelected(selected), false)
+
+// 2. Échange de bouteille : sélection puis désélection
 selected = toggleDisponibiliteService(selected, "exchange")
 expectEq("échange sélectionné", selected, ["exchange"])
 expectEq("service principal échange", getMainService(selected), "exchange")

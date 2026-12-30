@@ -29,6 +29,7 @@ import { useOnboarding } from "@/app/_components/onboarding/onboarding-engine"
 const navLinks = [
   { href: "/", labelKey: "nav_home" },
   { href: "/#comment-ca-marche", labelKey: "nav_how" },
+  { href: "/services", labelKey: "nav_services" },
   { href: "/#faq", labelKey: "nav_faq" },
   { href: "/a-propos", labelKey: "nav_about" },
   { href: "/contact", labelKey: "nav_contact" },

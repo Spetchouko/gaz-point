@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
 export const metadata: Metadata = {
-  title: { absolute: "Mentions légales | GazPoints" },
+  title: "Mentions légales",
   description:
     "Mentions légales de GazPoints : identité de l'éditeur, hébergeur, conditions d'utilisation du site et informations de contact à Douala, Cameroun.",
   robots: "index, follow",

@@ -20,23 +20,13 @@ const staticUrls: MetadataRoute.Sitemap = [
   },
   {
     url: `${baseUrl}/contact`,
-    changeFrequency: "yearly" as const,
-    priority: 0.5,
+    changeFrequency: "monthly" as const,
+    priority: 0.6,
   },
   {
-    url: `${baseUrl}/cgu`,
-    changeFrequency: "yearly" as const,
-    priority: 0.5,
-  },
-  {
-    url: `${baseUrl}/cgv`,
-    changeFrequency: "yearly" as const,
-    priority: 0.5,
-  },
-  {
-    url: `${baseUrl}/mentions-legales`,
-    changeFrequency: "yearly" as const,
-    priority: 0.5,
+    url: `${baseUrl}/recherche-publique`,
+    changeFrequency: "daily" as const,
+    priority: 0.9,
   },
   {
     url: `${baseUrl}/devenir-vendeur`,
@@ -44,14 +34,29 @@ const staticUrls: MetadataRoute.Sitemap = [
     priority: 0.6,
   },
   {
+    url: `${baseUrl}/cgu`,
+    changeFrequency: "yearly" as const,
+    priority: 0.4,
+  },
+  {
+    url: `${baseUrl}/cgv`,
+    changeFrequency: "yearly" as const,
+    priority: 0.4,
+  },
+  {
+    url: `${baseUrl}/mentions-legales`,
+    changeFrequency: "yearly" as const,
+    priority: 0.4,
+  },
+  {
     url: `${baseUrl}/politique-confidentialite`,
     changeFrequency: "yearly" as const,
-    priority: 0.5,
+    priority: 0.4,
   },
   {
     url: `${baseUrl}/politique-cookies`,
     changeFrequency: "yearly" as const,
-    priority: 0.5,
+    priority: 0.4,
   },
   {
     url: `${baseUrl}/points-de-vente/bonamoussadi`,
@@ -80,28 +85,7 @@ const staticUrls: MetadataRoute.Sitemap = [
   },
 ]
 
-// Generate URLs for public pages
-function generatePublicUrls(): MetadataRoute.Sitemap {
-  const pages = [
-    "/a-propos",
-    "/services",
-    "/contact",
-    "/cgu",
-    "/cgv",
-    "/mentions-legales",
-    "/devenir-vendeur",
-    "/politique-confidentialite",
-    "/politique-cookies",
-  ]
-
-  return pages.map((url) => ({
-    url: `${baseUrl}${url}`,
-    changeFrequency: "monthly" as const,
-    priority: 0.7,
-  }))
-}
-
-// Generate sitemap with both static and generated URLs
+// Generate sitemap with static URLs only (no duplication)
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [...staticUrls, ...generatePublicUrls()]
+  return staticUrls
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { PageLegale, type LegalDocument } from "@/app/_components/page-legale"
 
 export const metadata: Metadata = {
-  title: { absolute: "Conditions générales d'utilisation | GazPoints" },
+  title: "Conditions générales d'utilisation",
   description:
     "Conditions générales d'utilisation de GazPoints : règles d'accès au service, responsabilités des usagers et des vendeurs, modération, propriété intellectuelle et limites de responsabilité.",
   openGraph: {

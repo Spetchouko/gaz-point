@@ -5,11 +5,26 @@ import { AdSlotPublic } from "@/app/_components/publicite/AdSlotPublic"
 import { getCachedAdCampaignsForSlot } from "@/lib/publicite"
 
 export const metadata: Metadata = {
-  title: "Résultats de votre recherche | GazPoints",
+  title: "Recherche de disponibilité de gaz",
   description:
-    "Consultez les points de vente correspondant à votre recherche de bouteille de gaz et leur disponibilité en direct.",
+    "Recherchez une bouteille de gaz disponible près de chez vous : choisissez la marque, le format et le quartier. Consultez les points de vente et leur disponibilité en direct à Douala et au Cameroun.",
   alternates: {
     canonical: "https://www.gazpoints.com/recherche-publique",
+  },
+  openGraph: {
+    type: "website",
+    locale: "fr_FR",
+    url: "https://www.gazpoints.com/recherche-publique",
+    siteName: "GazPoints",
+    title: "Recherche de disponibilité de gaz",
+    description:
+      "Recherchez une bouteille de gaz disponible près de chez vous : choisissez la marque, le format et le quartier.",
+  },
+  twitter: {
+    card: "summary",
+    title: "Recherche de disponibilité de gaz",
+    description:
+      "Recherchez une bouteille de gaz disponible près de chez vous : choisissez la marque, le format et le quartier.",
   },
 }
 

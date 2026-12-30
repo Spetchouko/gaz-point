@@ -11,7 +11,7 @@ import { AdSlotPublic } from "@/app/_components/publicite/AdSlotPublic"
 import { getCachedAdCampaignsForFourSlots, type AdSlotBannerData } from "@/lib/publicite"
 import { getApprovedAvis, type AvisPublic } from "@/lib/avis"
 import { errorMessage } from "@/lib/errors"
-import { WebPageJsonLd, LocalBusinessJsonLd } from "@/app/_components/json-ld"
+import { WebPageJsonLd } from "@/app/_components/json-ld"
 import type { Metadata } from "next"
 
 const now = new Date().toISOString()
@@ -78,14 +78,6 @@ export default async function Home() {
         url="https://www.gazpoints.com/"
         datePublished={now}
         dateModified={now}
-      />
-      <LocalBusinessJsonLd
-        name="GazPoints"
-        description="Plateforme de recherche et de réservation de bouteilles de gaz domestique au Cameroun. Trouvez les points de vente et vérifiez la disponibilité près de chez vous."
-        address="ISTAMA Sable, Bonamoussadi, Douala, Cameroun"
-        phone="+237672072550"
-        areaServed="Bonamoussadi/Douala"
-        url="https://www.gazpoints.com/"
       />
       <Hero />
 
