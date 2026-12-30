@@ -8,14 +8,65 @@ import {
   buildNotificationLink,
   createNotification,
 } from "@/lib/notifications"
-import { serverCache, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
+import { invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
 import { hasVendorAccess } from "@/lib/vendor-access"
 
 const MAX_RESERVATION_QUANTITY = 20
-const RESERVATION_EXPIRY_MINUTES = 1440 // 24h
 
 type ReservationRouteContext = {
   params: Promise<{ id: string }>
+}
+
+/**
+ * Récupère les détails complets d'une réservation pour affichage en modale.
+ * Vérifie que le vendeur connecté est bien propriétaire de la réservation
+ * (via son point de vente). Retourne null si non trouvée ou non autorisée.
+ */
+async function getReservationDetailForVendor(
+  reservationId: string,
+  vendorId: string
+) {
+  const [row] = await db
+    .select({
+      id: reservation.id,
+      userId: reservation.userId,
+      vendorId: reservation.vendorId,
+      pointId: reservation.pointId,
+      disponibiliteId: reservation.disponibiliteId,
+      reservationCode: reservation.reservationCode,
+      brand: reservation.brand,
+      format: reservation.format,
+      quantity: reservation.quantity,
+      amount: reservation.amount,
+      amountType: reservation.amountType,
+      status: reservation.status,
+      reservedAt: reservation.reservedAt,
+      collectedAt: reservation.collectedAt,
+      cancelledAt: reservation.cancelledAt,
+      expiresAt: reservation.expiresAt,
+      depotAmount: reservation.depotAmount,
+      reservationFee: reservation.reservationFee,
+      deliveryFee: reservation.deliveryFee,
+      gasPrice: reservation.gasPrice,
+      exchangeFee: reservation.exchangeFee,
+      gasSaleFee: reservation.gasSaleFee,
+      deliveryMode: reservation.deliveryMode,
+      estimatedPickupDate: reservation.estimatedPickupDate,
+      cancellationDeadline: reservation.cancellationDeadline,
+      pointName: pointDeVente.name,
+      pointDistrict: pointDeVente.district,
+      pointAddress: pointDeVente.address,
+      clientName: reservation.clientName,
+      clientPhone: reservation.clientPhone,
+    })
+    .from(reservation)
+    .leftJoin(pointDeVente, eq(reservation.pointId, pointDeVente.id))
+    .where(
+      and(eq(reservation.id, reservationId), eq(reservation.vendorId, vendorId))
+    )
+    .limit(1)
+
+  return row ?? null
 }
 
 async function getReservationWithDetails(reservationId: string) {
@@ -54,6 +105,42 @@ interface UpdateReservationBody {
   quantity?: number
   amountType?: "reservation" | "consigne" | "mixed"
   status?: "confirmed" | "cancelled"
+}
+
+export async function GET(req: NextRequest, context: ReservationRouteContext) {
+  try {
+    const currentUser = await getCurrentUser()
+    if (!currentUser) {
+      return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+    }
+
+    const { id } = await context.params
+
+    const res = await getReservationDetailForVendor(id, currentUser.id)
+    if (!res) {
+      return NextResponse.json({ error: "Réservation introuvable" }, { status: 404 })
+    }
+
+    // Vérifier que le vendeur a bien un accès dashboard actif
+    if (currentUser.role !== "vendor") {
+      return NextResponse.json(
+        { error: "Accès réservé aux vendeurs" },
+        { status: 403 }
+      )
+    }
+
+    if (!(await hasVendorAccess(currentUser.id))) {
+      return NextResponse.json(
+        { error: "Accès au dashboard restreint. Abonnement ou accès promotionnel requis." },
+        { status: 403 }
+      )
+    }
+
+    return NextResponse.json({ ok: true, reservation: res })
+  } catch (error) {
+    console.error("[GET /api/reservation/[id]] error:", error)
+    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 })
+  }
 }
 
 export async function PATCH(req: NextRequest, context: ReservationRouteContext) {

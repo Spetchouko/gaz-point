@@ -10,7 +10,11 @@ async function loadReservationData(userId: string) {
   return { depot }
 }
 
-export default async function ReservationsPage() {
+export default async function ReservationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reservationId?: string }>
+}) {
   const user = await requireVendor()
 
   let data: Awaited<ReturnType<typeof loadReservationData>>
@@ -26,9 +30,13 @@ export default async function ReservationsPage() {
     )
   }
 
+  const params = await searchParams
+  const reservationId = params.reservationId ?? null
+
   return (
     <VendorReservationsDashboard
       depotName={data.depot?.name ?? null}
+      initialReservationId={reservationId}
     />
   )
 }

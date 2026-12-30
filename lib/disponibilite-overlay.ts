@@ -6,7 +6,12 @@
  * formulaire de réservation (conservées lors d'un retour aux détails).
  */
 
-export const DISPONIBILITE_STEPS = ["details", "reservation", "confirmation"] as const
+export const DISPONIBILITE_STEPS = [
+  "details",
+  "situation",
+  "selection",
+  "confirmation",
+] as const
 
 export type DisponibiliteOverlayStep = (typeof DISPONIBILITE_STEPS)[number]
 
@@ -61,7 +66,7 @@ export function openReservation(
 ): DisponibiliteOverlayState {
   return {
     disponibiliteId,
-    step: "reservation",
+    step: "situation",
     quantity: normalizeReservationQuantity(state.quantity, availableQuantity),
   }
 }

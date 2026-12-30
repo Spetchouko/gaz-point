@@ -1,30 +1,8 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import {
-  Calendar,
-  CheckCircle2,
-  Package,
-  QrCode,
-  ScanLine,
-  Search,
-  Trash2,
-  XCircle,
-  Loader2,
-  ChevronLeft,
-  ChevronRight,
-  AlertCircle,
-  Check,
-  Copy,
-  Eye,
-  RotateCcw,
-  Shield,
-  Clock,
-  Phone,
-  MapPin,
-} from "lucide-react"
+import { ScanLine, Loader2, AlertCircle, Eye, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -35,29 +13,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
 import {
   VendorEmptyState,
   VendorErrorState,
@@ -73,11 +31,18 @@ import { VendorPagination } from "./vendor-pagination"
 
 type ActionError = { message: string; retry: () => void }
 
-type VerifiedReservation = {
+type ReservationListItem = {
   id: string
+  reservationCode: string
+  status: string
+  reservedAt: string
+}
+
+type ReservationDetail = {
+  id: string
+  reservationCode: string
   clientName: string
   clientPhone: string | null
-  reservationCode: string
   brand: string
   format: string
   quantity: number
@@ -85,20 +50,30 @@ type VerifiedReservation = {
   amountType: string
   status: string
   reservedAt: string
-  expiresAt: string | null
   collectedAt: string | null
-  isExpired: boolean
+  cancelledAt: string | null
+  expiresAt: string | null
   depotAmount: number | null
-  pointName: string
-  pointDistrict: string
-  pointAddress: string
   reservationFee: number | null
   deliveryFee: number | null
   gasPrice: number | null
   exchangeFee: number | null
   gasSaleFee: number | null
-  deliveryMode: "pickup" | "delivery" | null
-  cancellationDeadline: string | null
+  deliveryMode: string | null
+  pointName: string | null
+  pointDistrict: string | null
+  pointAddress: string | null
+}
+
+type SectionState = {
+  items: ReservationListItem[]
+  loading: boolean
+  error: ActionError | null
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+  lastUpdated: Date | null
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -111,298 +86,115 @@ const STATUS_LABELS: Record<string, string> = {
   expired: "Expirée",
 }
 
-const AMOUNT_LABELS: Record<string, string> = {
-  reservation: "Réservation",
-  consigne: "Consigne",
-  mixed: "Mixte",
+/** État de la modale de détail d'une réservation vérifiée */
+type DetailModalState = {
+  open: boolean
+  reservation: ReservationDetail | null
+  loading: boolean
+  error: string | null
 }
 
-type VerificationStep = "input" | "loading" | "result"
-
-type VerificationState = {
-  step: VerificationStep
+/** État du dialog de vérification par code */
+type VerifyDialogState = {
+  open: boolean
+  step: "input" | "loading" | "result"
   code: string
   loading: boolean
   error: string | null
-  result: VerifiedReservation | null
-  collecting: boolean
-  completing: boolean
-  deleting: boolean
+  result: ReservationDetail | null
 }
 
-/** Composant de carte de détail pour la modale de vérification */
-function VerificationResultCard({
-  reservation,
-  collecting,
-  completing,
-  deleting,
-  error,
-  onCollect,
-  onComplete,
-  onDelete,
-  onNewVerification,
-  onClose,
-}: {
-  reservation: VerifiedReservation
-  collecting: boolean
-  completing: boolean
-  deleting: boolean
-  error: string | null
-  onCollect: () => void
-  onComplete: () => void
-  onDelete: () => void
-  onNewVerification: () => void
-  onClose: () => void
-}) {
-  const STATUS_CONFIG: Record<
-    string,
-    { label: string; icon: React.ReactNode; color: string; bg: string; border: string }
-  > = {
-    confirmed: {
-      label: "Confirmée",
-      icon: <Calendar className="size-3.5" />,
-      color: "text-success",
-      bg: "bg-success/5",
-      border: "border-success/20",
-    },
-    collected: {
-      label: "Récupérée",
-      icon: <CheckCircle2 className="size-3.5" />,
-      color: "text-secondary-foreground",
-      bg: "bg-secondary",
-      border: "border-secondary",
-    },
-    terminee: {
-      label: "Terminée",
-      icon: <CheckCircle2 className="size-3.5" />,
-      color: "text-secondary-foreground",
-      bg: "bg-secondary",
-      border: "border-secondary",
-    },
-    cancelled: {
-      label: "Annulée",
-      icon: <XCircle className="size-3.5" />,
-      color: "text-destructive",
-      bg: "bg-destructive/5",
-      border: "border-destructive/20",
-    },
-    expired: {
-      label: "Expirée",
-      icon: <AlertCircle className="size-3.5" />,
-      color: "text-destructive",
-      bg: "bg-destructive/5",
-      border: "border-destructive/20",
-    },
-    pending: {
-      label: "En attente",
-      icon: <Clock className="size-3.5" />,
-      color: "text-amber-700",
-      bg: "bg-amber-500/10",
-      border: "border-amber-500/20",
-    },
-    en_attente: {
-      label: "En attente",
-      icon: <Clock className="size-3.5" />,
-      color: "text-amber-700",
-      bg: "bg-amber-500/10",
-      border: "border-amber-500/20",
-    },
-  }
-
-  const config = STATUS_CONFIG[reservation.status] ?? STATUS_CONFIG.confirmed
-  const isExpired = reservation.isExpired
-  const canCollect = reservation.status === "confirmed" && !isExpired
-  const canComplete =
-    (reservation.status === "confirmed" || reservation.status === "collected") &&
-    !isExpired
-  const isFinal =
-    reservation.status === "terminee" ||
-    reservation.status === "cancelled" ||
-    reservation.status === "expired"
-
-  return (
-    <div className="space-y-4 animate-in slide-in-from-top-2 duration-300">
-      <div
-        className={cn(
-          "rounded-lg border p-4 flex items-start justify-between gap-4",
-          config.bg,
-          config.border
-        )}
-      >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <span className={cn("font-mono text-xl font-bold tracking-wider", config.color)}>
-            {reservation.reservationCode}
-          </span>
-          <Badge variant="outline" className={cn("border", config.border)}>
-            {config.icon}
-            <span className="ml-1">{config.label}</span>
-          </Badge>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => navigator.clipboard.writeText(reservation.reservationCode)}
-          className="h-8 w-8 shrink-0"
-          aria-label="Copier le code"
-        >
-          <Copy className="size-4" />
-        </Button>
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          <AlertCircle className="size-4 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Client</span>
-          <span className="font-medium text-foreground">{reservation.clientName}</span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Téléphone</span>
-          <span className="font-medium text-foreground">
-            {reservation.clientPhone ?? "Non renseigné"}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Marque</span>
-          <span className="font-medium text-foreground">{reservation.brand}</span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Format</span>
-          <span className="font-medium text-foreground">{reservation.format}</span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Quantité</span>
-          <span className="font-medium text-foreground">
-            {reservation.quantity} bouteille{reservation.quantity > 1 ? "s" : ""}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Point de vente</span>
-          <span className="font-medium text-foreground">
-            {reservation.pointName ?? "Non renseigné"}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-muted/30">
-          <span className="text-muted-foreground">Date de réservation</span>
-          <span className="font-medium text-foreground">
-            {formatDateTime(reservation.reservedAt)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-4 py-2 px-3 rounded-lg border border-border bg-primary/5">
-          <span className="text-muted-foreground">Montant total au dépôt</span>
-          <span className="font-bold text-lg text-primary">
-            {formatPrice(reservation.depotAmount ?? reservation.amount)}
-          </span>
-        </div>
-      </div>
-
-      {(reservation.gasPrice !== null ||
-        reservation.exchangeFee !== null ||
-        reservation.gasSaleFee !== null ||
-        reservation.deliveryFee !== null) && (
-        <div className="pt-2 border-t border-border/50">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="px-2 py-1 rounded bg-primary/10 text-primary font-medium">
-              Bouteille complète (achat)
-            </span>
-            {reservation.amountType && (
-              <span className="px-2 py-1 rounded bg-muted border border-border">
-                Type: {AMOUNT_LABELS[reservation.amountType] ?? reservation.amountType}
-              </span>
-            )}
-            {reservation.deliveryMode && (
-              <span className="px-2 py-1 rounded bg-muted border border-border">
-                {reservation.deliveryMode === "delivery" ? "🚚 Livraison" : "🏪 Retrait sur place"}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="pt-4 border-t border-border/50">
-        <Button variant="outline" className="w-full" onClick={onClose}>
-          <XCircle className="size-4 mr-2" aria-hidden />
-          Fermer
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** Composant principal du dashboard des réservations vendeur */
 export function VendorReservationsDashboard({
   depotName,
+  initialReservationId,
 }: {
   depotName: string | null
+  initialReservationId?: string | null
 }) {
-  const router = useRouter()
-  const verifyFormRef = useRef<HTMLFormElement | null>(null)
 
-  // Données des réservations
-  const [items, setItems] = useState<VerifiedReservation[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<ActionError | null>(null)
+  // ── États des deux sections (indépendants) ──────────────────────────
 
-  // Filtres et recherche
-  const [search, setSearch] = useState("")
-  const [statusFilter, setStatusFilter] = useState("all")
+  const unverifiedRef = useRef<SectionState>({
+    items: [],
+    loading: true,
+    error: null,
+    page: 1,
+    pageSize: 10,
+    total: 0,
+    totalPages: 0,
+    lastUpdated: null,
+  })
 
-  // Pagination unique
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
-  const [total, setTotal] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
+  const verifiedRef = useRef<SectionState>({
+    items: [],
+    loading: true,
+    error: null,
+    page: 1,
+    pageSize: 10,
+    total: 0,
+    totalPages: 0,
+    lastUpdated: null,
+  })
 
-  // Sélection pour suppression en lot
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [selectAll, setSelectAll] = useState(false)
+  const [unverified, setUnverified] = useState<SectionState>(unverifiedRef.current)
+  const [verified, setVerified] = useState<SectionState>(verifiedRef.current)
 
-  // Modale de suppression
-  const [confirmDelete, setConfirmDelete] = useState<{ id: string; code: string } | null>(null)
-  const [confirmBulkDelete, setConfirmBulkDelete] = useState<{ count: number } | null>(null)
+  // ── AbortController par section (protection contre les requêtes obsolètes) ──
 
-  // Modale de vérification par code
-  const [verifyOpen, setVerifyOpen] = useState(false)
-  const [verifyState, setVerifyState] = useState<VerificationState>({
+  const unverifiedAbortRef = useRef<AbortController | null>(null)
+  const verifiedAbortRef = useRef<AbortController | null>(null)
+
+  // Cache client-side par section (clé = "section:page:pageSize").
+  // Évite les requêtes redondantes quand l'utilisateur revient sur une page déjà chargée.
+  const cacheRef = useRef(new Map<string, { data: SectionState; timestamp: number }>())
+  const CACHE_TTL_MS = 60_000 // 1 minute
+
+  // Refs pour tracker page/pageSize sans dépendre des objets d'état
+  // (évite que loadSection ne soit recréé à chaque changement d'état)
+  const unverifiedPageRef = useRef(1)
+  const unverifiedPageSizeRef = useRef(10)
+  const verifiedPageRef = useRef(1)
+  const verifiedPageSizeRef = useRef(10)
+
+  // ── Modale de détail (bouton « Voir ») ──────────────────────────────
+
+  const [detailModal, setDetailModal] = useState<DetailModalState>({
+    open: false,
+    reservation: null,
+    loading: false,
+    error: null,
+  })
+
+  // ── Dialog de vérification par code (système existant) ──────────────
+
+  const [verifyDialog, setVerifyDialog] = useState<VerifyDialogState>({
+    open: false,
     step: "input",
     code: "",
     loading: false,
     error: null,
     result: null,
-    collecting: false,
-    completing: false,
-    deleting: false,
   })
-  const [verifyCode, setVerifyCode] = useState("")
 
-  // AbortController pour annuler la requête en cours lors d'un rechargement
-  const abortControllerRef = useRef<AbortController | null>(null)
+  // ── Chargement des réservations d'une section ───────────────────────
 
-  // ── Chargement des données ──────────────────────────────────────────
-
-  const fetchReservations = useCallback(
-    async (currentPage: number, size: number) => {
-      const params = new URLSearchParams()
-      params.set("section", "all")
-      params.set("page", String(currentPage))
-      params.set("pageSize", String(size))
-      if (search.trim()) params.set("search", search.trim())
-      if (statusFilter !== "all") params.set("status", statusFilter)
-
-      // Nouveau contrôleur pour cette requête uniquement
+  const fetchSection = useCallback(
+    async (
+      section: "unverified" | "verified",
+      page: number,
+      pageSize: number,
+      abortRef: React.MutableRefObject<AbortController | null>
+    ) => {
       const controller = new AbortController()
-      abortControllerRef.current = controller
+      abortRef.current = controller
+
+      const params = new URLSearchParams()
+      params.set("section", section)
+      params.set("page", String(page))
+      params.set("pageSize", String(pageSize))
 
       const data = await requestJson<{
-        reservations: VerifiedReservation[]
+        reservations: ReservationListItem[]
         pagination: {
           total: number
           page: number
@@ -415,233 +207,210 @@ export function VendorReservationsDashboard({
         signal: controller.signal,
       })
 
-      // Si ce contrôleur a été abandonné par un appel plus récent, on ignore le résultat
-      if (controller.signal.aborted) {
-        return null
-      }
-
+      if (controller.signal.aborted) return null
       return data
-    },
-    [search, statusFilter]
-  )
-
-  const loadReservations = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-
-    // Annuler toute requête précédente avant d'en lancer une nouvelle
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort()
-    }
-
-    try {
-      const data = await fetchReservations(page, pageSize)
-
-      // La requête a été abandonnée par un appel plus récent : on ignore le résultat
-      if (data === null) return
-
-      setItems(data.reservations)
-      setTotal(data.pagination.total)
-      setTotalPages(data.pagination.totalPages)
-    } catch (err) {
-      // Si la requête a été abandonnée par un changement de page/filtre, on ne signale pas d'erreur
-      if (abortControllerRef.current?.signal.aborted) return
-
-      setError({
-        message:
-          err instanceof Error ? err.message : "Erreur lors du chargement des réservations",
-        retry: () => loadReservations(),
-      })
-    } finally {
-      setLoading(false)
-    }
-  }, [fetchReservations, page, pageSize])
-
-  // Chargement initial et rechargement quand la page, la taille de page, la recherche ou le filtre changent
-  useEffect(() => {
-    loadReservations()
-  }, [loadReservations])
-
-  // Reset de sélection quand les filtres ou la pagination changent
-  useEffect(() => {
-    setSelectedIds(new Set())
-    setSelectAll(false)
-  }, [page, pageSize, search, statusFilter])
-
-  // ── Actions ──────────────────────────────────────────────────────────
-
-  const runAction = useCallback(
-    async (action: () => Promise<void>, successMessage: string) => {
-      setError(null)
-      try {
-        await action()
-        toast.success(successMessage)
-        // Actualiser les données après l'action
-        void loadReservations()
-      } catch (actionError) {
-        setError({
-          message:
-            actionError instanceof Error
-              ? actionError.message
-              : "Une erreur est survenue. Réessayez.",
-          retry: () => void runAction(action, successMessage),
-        })
-      }
-    },
-    [loadReservations]
-  )
-
-  const updateStatus = useCallback(
-    (reservation: VerifiedReservation, action: string) => {
-      void runAction(async () => {
-        await requestJson("/api/reservation/vendor", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, reservationId: reservation.id }),
-        })
-        const nextStatus =
-          action === "confirm"
-            ? "confirmed"
-            : action === "cancel"
-              ? "cancelled"
-              : action === "terminee"
-                ? "terminee"
-                : "en_attente"
-        setItems((current) =>
-          current.map((item) =>
-            item.id === reservation.id ? { ...item, status: nextStatus } : item
-          )
-        )
-      }, "Réservation mise à jour")
-    },
-    [runAction]
-  )
-
-  const collectByCode = useCallback(
-    async (reservationCode: string, reservationId?: string) => {
-      await runAction(async () => {
-        await requestJson("/api/reservation/collect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code: reservationCode }),
-        })
-        if (reservationId) {
-          setItems((current) =>
-            current.map((item) =>
-              item.id === reservationId
-                ? {
-                    ...item,
-                    status: "collected",
-                    collectedAt: new Date().toISOString(),
-                  }
-                : item
-            )
-          )
-        }
-      }, "Retrait confirmé")
-    },
-    [runAction]
-  )
-
-  const deleteReservation = useCallback(
-    (reservationId: string, reservationCode: string) => {
-      setConfirmDelete({ id: reservationId, code: reservationCode })
     },
     []
   )
 
-  const confirmDeleteReservation = useCallback(() => {
-    if (!confirmDelete) return
-    void runAction(async () => {
-      await requestJson(`/api/reservation/${confirmDelete.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      })
-    }, "Réservation supprimée")
-    setConfirmDelete(null)
-  }, [confirmDelete, runAction])
+  const loadSection = useCallback(
+    async (section: "unverified" | "verified") => {
+      const abortRef =
+        section === "unverified" ? unverifiedAbortRef : verifiedAbortRef
 
-  const confirmBulkDeleteAction = useCallback(async () => {
-    const uniqueIds = [...new Set(Array.from(selectedIds))]
-    if (uniqueIds.length === 0) return
-    try {
-      const payload = await requestJson<{
-        ok: boolean
-        count?: number
-        deletedIds?: string[]
-      }>(
-        "/api/reservation/bulk-delete",
-        {
+      // Annuler toute requête précédente de cette section
+      if (abortRef.current) {
+        abortRef.current.abort()
+      }
+
+      const controller = new AbortController()
+      abortRef.current = controller
+
+      // Lire page/pageSize depuis les refs (stable, pas depuis l'état)
+      const pageRef =
+        section === "unverified" ? unverifiedPageRef : verifiedPageRef
+      const pageSizeRef =
+        section === "unverified" ? unverifiedPageSizeRef : verifiedPageSizeRef
+
+      const cacheKey = `${section}:${pageRef.current}:${pageSizeRef.current}`
+      const now = Date.now()
+
+      // Vérifier le cache client-side (TTL 1 minute) — évite les requêtes redondantes
+      const cached = cacheRef.current.get(cacheKey)
+      if (cached && now - cached.timestamp < CACHE_TTL_MS) {
+        const setLoadingState =
+          section === "unverified" ? setUnverified : setVerified
+        setLoadingState(cached.data)
+        return
+      }
+
+      // Mise à jour fonctionnelle : ne dépend pas de l'objet d'état courant
+      const setLoadingState =
+        section === "unverified" ? setUnverified : setVerified
+      setLoadingState((prev) => ({ ...prev, loading: true, error: null }))
+
+      try {
+        const data = await fetchSection(
+          section,
+          pageRef.current,
+          pageSizeRef.current,
+          abortRef
+        )
+        if (data === null) return
+
+        const updated: SectionState = {
+          items: data.reservations,
+          loading: false,
+          error: null,
+          page: data.pagination.page,
+          pageSize: data.pagination.pageSize,
+          total: data.pagination.total,
+          totalPages: data.pagination.totalPages,
+          lastUpdated: new Date(),
+        }
+
+        // Synchroniser les refs avec la réponse API
+        pageRef.current = data.pagination.page
+        pageSizeRef.current = data.pagination.pageSize
+
+        // Stocker dans le cache client-side
+        cacheRef.current.set(cacheKey, { data: updated, timestamp: now })
+
+        if (section === "unverified") setUnverified(updated)
+        else setVerified(updated)
+      } catch (err) {
+        if (abortRef.current?.signal.aborted) return
+
+        const error: ActionError = {
+          message:
+            err instanceof Error
+              ? err.message
+              : "Erreur lors du chargement des réservations",
+          retry: () => void loadSection(section),
+        }
+
+        // Mise à jour fonctionnelle pour l'état d'erreur
+        setLoadingState((prev) => ({ ...prev, loading: false, error }))
+      }
+    },
+    [fetchSection] // Ne dépend plus de unverified/verified → plus de boucle infinie
+  )
+
+  // Chargement initial des deux sections en parallèle
+  useEffect(() => {
+    void loadSection("unverified")
+    void loadSection("verified")
+  }, [loadSection])
+
+  // ── Rechargement après une action (vérification, etc.) ──────────────
+
+  const refreshAll = useCallback(() => {
+    cacheRef.current.clear()
+    void loadSection("unverified")
+    void loadSection("verified")
+  }, [loadSection])
+
+  // ── Action de confirmation (vérification d'un ticket) ───────────────
+
+  const confirmReservation = useCallback(
+    async (reservationId: string) => {
+      try {
+        await requestJson("/api/reservation/vendor", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids: uniqueIds, scope: "vendor" }),
-        },
-        { timeoutMs: 30_000 }
-      )
-      const deletedIds =
-        payload.deletedIds && payload.deletedIds.length > 0
-          ? payload.deletedIds
-          : uniqueIds
-      const deletedCount = payload.count ?? deletedIds.length
-      setItems((current) =>
-        current.filter((item) => !deletedIds.includes(item.id))
-      )
-      setSelectedIds(new Set())
-      setSelectAll(false)
-      setTotal((t) => Math.max(0, t - deletedCount))
-      if (deletedCount === 0) {
-        toast.info("Ces réservations ont déjà été supprimées")
-      } else {
-        toast.success(`${deletedCount} réservation(s) supprimée(s)`)
+          body: JSON.stringify({ action: "confirm", reservationId }),
+        })
+        toast.success("Réservation vérifiée avec succès")
+        void refreshAll()
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Impossible de vérifier la réservation."
+        )
       }
-    } catch (bulkError) {
-      toast.error(
-        bulkError instanceof Error
-          ? bulkError.message
-          : "Erreur lors de la suppression en masse"
+    },
+    [refreshAll]
+  )
+
+  // ── Modale de détail : chargement à la demande ──────────────────────
+
+  const openDetail = useCallback(async (reservationId: string) => {
+    setDetailModal((prev) => ({ ...prev, open: true, loading: true, error: null, reservation: null }))
+
+    try {
+      const data = await requestJson<{ reservation: ReservationDetail }>(
+        `/api/reservation/${reservationId}`,
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        }
       )
-    } finally {
-      setConfirmBulkDelete(null)
+      setDetailModal((prev) => ({
+        ...prev,
+        loading: false,
+        reservation: data.reservation,
+      }))
+    } catch (err) {
+      setDetailModal((prev) => ({
+        ...prev,
+        loading: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Impossible de charger les détails de la réservation.",
+      }))
     }
-  }, [selectedIds])
+  }, [])
 
-  // ── Vérification par code ──────────────────────────────────────────
+  // Ouvrir automatiquement le détail de la réservation ciblée par le lien
+  // (ex: depuis un email de notification).
+  useEffect(() => {
+    if (!initialReservationId) return
+    void openDetail(initialReservationId)
+  }, [initialReservationId, openDetail])
 
-  const resetVerifyState = useCallback(() => {
-    setVerifyState({
+  const closeDetail = useCallback(() => {
+    setDetailModal({
+      open: false,
+      reservation: null,
+      loading: false,
+      error: null,
+    })
+  }, [])
+
+  // ── Dialog de vérification par code (système existant) ──────────────
+
+  const resetVerifyDialog = useCallback(() => {
+    setVerifyDialog({
+      open: false,
       step: "input",
       code: "",
       loading: false,
       error: null,
       result: null,
-      collecting: false,
-      completing: false,
-      deleting: false,
     })
-    setVerifyCode("")
   }, [])
 
-  const handleVerify = useCallback(
+  const handleVerifyCode = useCallback(
     async (event: FormEvent) => {
       event.preventDefault()
-      const normalized = verifyCode.trim().toUpperCase()
+      const normalized = verifyDialog.code.trim().toUpperCase()
       if (!isValidReservationCodeLength(normalized)) {
-        setVerifyState((prev) => ({
+        setVerifyDialog((prev) => ({
           ...prev,
           error: "Le code doit contenir 10 ou 12 caractères valides.",
         }))
         return
       }
 
-      setVerifyState((prev) => ({
+      setVerifyDialog((prev) => ({
         ...prev,
+        step: "loading",
         loading: true,
         error: null,
-        code: normalized,
       }))
 
       try {
-        const payload = await requestJson<{ reservation?: VerifiedReservation }>(
+        const payload = await requestJson<{ reservation?: ReservationDetail }>(
           "/api/reservation/verify",
           {
             method: "POST",
@@ -652,15 +421,16 @@ export function VendorReservationsDashboard({
         if (!payload?.reservation) {
           throw new Error("Réservation introuvable")
         }
-        setVerifyState((prev) => ({
+        setVerifyDialog((prev) => ({
           ...prev,
           step: "result",
           loading: false,
-          result: payload.reservation!,
+          result: payload.reservation ?? null,
         }))
       } catch (verifyError) {
-        setVerifyState((prev) => ({
+        setVerifyDialog((prev) => ({
           ...prev,
+          step: "input",
           loading: false,
           error:
             verifyError instanceof Error
@@ -669,190 +439,23 @@ export function VendorReservationsDashboard({
         }))
       }
     },
-    [verifyCode]
+    [verifyDialog.code]
   )
 
-  const handleCollect = useCallback(async () => {
-    if (!verifyState.result) return
+  const confirmFromDialog = useCallback(async () => {
+    if (!verifyDialog.result) return
+    await confirmReservation(verifyDialog.result.id)
+    resetVerifyDialog()
+  }, [verifyDialog.result, confirmReservation, resetVerifyDialog])
 
-    setVerifyState((prev) => ({ ...prev, collecting: true, error: null }))
+  // ── Rendu ───────────────────────────────────────────────────────────
 
-    try {
-      await requestJson("/api/reservation/collect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: verifyState.result.reservationCode }),
-      })
-
-      setItems((current) =>
-        current.map((item) =>
-          item.reservationCode === verifyState.result!.reservationCode
-            ? {
-                ...item,
-                status: "collected",
-                collectedAt: new Date().toISOString(),
-              }
-            : item
-        )
-      )
-
-      setVerifyState((prev) => ({
-        ...prev,
-        collecting: false,
-        result: prev.result
-          ? {
-              ...prev.result,
-              status: "collected",
-              collectedAt: new Date().toISOString(),
-            }
-          : null,
-      }))
-
-      toast.success("Retrait confirmé")
-    } catch (collectError) {
-      setVerifyState((prev) => ({
-        ...prev,
-        collecting: false,
-        error:
-          collectError instanceof Error
-            ? collectError.message
-            : "Erreur lors de la confirmation du retrait",
-      }))
-    }
-  }, [verifyState.result])
-
-  const handleComplete = useCallback(async () => {
-    if (!verifyState.result) return
-
-    setVerifyState((prev) => ({ ...prev, completing: true, error: null }))
-
-    try {
-      await requestJson("/api/reservation/vendor", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "terminee",
-          reservationId: verifyState.result.id,
-        }),
-      })
-
-      setItems((current) =>
-        current.map((item) =>
-          item.id === verifyState.result!.id
-            ? {
-                ...item,
-                status: "terminee",
-                collectedAt: new Date().toISOString(),
-              }
-            : item
-        )
-      )
-
-      setVerifyState((prev) => ({
-        ...prev,
-        completing: false,
-        result: prev.result
-          ? {
-              ...prev.result,
-              status: "terminee",
-              collectedAt: new Date().toISOString(),
-            }
-          : null,
-      }))
-
-      toast.success("Réservation marquée comme terminée")
-    } catch (completeError) {
-      setVerifyState((prev) => ({
-        ...prev,
-        completing: false,
-        error:
-          completeError instanceof Error
-            ? completeError.message
-            : "Erreur lors de la clôture",
-      }))
-    }
-  }, [verifyState.result])
-
-  const handleDeleteVerified = useCallback(async () => {
-    if (!verifyState.result) return
-
-    setVerifyState((prev) => ({ ...prev, deleting: true, error: null }))
-
-    try {
-      await requestJson(`/api/reservation/${verifyState.result.id}`, {
-        method: "DELETE",
-        credentials: "include",
-      })
-
-      setItems((current) =>
-        current.filter((item) => item.id !== verifyState.result!.id)
-      )
-      setTotal((t) => Math.max(0, t - 1))
-
-      resetVerifyState()
-      toast.success("Réservation supprimée")
-    } catch (deleteError) {
-      setVerifyState((prev) => ({
-        ...prev,
-        deleting: false,
-        error:
-          deleteError instanceof Error
-            ? deleteError.message
-            : "Erreur lors de la suppression",
-      }))
-    }
-  }, [verifyState.result, resetVerifyState])
-
-  const canVerify = isValidReservationCodeLength(verifyCode)
-
-  // Filtrage par statut côté client (l'API filtre déjà, mais on garde un filtrage
-  // de sécurité pour les combinaisons recherche + statut)
-  const filteredItems = useMemo(() => {
-    let result = items
-    if (search.trim()) {
-      const q = search.trim().toLowerCase()
-      result = result.filter(
-        (r) =>
-          r.reservationCode.toLowerCase().includes(q) ||
-          r.clientName.toLowerCase().includes(q) ||
-          r.brand.toLowerCase().includes(q) ||
-          r.pointName.toLowerCase().includes(q)
-      )
-    }
-    if (statusFilter !== "all") {
-      result = result.filter((r) => r.status === statusFilter)
-    }
-    return result
-  }, [items, search, statusFilter])
-
-  const unverifiedReservations = filteredItems.filter(
+  const unverifiedReservations = unverified.items.filter(
     (r) => r.status === "pending" || r.status === "en_attente"
   )
-  const verifiedReservations = filteredItems.filter(
+  const verifiedReservations = verified.items.filter(
     (r) => r.status !== "pending" && r.status !== "en_attente"
   )
-
-  // Sélections
-  const toggleSelection = useCallback((id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
-
-  const toggleSelectAll = useCallback(() => {
-    if (selectAll) {
-      setSelectedIds(new Set())
-      setSelectAll(false)
-    } else {
-      setSelectedIds(new Set(filteredItems.map((r) => r.id)))
-      setSelectAll(true)
-    }
-  }, [selectAll, filteredItems])
-
-  // ── Rendement ─────────────────────────────────────────────────────
 
   return (
     <div className="space-y-4">
@@ -870,7 +473,15 @@ export function VendorReservationsDashboard({
               size="sm"
               render={<Link prefetch={false} href="/dashboard/vendeur">Retour</Link>}
             />
-            <Button size="sm" onClick={() => setVerifyOpen(true)}>
+            <Button
+              size="sm"
+              onClick={refreshAll}
+              disabled={unverified.loading || verified.loading}
+            >
+              <RefreshCw className={cn("size-4", unverified.loading || verified.loading ? "animate-spin" : "")} />
+              <span className="ml-2 hidden sm:inline">Actualiser</span>
+            </Button>
+            <Button size="sm" onClick={() => setVerifyDialog((prev) => ({ ...prev, open: true }))} disabled={verifyDialog.loading}>
               <ScanLine className="size-4" aria-hidden />
               Vérifier un code
             </Button>
@@ -878,627 +489,497 @@ export function VendorReservationsDashboard({
         }
       />
 
-      {/* État d'erreur global */}
-      {error && <VendorErrorState message={error.message} onRetry={error.retry} />}
-
-      {/* État de chargement initial */}
-      {loading && items.length === 0 && !error && (
-        <div className="flex flex-col items-center justify-center py-12">
-          <Loader2 className="size-8 text-muted-foreground animate-spin" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            Chargement des réservations…
-          </p>
-        </div>
-      )}
-
-      {/* SECTION A : Vérification de code */}
-      <Card className="w-full max-w-[430px] mx-auto shadow-lg rounded-2xl bg-card border-border">
-        <CardContent className="px-6 py-8 sm:px-8 space-y-6">
-          <div className="text-center space-y-2">
-            <h2 className="text-xl font-semibold text-foreground">
-              Vérifier une réservation
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Saisissez le code présenté par le client pour accéder aux détails.
-            </p>
-          </div>
-
-          <form ref={verifyFormRef} onSubmit={handleVerify} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="verification-code" className="text-sm font-medium">
-                Code de réservation
-              </Label>
-              <Input
-                id="verification-code"
-                type="text"
-                placeholder="GPxxxxxxxxxx"
-                value={verifyCode}
-                onChange={(e) => {
-                  const cleaned = e.target.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                    .slice(0, 12)
-                  setVerifyCode(cleaned)
-                  setVerifyState((prev) => ({ ...prev, error: null }))
-                }}
-                maxLength={12}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={verifyState.loading || verifyState.step !== "input"}
-                className="min-h-11 sm:min-h-9 text-center font-mono text-base tracking-wider uppercase focus:ring-2 focus:ring-primary/50 focus:border-primary"
-                aria-label="Code de réservation (12 caractères alphanumériques)"
-              />
-            </div>
-
-            {verifyState.error && verifyState.step === "input" && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive animate-pulse"
-              >
-                <AlertCircle className="size-4 shrink-0" />
-                {verifyState.error}
-              </div>
-            )}
-
-            {verifyState.step === "input" && (
-              <Button
-                type="submit"
-                size="lg"
-                className="w-full gap-2"
-                disabled={verifyState.loading || verifyCode.length < 12}
-              >
-                {verifyState.loading ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    Vérification en cours…
-                  </>
-                ) : (
-                  <>
-                    <Search className="size-4" />
-                    Vérifier la réservation
-                  </>
-                )}
-              </Button>
-            )}
-
-            {verifyState.step === "loading" && (
-              <div className="flex flex-col items-center gap-3 py-6">
-                <Loader2 className="size-8 text-primary animate-spin" />
-                <p className="text-muted-foreground">Vérification du code…</p>
-              </div>
-            )}
-
-            {verifyState.step === "result" && verifyState.result && (
-              <VerificationResultCard
-                reservation={verifyState.result}
-                collecting={verifyState.collecting}
-                completing={verifyState.completing}
-                deleting={verifyState.deleting}
-                error={verifyState.error}
-                onCollect={handleCollect}
-                onComplete={handleComplete}
-                onDelete={handleDeleteVerified}
-                onNewVerification={() => {
-                  setVerifyState((prev) => ({
-                    ...prev,
-                    step: "input",
-                    result: null,
-                    error: null,
-                  }))
-                  setVerifyCode("")
-                }}
-                onClose={() => setVerifyOpen(false)}
-              />
-            )}
-          </form>
-        </CardContent>
-      </Card>
-
-      {/* SECTION B : Réservations reçues (non vérifiées) */}
+      {/* ================================================================ */}
+      {/* SECTION 1 : RÉSERVATIONS REÇUES (non vérifiées)                  */}
+      {/* ================================================================ */}
       <VendorSectionCard
         title="Réservations reçues"
-        description={`${unverifiedReservations.length} en attente de vérification`}
+        description={
+          <>
+            {unverifiedReservations.length} en attente de vérification
+            {unverified.lastUpdated && (
+              <span className="ml-2 text-[10px] text-muted-foreground">
+                · Actualisé à {unverified.lastUpdated.toLocaleTimeString("fr-FR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            )}
+          </>
+        }
         contentClassName="p-0"
       >
-        {(!loading || unverifiedReservations.length > 0 || total > 0) && (
-          <>
-            {unverifiedReservations.length === 0 && total === 0 && !loading ? (
-              <VendorEmptyState
-                icon={Calendar}
-                title="Aucune réservation en attente"
-                description="Les nouvelles réservations de vos clients apparaîtront ici. Elles restent confidentielles jusqu'à vérification."
-              />
-            ) : unverifiedReservations.length > 0 ? (
-              <>
-                {/* Barre de sélection */}
-                {selectedIds.size > 0 && (
-                  <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/30">
-                    <span className="text-sm font-medium text-foreground">
-                      {selectedIds.size} sélectionnée{selectedIds.size > 1 ? "s" : ""}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => confirmBulkDeleteAction()}
-                        disabled={selectedIds.size === 0}
-                      >
-                        <Trash2 className="size-3.5 mr-1.5" />
-                        Supprimer la sélection
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedIds(new Set())
-                          setSelectAll(false)
-                        }}
-                      >
-                        Désélectionner
-                      </Button>
-                    </div>
+        {/* Erreur de la section */}
+        {unverified.error && (
+          <VendorErrorState
+            message={unverified.error.message}
+            onRetry={unverified.error.retry}
+          />
+        )}
+
+        {/* Chargement de la section */}
+        {unverified.loading && unverified.items.length === 0 && !unverified.error && (
+          <div className="flex flex-col items-center justify-center py-12">
+            <Loader2 className="size-8 text-muted-foreground animate-spin" />
+            <p className="mt-2 text-sm text-muted-foreground">
+              Chargement des réservations reçues…
+            </p>
+          </div>
+        )}
+
+        {/* Vide */}
+        {!unverified.loading && unverifiedReservations.length === 0 && unverified.total === 0 && !unverified.error && (
+          <VendorEmptyState
+            icon={Loader2}
+            title="Aucune réservation en attente"
+            description="Les nouvelles réservations de vos clients apparaîtront ici. Elles restent confidentielles jusqu'à vérification."
+          />
+        )}
+
+        {/* Liste */}
+        {!unverified.loading && unverifiedReservations.length > 0 && (
+          <div className="divide-y divide-border/50">
+            {unverifiedReservations.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between px-4 py-3 hover:bg-muted/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground shrink-0">
+                    <Eye className="size-5" />
                   </div>
-                )}
-
-                <div className="divide-y divide-border/50">
-                  {unverifiedReservations.map((item) => (
-                    <div
-                      key={item.id}
-                      className={cn(
-                        "flex items-center justify-between px-4 py-3 hover:bg-muted/30 transition-colors",
-                        selectedIds.has(item.id) && "bg-primary/5"
-                      )}
-                    >
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(item.id)}
-                          onChange={() => toggleSelection(item.id)}
-                          className="size-4 rounded border-border text-primary focus:ring-primary"
-                          aria-label={`Sélectionner ${item.reservationCode}`}
-                        />
-                        <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                          <Package className="size-5" />
-                        </div>
-                        <div>
-                          <p className="font-mono font-semibold text-foreground">
-                            {item.reservationCode}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Reçue le {formatDateTime(item.reservedAt)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
-                          Non vérifié
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-foreground truncate">
+                      Ticket : {item.reservationCode}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Reçue le {formatDateTime(item.reservedAt)}
+                    </p>
+                  </div>
                 </div>
+                <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
+                  Non vérifié
+                </Badge>
+              </div>
+            ))}
+          </div>
+        )}
 
-                <VendorPagination
-                  currentPage={page}
-                  totalPages={totalPages}
-                  totalItems={total}
-                  pageSize={pageSize}
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size)
-                    setPage(1)
-                  }}
-                  sectionName="Réservations reçues"
-                />
-              </>
-            ) : null}
-          </>
+        {/* Pagination de la section */}
+        {!unverified.loading && unverified.totalPages > 1 && !unverified.error && (
+          <VendorPagination
+            currentPage={unverified.page}
+            totalPages={unverified.totalPages}
+            totalItems={unverified.total}
+            pageSize={unverified.pageSize}
+            onPageChange={(page) => {
+              unverifiedPageRef.current = page
+              setUnverified((prev) => ({ ...prev, page }))
+              void loadSection("unverified")
+            }}
+            onPageSizeChange={(size) => {
+              unverifiedPageSizeRef.current = size
+              unverifiedPageRef.current = 1
+              setUnverified((prev) => ({ ...prev, pageSize: size, page: 1 }))
+              void loadSection("unverified")
+            }}
+            sectionName="Réservations reçues"
+          />
         )}
       </VendorSectionCard>
 
-      {/* SECTION C : Réservations vérifiées */}
+      {/* ================================================================ */}
+      {/* SECTION 2 : RÉSERVATIONS VÉRIFIÉES                               */}
+      {/* ================================================================ */}
       <VendorSectionCard
         title="Réservations vérifiées"
-        description={`${verifiedReservations.length} résultat${verifiedReservations.length > 1 ? "s" : ""}`}
+        description={
+          <>
+            {verifiedReservations.length} résultat{verifiedReservations.length > 1 ? "s" : ""}
+            {verified.lastUpdated && (
+              <span className="ml-2 text-[10px] text-muted-foreground">
+                · Actualisé à {verified.lastUpdated.toLocaleTimeString("fr-FR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            )}
+          </>
+        }
         contentClassName="p-0"
       >
-        {(!loading || verifiedReservations.length > 0 || total > 0) && (
-          <>
-            {verifiedReservations.length === 0 && total === 0 && !loading ? (
-              <VendorEmptyState
-                icon={CheckCircle2}
-                title="Aucune réservation vérifiée"
-                description="Les réservations vérifiées apparaîtront ici avec leurs statuts et actions disponibles."
-              />
-            ) : verifiedReservations.length > 0 ? (
-              <>
-                {/* Filtres et recherche */}
-                <div className="p-3 border-b border-border/70">
-                  <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
-                    <div className="relative">
-                      <Search
-                        className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                        aria-hidden
-                      />
-                      <Input
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Filtrer par code, client, marque, dépôt…"
-                        className="pl-9"
-                        aria-label="Rechercher une réservation"
-                      />
-                    </div>
-                    <Select
-                      value={statusFilter}
-                      onValueChange={(value) => setStatusFilter(value ?? "all")}
-                    >
-                      <SelectTrigger className="w-full" aria-label="Filtrer par statut">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">Tous les statuts</SelectItem>
-                        <SelectItem value="confirmed">Confirmées</SelectItem>
-                        <SelectItem value="collected">Récupérées</SelectItem>
-                        <SelectItem value="terminee">Terminées</SelectItem>
-                        <SelectItem value="cancelled">Annulées</SelectItem>
-                        <SelectItem value="expired">Expirées</SelectItem>
-                      </SelectContent>
-                    </Select>
+        {/* Erreur de la section */}
+        {verified.error && (
+          <VendorErrorState
+            message={verified.error.message}
+            onRetry={verified.error.retry}
+          />
+        )}
+
+        {/* Chargement de la section */}
+        {verified.loading && verified.items.length === 0 && !verified.error && (
+          <div className="flex flex-col items-center justify-center py-12">
+            <Loader2 className="size-8 text-muted-foreground animate-spin" />
+            <p className="mt-2 text-sm text-muted-foreground">
+              Chargement des réservations vérifiées…
+            </p>
+          </div>
+        )}
+
+        {/* Vide */}
+        {!verified.loading && verifiedReservations.length === 0 && verified.total === 0 && !verified.error && (
+          <VendorEmptyState
+            icon={Eye}
+            title="Aucune réservation vérifiée"
+            description="Les réservations vérifiées apparaîtront ici avec leur statut et un bouton « Voir »."
+          />
+        )}
+
+        {/* Liste */}
+        {!verified.loading && verifiedReservations.length > 0 && (
+          <div className="divide-y divide-border/50">
+            {verifiedReservations.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between px-4 py-3 hover:bg-muted/50 transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex size-10 items-center justify-center rounded-lg bg-success/10 text-success shrink-0">
+                    <Eye className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-foreground truncate">
+                      Ticket : {item.reservationCode}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Vérifiée le {formatDateTime(item.reservedAt)}
+                    </p>
                   </div>
                 </div>
-
-                {/* Barre de sélection */}
-                {selectedIds.size > 0 && (
-                  <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-muted/30">
-                    <span className="text-sm font-medium text-foreground">
-                      {selectedIds.size} sélectionnée{selectedIds.size > 1 ? "s" : ""}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => confirmBulkDeleteAction()}
-                        disabled={selectedIds.size === 0}
-                      >
-                        <Trash2 className="size-3.5 mr-1.5" />
-                        Supprimer la sélection
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedIds(new Set())
-                          setSelectAll(false)
-                        }}
-                      >
-                        Désélectionner
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="divide-y divide-border/50">
-                  {verifiedReservations.map((item) => {
-                    const canConfirm =
-                      item.status === "pending" || item.status === "en_attente"
-                    const canCollect = item.status === "confirmed"
-                    const canComplete =
-                      item.status === "confirmed" || item.status === "collected"
-                    const canCancel =
-                      item.status === "pending" ||
-                      item.status === "en_attente" ||
-                      item.status === "confirmed"
-                    const isCollected = item.status === "collected"
-                    const isTerminee = item.status === "terminee"
-                    const isCancelled = item.status === "cancelled"
-                    const isExpired = item.status === "expired"
-                    const isSelected = selectedIds.has(item.id)
-
-                    return (
-                      <div
-                        key={item.id}
-                        className={cn(
-                          "flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 p-3 rounded-lg border border-border bg-card shadow-sm transition-all hover:shadow-sm",
-                          isSelected && "bg-primary/5 ring-2 ring-primary ring-offset-2"
-                        )}
-                      >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelection(item.id)}
-                            className="size-4 rounded border-border text-primary shrink-0"
-                            aria-label={`Sélectionner ${item.reservationCode}`}
-                          />
-                          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                            <Package className="size-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <p className="font-mono font-semibold text-foreground truncate">
-                                {item.reservationCode}
-                              </p>
-                              <VendorStatusBadge
-                                status={item.status}
-                                label={STATUS_LABELS[item.status] ?? item.status}
-                              />
-                            </div>
-                            <p className="text-sm text-muted-foreground truncate">
-                              {item.clientName}
-                              {item.clientPhone ? ` · ${item.clientPhone}` : ""}
-                            </p>
-                            <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                              <span>{item.brand} · {item.format}</span>
-                              <span>
-                                {item.quantity} bouteille{item.quantity > 1 ? "s" : ""}
-                              </span>
-                              <span>{item.pointName ?? "Dépôt"}</span>
-                              <span>
-                                {AMOUNT_LABELS[item.amountType] ?? item.amountType}
-                              </span>
-                              <span className="tabular-nums font-medium text-foreground">
-                                {item.depotAmount != null
-                                  ? formatPrice(item.depotAmount)
-                                  : formatPrice(item.amount)}
-                              </span>
-                              <span>Réservée : {formatDateTime(item.reservedAt)}</span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap justify-end gap-2 sm:ml-4">
-                          {canConfirm && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => updateStatus(item, "confirm")}
-                            >
-                              Confirmer
-                            </Button>
-                          )}
-                          {canCollect && !isCollected && !isTerminee && (
-                            <Button
-                              size="sm"
-                              onClick={() => void collectByCode(item.reservationCode, item.id)}
-                            >
-                              <CheckCircle2 className="size-3.5" aria-hidden />
-                              Retirer
-                            </Button>
-                          )}
-                          {canComplete && !isTerminee && !isCancelled && !isExpired && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => updateStatus(item, "terminee")}
-                            >
-                              Terminer
-                            </Button>
-                          )}
-                          {canCancel && (
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => updateStatus(item, "cancel")}
-                            >
-                              <XCircle className="size-3.5" aria-hidden />
-                              Annuler
-                            </Button>
-                          )}
-                          {!isCancelled && !isExpired && (
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => deleteReservation(item.id, item.reservationCode)}
-                            >
-                              <Trash2 className="size-3.5" aria-hidden />
-                              Supprimer
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              // TODO: Ouvrir le détail
-                            }}
-                            className="h-8 w-8"
-                            aria-label={`Consulter ${item.reservationCode}`}
-                          >
-                            <Eye className="size-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    )
-                })
-                }
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="bg-success/10 text-success border-success/20">
+                    Vérifié
+                  </Badge>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void openDetail(item.id)}
+                    aria-label={`Voir les détails de ${item.reservationCode}`}
+                  >
+                    Voir
+                  </Button>
                 </div>
+              </div>
+            ))}
+          </div>
+        )}
 
-                <VendorPagination
-                  currentPage={page}
-                  totalPages={totalPages}
-                  totalItems={total}
-                  pageSize={pageSize}
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size)
-                    setPage(1)
-                  }}
-                  sectionName="Réservations vérifiées"
-                />
-              </>
-            ) : null}
-          </>
+        {/* Pagination de la section */}
+        {!verified.loading && verified.totalPages > 1 && !verified.error && (
+          <VendorPagination
+            currentPage={verified.page}
+            totalPages={verified.totalPages}
+            totalItems={verified.total}
+            pageSize={verified.pageSize}
+            onPageChange={(page) => {
+              verifiedPageRef.current = page
+              setVerified((prev) => ({ ...prev, page }))
+              void loadSection("verified")
+            }}
+            onPageSizeChange={(size) => {
+              verifiedPageSizeRef.current = size
+              verifiedPageRef.current = 1
+              setVerified((prev) => ({ ...prev, pageSize: size, page: 1 }))
+              void loadSection("verified")
+            }}
+            sectionName="Réservations vérifiées"
+          />
         )}
       </VendorSectionCard>
 
-      {/* MODALE : Vérification par code */}
-      <Dialog
-        open={verifyOpen}
-        onOpenChange={(open) => {
-          setVerifyOpen(open)
-          if (!open) {
-            resetVerifyState()
-          }
-        }}
-      >
-        <DialogContent className="max-w-lg max-h-[90vh]">
+      {/* ================================================================ */}
+      {/* MODALE : Détails d'une réservation vérifiée                      */}
+      {/* ================================================================ */}
+      <Dialog open={detailModal.open} onOpenChange={(open) => {
+        if (!open) closeDetail()
+      }}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Shield className="size-5 text-primary" />
+              <Eye className="size-5 text-primary" />
+              Détails de la réservation
+            </DialogTitle>
+            <DialogDescription>
+              Toutes les informations enregistrées pour ce ticket.
+            </DialogDescription>
+          </DialogHeader>
+
+          {detailModal.loading && (
+            <div className="flex flex-col items-center justify-center py-12">
+              <Loader2 className="size-8 text-primary animate-spin" />
+              <p className="mt-2 text-sm text-muted-foreground">
+                Chargement des détails…
+              </p>
+            </div>
+          )}
+
+          {detailModal.error && (
+            <div role="alert" className="rounded-lg border border-destructive/25 bg-destructive/5 p-4 text-sm text-destructive">
+              <AlertCircle className="mr-2 size-4" />
+              {detailModal.error}
+            </div>
+          )}
+
+          {!detailModal.loading && !detailModal.error && detailModal.reservation && (
+            <div className="space-y-4">
+              <div className="rounded-lg border p-4 flex items-start justify-between gap-4 bg-muted/30">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <span className="font-mono text-xl font-bold tracking-wider text-foreground">
+                    {detailModal.reservation.reservationCode}
+                  </span>
+                  <VendorStatusBadge
+                    status={detailModal.reservation.status}
+                    label={
+                      STATUS_LABELS[detailModal.reservation.status] ??
+                      detailModal.reservation.status
+                    }
+                  />
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() =>
+                    navigator.clipboard.writeText(detailModal.reservation!.reservationCode)
+                  }
+                  className="h-8 w-8 shrink-0"
+                  aria-label="Copier le numéro de ticket"
+                >
+                  <Eye className="size-4" />
+                </Button>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Numéro du ticket</p>
+                  <p className="font-mono font-semibold text-foreground">
+                    {detailModal.reservation.reservationCode}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Client</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.clientName ?? "Non renseigné"}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Téléphone</p>
+                  <p className="text-foreground">
+                    {detailModal.reservation.clientPhone ?? "Non renseigné"}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Point de vente</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.pointName ?? "Non renseigné"}
+                  </p>
+                  {detailModal.reservation.pointDistrict && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {detailModal.reservation.pointDistrict}
+                    </p>
+                  )}
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Marque du gaz</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.brand}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Grammage</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.format}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Quantité</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.quantity} bouteille{
+                    detailModal.reservation.quantity > 1 ? "s" : ""
+                  }
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Prix du gaz</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.gasPrice != null
+                      ? formatPrice(detailModal.reservation.gasPrice)
+                      : "Non renseigné"}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Frais de réservation</p>
+                  <p className="font-medium text-foreground">
+                    {detailModal.reservation.reservationFee != null
+                      ? formatPrice(detailModal.reservation.reservationFee)
+                      : "Non renseigné"}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Montant total</p>
+                  <p className="font-bold text-lg text-primary">
+                    {detailModal.reservation.depotAmount != null
+                      ? formatPrice(detailModal.reservation.depotAmount)
+                      : formatPrice(detailModal.reservation.amount)}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Date de réservation</p>
+                  <p className="font-medium text-foreground">
+                    {formatDateTime(detailModal.reservation.reservedAt)}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3 bg-muted/50">
+                  <p className="text-xs text-muted-foreground">Statut</p>
+                  <p className="font-medium text-foreground">
+                    {STATUS_LABELS[detailModal.reservation.status] ??
+                      detailModal.reservation.status}
+                  </p>
+                </div>
+                {detailModal.reservation.deliveryMode && (
+                  <div className="rounded-lg border p-3 bg-muted/50">
+                    <p className="text-xs text-muted-foreground">Mode de livraison</p>
+                    <p className="font-medium text-foreground">
+                      {detailModal.reservation.deliveryMode === "delivery"
+                        ? "Livraison à domicile"
+                        : "Retrait sur place"}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter>
+                <Button variant="outline" onClick={closeDetail}>
+                  Fermer
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ================================================================ */}
+      {/* DIALOG : Vérification par code (système existant)                */}
+      {/* ================================================================ */}
+      <Dialog
+        open={verifyDialog.open}
+        onOpenChange={(open) => {
+          setVerifyDialog((prev) => ({ ...prev, open }))
+          if (!open) resetVerifyDialog()
+        }}
+      >
+        <DialogContent className="max-w-md max-h-[90vh]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ScanLine className="size-5 text-primary" />
               Vérifier une réservation
             </DialogTitle>
             <DialogDescription>
-              Saisissez le code de réservation présenté par le client pour accéder aux détails et effectuer les actions nécessaires.
+              Saisissez le code de réservation présenté par le client.
             </DialogDescription>
           </DialogHeader>
-          <form ref={verifyFormRef} onSubmit={handleVerify} className="space-y-4">
+
+          <form onSubmit={handleVerifyCode} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="verification-code-modal" className="text-sm font-medium">
+              <Label htmlFor="verify-code-dialog" className="text-sm font-medium">
                 Code de réservation
               </Label>
               <Input
-                id="verification-code-modal"
+                id="verify-code-dialog"
                 type="text"
                 placeholder="GPxxxxxxxxxx"
-                value={verifyCode}
+                value={verifyDialog.code}
                 onChange={(e) => {
                   const cleaned = e.target.value
                     .toUpperCase()
                     .replace(/[^A-Z0-9]/g, "")
                     .slice(0, 12)
-                  setVerifyCode(cleaned)
-                  setVerifyState((prev) => ({ ...prev, error: null }))
+                  setVerifyDialog((prev) => ({ ...prev, code: cleaned, error: null }))
                 }}
                 maxLength={12}
                 autoComplete="off"
                 spellCheck={false}
-                disabled={verifyState.loading || verifyState.step !== "input"}
+                disabled={verifyDialog.loading || verifyDialog.step !== "input"}
                 className="min-h-11 sm:min-h-9 text-center font-mono text-base tracking-wider uppercase focus:ring-2 focus:ring-primary/50 focus:border-primary"
-                aria-label="Code de réservation (12 caractères alphanumériques)"
               />
-              <p className="text-xs text-muted-foreground text-center">
-                10 ou 12 caractères
-              </p>
             </div>
 
-            {verifyState.error && verifyState.step === "input" && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive"
-              >
+            {verifyDialog.error && verifyDialog.step === "input" && (
+              <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                 <AlertCircle className="size-4 shrink-0" />
-                {verifyState.error}
+                {verifyDialog.error}
               </div>
             )}
 
-            {verifyState.step === "input" && (
-              <Button
-                type="submit"
-                size="lg"
-                className="w-full gap-2"
-                disabled={verifyState.loading || verifyCode.length < 12}
-              >
-                {verifyState.loading ? (
+            {verifyDialog.step === "input" && (
+              <Button type="submit" size="lg" className="w-full gap-2" disabled={verifyDialog.loading || verifyDialog.code.length < 12}>
+                {verifyDialog.loading ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
                     Vérification en cours…
                   </>
                 ) : (
                   <>
-                    <Search className="size-4" />
+                    <ScanLine className="size-4" />
                     Vérifier la réservation
                   </>
                 )}
               </Button>
             )}
 
-            {verifyState.step === "loading" && (
-              <div className="flex flex-col items-center gap-3 py-6">
-                <Loader2 className="size-8 text-primary animate-spin" />
-                <p className="text-muted-foreground">Vérification du code…</p>
+            {verifyDialog.step === "result" && verifyDialog.result && (
+              <div className="rounded-lg border bg-muted/30 p-4 space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono font-semibold text-foreground">
+                    {verifyDialog.result.reservationCode}
+                  </span>
+                  <VendorStatusBadge
+                    status={verifyDialog.result.status}
+                    label={
+                      STATUS_LABELS[verifyDialog.result.status] ??
+                      verifyDialog.result.status
+                    }
+                  />
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Client : {verifyDialog.result.clientName ?? "Non renseigné"}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Point de vente : {verifyDialog.result.pointName ?? "Non renseigné"}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Montant :{" "}
+                  {verifyDialog.result.depotAmount != null
+                    ? formatPrice(verifyDialog.result.depotAmount)
+                    : formatPrice(verifyDialog.result.amount)}
+                </p>
+                <Button
+                  size="sm"
+                  onClick={confirmFromDialog}
+                  disabled={verifyDialog.loading}
+                  className="w-full"
+                >
+                  Confirmer la vérification
+                </Button>
               </div>
-            )}
-
-            {verifyState.step === "result" && verifyState.result && (
-              <VerificationResultCard
-                reservation={verifyState.result}
-                collecting={verifyState.collecting}
-                completing={verifyState.completing}
-                deleting={verifyState.deleting}
-                error={verifyState.error}
-                onCollect={handleCollect}
-                onComplete={handleComplete}
-                onDelete={handleDeleteVerified}
-                onNewVerification={() => {
-                  setVerifyState((prev) => ({
-                    ...prev,
-                    step: "input",
-                    result: null,
-                    error: null,
-                  }))
-                  setVerifyCode("")
-                }}
-                onClose={() => setVerifyOpen(false)}
-              />
             )}
           </form>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setVerifyOpen(false)}>
+            <Button variant="ghost" onClick={resetVerifyDialog}>
               Fermer
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* MODALE : Suppression */}
-      <AlertDialog
-        open={!!confirmDelete}
-        onOpenChange={(open) => !open && setConfirmDelete(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Supprimer la réservation ?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmDelete
-                ? `La réservation ${confirmDelete.code} sera supprimée définitivement. Cette action est irréversible.`
-                : ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Retour</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDeleteReservation}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Supprimer définitivement
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* MODALE : Suppression en lot */}
-      <AlertDialog
-        open={!!confirmBulkDelete}
-        onOpenChange={(open) => !open && setConfirmBulkDelete(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Supprimer {confirmBulkDelete?.count} réservation{confirmBulkDelete && confirmBulkDelete.count > 1 ? "s" : ""} ?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Cette action supprimera définitivement les réservations sélectionnées. Elle est irréversible.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Retour</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmBulkDeleteAction}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Supprimer définitivement
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

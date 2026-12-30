@@ -40,7 +40,7 @@ export function VendorSectionCard({
   contentClassName,
 }: {
   title: ReactNode
-  description?: string
+  description?: ReactNode
   actions?: ReactNode
   children: ReactNode
   className?: string

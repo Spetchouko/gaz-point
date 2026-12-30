@@ -57,11 +57,11 @@ export function buildNotificationLink(
     case "client-reservations":
       // Page liste des réservations client avec deep link vers la réservation
       return referenceId
-        ? `/dashboard/reservations?reservation=${encodeURIComponent(referenceId)}`
+        ? `/dashboard/reservations?reservationId=${encodeURIComponent(referenceId)}`
         : "/dashboard/reservations";
     case "vendor-reservations":
-      // Page liste des réservations vendeur avec recherche par code
-      return referenceId ? `/dashboard/depot/reservations?search=${encodeURIComponent(referenceId)}` : "/dashboard/depot/reservations";
+      // Page liste des réservations vendeur avec deep link vers la réservation spécifique
+      return referenceId ? `/dashboard/depot/reservations?reservationId=${encodeURIComponent(referenceId)}` : "/dashboard/depot/reservations";
     case "point":
       return referenceId
         ? `/dashboard/admin/points-de-vente/${referenceId}`

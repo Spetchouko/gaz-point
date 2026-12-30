@@ -6,7 +6,7 @@ import { db } from "@/db"
 import { disponibilite, pointDeVente, trafficEvent } from "@/db/schema"
 import type { PointDeVenteBadge } from "@/db/schema"
 import { effectiveStatus, isStale } from "@/lib/gaz"
-import { gasBrandMatches, gasFormatVariations, resolveOfficialGasBrand } from "@/lib/gas-brands"
+import { gasBrandMatches, gasFormatVariations, normalizeGasFormat, resolveOfficialGasBrand } from "@/lib/gas-brands"
 import { calculateDistanceKm } from "@/lib/distance"
 import { auth } from "@/lib/auth"
 import {
@@ -15,6 +15,7 @@ import {
 } from "@/lib/publicite-attribution"
 import { serverCache, cacheKeys } from "@/lib/server-cache"
 import { getActiveVendorIds } from "@/lib/vendor-access"
+import { serviceMatchesCriteria } from "@/lib/search-service-matching"
 import { withTransientRetry } from "@/lib/transient-retry"
 import { RateLimiter } from "@/lib/rate-limit"
 
@@ -120,10 +121,16 @@ async function fetchPointsWithFallback(
     deliveryEnabled: Boolean(row.delivery_enabled),
     deliveryFee: row.delivery_fee == null ? null : Number(row.delivery_fee),
     exchangeEnabled: Boolean(row.exchange_enabled),
+    exchangeBrands: Array.isArray(row.exchange_brands) ? row.exchange_brands : null,
+    exchangeFormats: Array.isArray(row.exchange_formats) ? row.exchange_formats : null,
     // consigneEnabled n'est pas garantie d'exister sur toutes les bases Neon :
     // valeur par défaut false (service non présenté si colonne absente).
     consigneEnabled: Boolean(row.consigne_enabled),
+    consigneBrands: Array.isArray(row.consigne_brands) ? row.consigne_brands : null,
+    consigneFormats: Array.isArray(row.consigne_formats) ? row.consigne_formats : null,
     gasSaleEnabled: Boolean(row.gas_sale_enabled),
+    gasSaleBrands: Array.isArray(row.gas_sale_brands) ? row.gas_sale_brands : null,
+    gasSaleFormats: Array.isArray(row.gas_sale_formats) ? row.gas_sale_formats : null,
     ratingAverage: row.rating_average == null ? null : Number(row.rating_average),
     ratingCount: row.rating_count == null ? 0 : Number(row.rating_count),
     badge: (row.badge as PointDeVenteBadge ?? "none"),
@@ -211,6 +218,7 @@ async function fetchPointsWithFallback(
       source: disponibilite.source,
       delivery: disponibilite.delivery,
       exchange: disponibilite.exchange,
+      consigne: disponibilite.consigne,
       gasSale: disponibilite.gasSale,
     })
     .from(disponibilite)
@@ -234,6 +242,7 @@ async function fetchPointsWithFallback(
     source: string | null
     delivery: boolean
     exchange: boolean
+    consigne: boolean
     gasSale: boolean
   }>
 
@@ -276,7 +285,14 @@ async function fetchPointsWithFallback(
       disponibiliteId: report.id,
       vendorId: point.vendorId ?? null,
       hasDelivery: Boolean(point.deliveryEnabled || report.delivery),
-      hasExchange: Boolean(point.exchangeEnabled || report.exchange),
+      // La consigne est une forme d'échange de bouteilles : on l'inclut
+      // dans hasExchange pour qu'elle s'affiche sur les cartes de résultats.
+      hasExchange: Boolean(
+        point.exchangeEnabled ||
+          point.consigneEnabled ||
+          report.exchange ||
+          report.consigne
+      ),
       hasGasSale: Boolean(point.gasSaleEnabled || report.gasSale),
       deliveryFee: point.deliveryEnabled ? point.deliveryFee ?? null : null,
       distanceKm: null,
@@ -337,44 +353,45 @@ async function fetchPointsWithFallback(
     }
   }
 
+  // 5. Toujours inclure les points qui proposent des services pertinents,
+  // même lorsqu'ils n'ont aucune disponibilité de gaz correspondante.
+  // Un point avec disponibilité apparaît avec sa dispo ; un point sans
+  // dispo mais avec services apparaît avec ses services uniquement.
+  // Pas de doublons : un point n'apparaît qu'une fois.
+
+  // Construire les résultats sans dispo mais avec services pertinents.
+  const pointsWithoutDispo = allPoints.filter(
+    (p) =>
+      !pointsWithDispo.has(p.id) &&
+      serviceMatchesCriteria(p, brand, format).matches
+  )
+  const pointsWithoutDispoResults = pointsWithoutDispo.map((p) => {
+    const services = []
+    if (p.exchangeEnabled) services.push("Échange de bouteille")
+    if (p.consigneEnabled) services.push("Consigne de bouteille")
+    if (p.gasSaleEnabled) services.push("Vente bouteille chargée")
+    if (p.deliveryEnabled) services.push("Livraison à domicile")
+    return pointToSearchResult(
+      p,
+      services.length > 0 ? "Services disponibles : " + services.join(" / ") : null
+    )
+  })
+
+  const combinedResults = [...resultsWithDispo, ...pointsWithoutDispoResults]
+  const combinedTotal = combinedResults.length
+
   if (isBroad) {
-    // Recherche large : ajouter les points sans disponibilité.
-    const pointsWithoutDispo = allPoints.filter((p) => !pointsWithDispo.has(p.id))
-    const pointsWithoutDispoResults = pointsWithoutDispo.map((p) =>
-      pointToSearchResult(p, null)
-    )
-    results = [...resultsWithDispo, ...pointsWithoutDispoResults]
-    broadTotal = results.length
-    // Pagination en mémoire du jeu combiné.
-    results = results.slice(offset, offset + pageSize)
-  } else if (resultsWithDispo.length === 0 && allPoints.length > 0) {
-    // 6. Fallback : recherche avec critères mais aucune dispo trouvée
-    // Afficher les points qui ont au moins un service (livraison, échange/consigne ou vente)
-    // Respecter la zone si fournie (déjà filtrée dans allPoints)
-    const fallbackPoints = allPoints.filter(
-      (p) =>
-        p.deliveryEnabled ||
-        p.exchangeEnabled ||
-        p.gasSaleEnabled ||
-        p.consigneEnabled
-    )
-    fallbackTotal = fallbackPoints.length
-    const fallbackPage = fallbackPoints.slice(offset, offset + pageSize)
-    if (fallbackPage.length > 0) {
-      usedFallback = true
-      const fallbackNote =
-        "Aucune disponibilité pour vos critères — services disponibles :"
-      results = fallbackPage.map((point) => {
-        const services = []
-        if (point.exchangeEnabled) services.push("Échange de bouteille")
-        if (point.consigneEnabled) services.push("Consigne de bouteille")
-        if (point.gasSaleEnabled) services.push("Vente bouteille chargée")
-        return pointToSearchResult(
-          point,
-          fallbackNote + " " + services.join(" / ")
-        )
-      })
-    }
+    // Recherche large : pagination en mémoire du jeu combiné.
+    broadTotal = combinedTotal
+    results = combinedResults.slice(offset, offset + pageSize)
+  } else {
+    // Recherche filtrée : les points avec dispo sont déjà paginés en SQL.
+    // Les points sans dispo mais avec services sont ajoutés après.
+    // Pour éviter les doublons et garantir la cohérence, on pagine le jeu
+    // combiné en mémoire.
+    results = combinedResults.slice(offset, offset + pageSize)
+    usedFallback = pointsWithoutDispoResults.length > 0
+    fallbackTotal = combinedTotal
   }
 
   // Calculer les distances à vol d'oiseau si géolocalisation disponible

@@ -393,6 +393,7 @@ L'equipe GazPoints
 export interface NewConsignationEmailParams {
   vendorEmail: string
   reservationCode: string
+  reservationId: string
   pointName: string
   brand: string | null
   format: string | null
@@ -402,6 +403,7 @@ export interface NewConsignationEmailParams {
 
 interface ConsignationEmailContent {
   reservationCode: string
+  reservationId: string
   pointName: string
   brand: string | null
   format: string | null
@@ -411,6 +413,7 @@ interface ConsignationEmailContent {
 
 function buildNewConsignationHtml({
   reservationCode,
+  reservationId,
   pointName,
   brand,
   format,
@@ -494,7 +497,7 @@ function buildNewConsignationHtml({
                 Une nouvelle réservation est disponible dans votre espace professionnel.
               </p>
               <div style="text-align:center;margin:24px 0;">
-                <a href="${resolvePublicURL()}/dashboard/vendeur/depot/reservations" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;font-size:14px;">Voir mes réservations</a>
+                <a href="${resolvePublicURL()}/dashboard/depot/reservations?reservationId=${encodeURIComponent(reservationId)}" style="display:inline-block;background:#16a34a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 24px;border-radius:8px;font-size:14px;">Voir la réservation ${reservationCode}</a>
               </div>
             </td>
           </tr>
@@ -516,6 +519,7 @@ function buildNewConsignationHtml({
 
 function buildNewConsignationText({
   reservationCode,
+  reservationId,
   pointName,
   brand,
   format,
@@ -543,6 +547,8 @@ Détails :
 
 Une nouvelle réservation est disponible dans votre espace professionnel.
 
+Consultez-la directement : ${resolvePublicURL()}/dashboard/depot/reservations?reservationId=${encodeURIComponent(reservationId)}
+
 Connectez-vous à votre dashboard vendeur pour consulter les informations et préparer la remise de la bouteille.
 
 Merci de faire confiance à GazPoints.
@@ -555,6 +561,7 @@ www.gazpoints.com
 export async function sendNewConsignationEmail({
   vendorEmail,
   reservationCode,
+  reservationId,
   pointName,
   brand,
   format,
@@ -564,6 +571,7 @@ export async function sendNewConsignationEmail({
   const transporter = getTransporter()
   const html = buildNewConsignationHtml({
     reservationCode,
+    reservationId,
     pointName,
     brand,
     format,
@@ -572,6 +580,7 @@ export async function sendNewConsignationEmail({
   })
   const text = buildNewConsignationText({
     reservationCode,
+    reservationId,
     pointName,
     brand,
     format,

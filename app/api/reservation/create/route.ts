@@ -39,6 +39,7 @@ const reservationCreateSchema = z.object({
   quantity: z.number().int().min(1).max(MAX_RESERVATION_QUANTITY).optional(),
   amountType: z.enum(["reservation", "consigne", "mixed"]).optional(),
   serviceType: z.enum(["recharge", "exchange", "gasSale"]).optional(),
+  deliveryRequested: z.boolean().optional(),
 })
 
 /**
@@ -116,6 +117,7 @@ export async function POST(req: NextRequest) {
       quantity: validatedQuantity,
       amountType: validatedAmountType,
       serviceType: validatedServiceType,
+      deliveryRequested: validatedDeliveryRequested,
     } = validationResult.data
 
     const disponibiliteId = validatedDisponibiliteId
@@ -342,8 +344,8 @@ export async function POST(req: NextRequest) {
     // - gasSale : tarif gas_sale pour le (brand, format) de la disponibilité, PAS gasPrice
     // - exchange : gasPrice + tarif consigne pour le (brand, format) de la disponibilité
     // - recharge (défaut) : gasPrice
-    // Livraison : tarif standard 1000 FCFA par commande (pas par bouteille)
-    const hasDelivery = point.deliveryEnabled === true && (point.deliveryFee ?? 0) > 0
+    // Livraison : optionnelle, prise en compte uniquement si demandée et proposée par le point.
+    const hasDelivery = validatedDeliveryRequested === true && point.deliveryEnabled === true
 
     // Recherche les tarifs par marque + grammage pour ce point de vente.
     // Seuls les tarifs ACTIFS servent au calcul côté client : un tarif masqué
@@ -396,7 +398,7 @@ export async function POST(req: NextRequest) {
       deliveryFee: hasDelivery ? DELIVERY_FEE_PER_ORDER : null,
     })
 
-    // Déterminer le mode de retrait/livraison
+    // Déterminer le mode de retrait/livraison (optionnel, jamais imposé)
     deliveryMode = hasDelivery ? "delivery" : "pickup"
     deliveryFee = hasDelivery ? DELIVERY_FEE_PER_ORDER : null
     exchangeFee = resolvedExchangeFee
@@ -495,6 +497,7 @@ export async function POST(req: NextRequest) {
         await sendNewConsignationEmail({
           vendorEmail,
           reservationCode,
+          reservationId,
           pointName: point.name,
           brand,
           format,

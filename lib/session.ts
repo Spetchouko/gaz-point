@@ -207,11 +207,44 @@ export async function requireVendor() {
   const user = await requireUser()
   if (user.role !== "vendor") {
     const redirect = await getRedirect()
-    redirect(
-      isAuthRole(user.role)
+
+    // Préserver l'URL de destination pour la redirection après connexion.
+    // Lorsque le vendeur clique sur un lien de notification email, l'en-tête
+    // referer contient l'URL cible avec l'identifiant de réservation. On le
+    // restaure comme paramètre redirect pour revenir sur la bonne page
+    // après authentification.
+    let redirectTo: string
+    try {
+      const headers = await getHeaders()
+      const referer = headers.get("referer")
+      if (referer) {
+        try {
+          const refererUrl = new URL(referer)
+          const refererPath = refererUrl.pathname + refererUrl.search
+          if (refererPath.startsWith("/dashboard/")) {
+            redirectTo = `/connexion?redirect=${encodeURIComponent(refererPath)}`
+          } else {
+            redirectTo = isAuthRole(user.role)
+              ? getRoleDashboardPath(user.role)
+              : "/connexion"
+          }
+        } catch {
+          redirectTo = isAuthRole(user.role)
+            ? getRoleDashboardPath(user.role)
+            : "/connexion"
+        }
+      } else {
+        redirectTo = isAuthRole(user.role)
+          ? getRoleDashboardPath(user.role)
+          : "/connexion"
+      }
+    } catch {
+      redirectTo = isAuthRole(user.role)
         ? getRoleDashboardPath(user.role)
         : "/connexion"
-    )
+    }
+
+    redirect(redirectTo)
   }
 
   // La vÃ©rification des droits d'accÃ¨s (abonnement payÃ© OU accÃ¨s promotionnel)

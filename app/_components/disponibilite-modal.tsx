@@ -37,10 +37,13 @@ export default function DisponibiliteModal({
   onStepChange,
   onClose,
 }: DisponibiliteModalProps) {
-  const isReservableStep = step === "reservation" || step === "confirmation"
+  const isReservableStep =
+    step === "situation" ||
+    step === "selection" ||
+    step === "confirmation"
 
   const handleDetailReserve = useCallback(() => {
-    onStepChange("reservation")
+    onStepChange("situation")
   }, [onStepChange])
 
   const handleReservationClose = useCallback(() => {

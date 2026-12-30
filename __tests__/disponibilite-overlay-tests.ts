@@ -127,16 +127,16 @@ state = openDetails(state, secondCard.disponibiliteId)
 expectEq("sélection unique (carte B)", state.disponibiliteId, "dispo-B")
 expectEq("aucune fenêtre A restante", state.step === "details" && state.disponibiliteId === "dispo-B", true)
 
-// Le bouton Réserver d'une carte ouvre directement l'étape réservation.
+// Le bouton Réserver d'une carte ouvre directement l'étape situation.
 state = openReservation(state, secondCard.disponibiliteId, secondCard.quantity)
-expectEq("réservation ouverte pour la carte B", state.step, "reservation")
+expectEq("situation ouverte pour la carte B", state.step, "situation")
 expectEq("disponibilité conservée", state.disponibiliteId, "dispo-B")
 
 state = setReservationQuantity(state, 2, secondCard.quantity)
 expectEq("quantité saisie", state.quantity, 2)
 state = setOverlayStep(state, "details")
 expectEq("retour aux détails", state.step, "details")
-state = setOverlayStep(state, "reservation")
+state = setOverlayStep(state, "situation")
 expectEq("quantité conservée après retour", state.quantity, 2)
 expectEq("disponibilité conservée après retour", state.disponibiliteId, "dispo-B")
 
@@ -192,7 +192,7 @@ expectEq("vue A : réservable", viewA.isReservable, true)
 expectEq("vue B : échange désactivé", viewB.services.exchange, false)
 expectEq("vue B : vente de gaz activée", viewB.services.gasSale, true)
 expectEq("vue A : livraison activée", viewA.services.delivery, true)
-expectEq("vue A : frais de livraison", viewA.services.deliveryFeeLabel, "1000 FCFA")
+expectEq("vue A : frais de livraison", viewA.services.deliveryFeeLabel, formatPrice(1000))
 expectEq("vue A : conditions contient le prix", viewA.conditions.some((c) => c.includes(formatPrice(3500))), true)
 expectEq("vue B : pas de prix inventé", viewB.conditions.some((c) => c.includes("Prix affiché")), false)
 expectEq("numéro de téléphone normalisé", phoneHref("+237 6 00 00 00 01"), "tel:+237600000001")

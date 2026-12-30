@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { Loader2, Package, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { toast } from "sonner"
 import {
   Select,
   SelectContent,
@@ -18,7 +19,6 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   VendorEmptyState,
   VendorErrorState,
-  VendorNotice,
   VendorPageHeader,
   VendorSectionCard,
 } from "@/app/_components/vendor/vendor-ui"
@@ -57,7 +57,6 @@ export function VendorAvailabilityCreate({
   const [status, setStatus] = useState<"disponible" | "indisponible">("disponible")
   const [savingAdd, setSavingAdd] = useState(false)
   const [error, setError] = useState<ActionError | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
 
   const depot = useMemo(
     () => depots.find((d) => d.id === selectedDepotId) ?? depots[0] ?? null,
@@ -86,7 +85,6 @@ export function VendorAvailabilityCreate({
     event.preventDefault()
     if (!depot) return
     if (!brand || !format) {
-      setSuccess(null)
       setError({
         message: "Sélectionnez une marque et un grammage déclarés pour votre dépôt.",
         retry: () => formRef.current?.requestSubmit(),
@@ -96,7 +94,6 @@ export function VendorAvailabilityCreate({
 
     const parsedQuantity = Number(quantity)
     if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
-      setSuccess(null)
       setError({
         message: "Indiquez une quantité entière supérieure à zéro.",
         retry: () => formRef.current?.requestSubmit(),
@@ -126,11 +123,8 @@ export function VendorAvailabilityCreate({
         setQuantity("1")
         setPrice("")
         setNote("")
-        setSuccess(
-          `${brand} ${format} enregistrée pour ${depot.name}. Retrouvez-la dans « Disponibilités enregistrées ».`
-        )
+        toast.success("Disponibilité créée avec succès !")
       } catch (addError) {
-        setSuccess(null)
         setError({
           message:
             addError instanceof Error
@@ -138,6 +132,11 @@ export function VendorAvailabilityCreate({
               : "Impossible d'enregistrer la disponibilité. Réessayez.",
           retry: () => formRef.current?.requestSubmit(),
         })
+        toast.error(
+          addError instanceof Error
+            ? addError.message
+            : "Impossible d'enregistrer la disponibilité. Réessayez."
+        )
       } finally {
         setSavingAdd(false)
       }
@@ -170,12 +169,6 @@ export function VendorAvailabilityCreate({
       />
 
       {error && <VendorErrorState message={error.message} onRetry={error.retry} />}
-
-      {success && (
-        <div role="status" aria-live="polite">
-          <VendorNotice tone="success">{success}</VendorNotice>
-        </div>
-      )}
 
       {!depot || depots.length === 0 ? (
         <VendorSectionCard title="Aucun dépôt configuré">
