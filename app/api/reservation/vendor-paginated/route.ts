@@ -47,11 +47,11 @@ export async function GET(req: NextRequest) {
       inArray(reservation.pointId, pointIds),
     ]
 
-    // Filter by section
+    // Filter by section based on is_verified (source of truth)
     if (section === "unverified") {
-      conditions.push(inArray(reservation.status, ["pending", "en_attente"]))
+      conditions.push(eq(reservation.isVerified, false))
     } else if (section === "verified") {
-      conditions.push(sql`${reservation.status} NOT IN ('pending', 'en_attente')`)
+      conditions.push(eq(reservation.isVerified, true))
     }
 
     const totalResult = await db
@@ -68,7 +68,9 @@ export async function GET(req: NextRequest) {
         id: reservation.id,
         reservationCode: reservation.reservationCode,
         status: reservation.status,
+        isVerified: reservation.isVerified,
         reservedAt: reservation.reservedAt,
+        verifiedAt: reservation.verifiedAt,
       })
       .from(reservation)
       .where(and(...conditions))

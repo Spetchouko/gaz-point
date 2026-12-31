@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { reservation, disponibilite, pointDeVente } from "@/db/schema"
-import { eq, and, sql } from "drizzle-orm"
+import { eq, and, sql, inArray } from "drizzle-orm"
 import { getCurrentUser } from "@/lib/session"
 import { serverCache, invalidateOnReservationChange, invalidateOnAvailabilityChange } from "@/lib/server-cache"
 
@@ -61,7 +61,12 @@ export async function POST(req: NextRequest) {
         cancelledAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(and(eq(reservation.id, res.id), eq(reservation.status, "confirmed")))
+      .where(
+        and(
+          eq(reservation.id, res.id),
+          inArray(reservation.status, ["confirmed", "pending"])
+        )
+      )
       .returning({ id: reservation.id })
 
     if (!cancelled) {

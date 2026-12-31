@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
         quantity: reservation.quantity,
         amount: reservation.amount,
         amountType: reservation.amountType,
+        isVerified: reservation.isVerified,
         reservedAt: reservation.reservedAt,
         collectedAt: reservation.collectedAt,
         cancelledAt: reservation.cancelledAt,

@@ -79,6 +79,7 @@ export async function GET(req: NextRequest) {
         amount: reservation.amount,
         amountType: reservation.amountType,
         status: reservation.status,
+        isVerified: reservation.isVerified,
         reservedAt: reservation.reservedAt,
         collectedAt: reservation.collectedAt,
         cancelledAt: reservation.cancelledAt,
@@ -212,7 +213,7 @@ export async function POST(req: NextRequest) {
     if (
       !reservationId ||
       typeof reservationId !== "string" ||
-      !["confirm", "cancel", "terminee", "en_attente"].includes(action ?? "")
+      !["cancel", "terminee", "en_attente"].includes(action ?? "")
     ) {
       return NextResponse.json({ error: "Action invalide" }, { status: 400 })
     }
@@ -244,14 +245,12 @@ export async function POST(req: NextRequest) {
       string,
       Partial<typeof reservation.$inferInsert>
     > = {
-      confirm: { status: "confirmed", collectedAt: null, cancelledAt: null },
       cancel: { status: "cancelled", cancelledAt: new Date() },
       terminee: { status: "terminee", collectedAt: new Date() },
       en_attente: { status: "en_attente" },
     }
 
     const actionLabels: Record<string, string> = {
-      confirm: "confirmée",
       cancel: "annulée",
       terminee: "marquée comme terminée",
       en_attente: "mise en attente",

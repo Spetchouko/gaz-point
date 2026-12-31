@@ -1,0 +1,20 @@
+Build Fix Summary - GazPoints TypeScript Errors
+
+Erreurs TypeScript Résolues
+
+Erreur 1 : app/api/reservation/[id]/delete.ts(75,11)
+- Before: client_hidden_at: new Date()
+- After: clientHiddenAt: new Date()
+
+Erreur 2 : app/api/reservation/my/route.ts(114,28)
+- Before: eq(reservation.client_hidden_at, null)
+- After: eq(reservation.clientHiddenAt, null)
+
+Cause racine: Le schema Drizzle utilise la convention camelCase (clientHiddenAt), 
+mais le code référençait snake_case (client_hidden_at).
+
+Fichiers modifiés:
+1. app/api/reservation/[id]/delete.ts - Ligne 75
+2. app/api/reservation/my/route.ts - Ligne 114
+
+Statut: Ces deux erreurs TypeScript ont été corrigées.

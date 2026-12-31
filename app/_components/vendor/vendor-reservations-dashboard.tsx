@@ -35,6 +35,7 @@ type ReservationListItem = {
   id: string
   reservationCode: string
   status: string
+  isVerified: boolean
   reservedAt: string
 }
 
@@ -49,6 +50,9 @@ type ReservationDetail = {
   amount: number
   amountType: string
   status: string
+  isVerified: boolean
+  verifiedAt: string | null
+  verifiedBy: string | null
   reservedAt: string
   collectedAt: string | null
   cancelledAt: string | null
@@ -310,21 +314,61 @@ export function VendorReservationsDashboard({
     void loadSection("verified")
   }, [loadSection])
 
-  // ── Action de confirmation (vérification d'un ticket) ───────────────
+  // ── Action de vérification manuelle d'un ticket ─────────────────────
 
   const confirmReservation = useCallback(
-    async (reservationId: string) => {
+    async (reservationCode: string) => {
       try {
-        await requestJson("/api/reservation/vendor", {
+        await requestJson("/api/reservation/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "confirm", reservationId }),
+          body: JSON.stringify({ code: reservationCode }),
         })
         toast.success("Réservation vérifiée avec succès")
         void refreshAll()
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Impossible de vérifier la réservation."
+        )
+      }
+    },
+    [refreshAll]
+  )
+
+  // ── Suppression d'un ticket ─────────────────────────────────────────
+
+  const deleteReservation = useCallback(
+    async (reservationId: string) => {
+      try {
+        await requestJson(`/api/reservation/${reservationId}`, {
+          method: "DELETE",
+        })
+        toast.success("Réservation supprimée")
+        void refreshAll()
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Impossible de supprimer la réservation."
+        )
+      }
+    },
+    [refreshAll]
+  )
+
+  // ── Terminer une réservation (collecte) ─────────────────────────────
+
+  const completeReservation = useCallback(
+    async (reservationCode: string) => {
+      try {
+        await requestJson("/api/reservation/collect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: reservationCode }),
+        })
+        toast.success("Réservation terminée")
+        void refreshAll()
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Impossible de terminer la réservation."
         )
       }
     },
@@ -410,7 +454,7 @@ export function VendorReservationsDashboard({
       }))
 
       try {
-        const payload = await requestJson<{ reservation?: ReservationDetail }>(
+        const payload = await requestJson<{ reservation?: ReservationDetail; verified?: boolean }>(
           "/api/reservation/verify",
           {
             method: "POST",
@@ -421,12 +465,23 @@ export function VendorReservationsDashboard({
         if (!payload?.reservation) {
           throw new Error("Réservation introuvable")
         }
-        setVerifyDialog((prev) => ({
-          ...prev,
-          step: "result",
-          loading: false,
-          result: payload.reservation ?? null,
-        }))
+        if (payload.verified) {
+          // Vérification réussie : rafraîchir les deux sections et fermer le dialog
+          setVerifyDialog((prev) => ({
+            ...prev,
+            step: "result",
+            loading: false,
+            result: payload.reservation ?? null,
+          }))
+          void refreshAll()
+        } else {
+          setVerifyDialog((prev) => ({
+            ...prev,
+            step: "result",
+            loading: false,
+            result: payload.reservation ?? null,
+          }))
+        }
       } catch (verifyError) {
         setVerifyDialog((prev) => ({
           ...prev,
@@ -444,17 +499,17 @@ export function VendorReservationsDashboard({
 
   const confirmFromDialog = useCallback(async () => {
     if (!verifyDialog.result) return
-    await confirmReservation(verifyDialog.result.id)
+    await confirmReservation(verifyDialog.result.reservationCode)
     resetVerifyDialog()
   }, [verifyDialog.result, confirmReservation, resetVerifyDialog])
 
   // ── Rendu ───────────────────────────────────────────────────────────
 
   const unverifiedReservations = unverified.items.filter(
-    (r) => r.status === "pending" || r.status === "en_attente"
+    (r) => r.isVerified === false
   )
   const verifiedReservations = verified.items.filter(
-    (r) => r.status !== "pending" && r.status !== "en_attente"
+    (r) => r.isVerified === true
   )
 
   return (
@@ -557,9 +612,35 @@ export function VendorReservationsDashboard({
                     </p>
                   </div>
                 </div>
-                <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
-                  Non vérifié
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="bg-amber-500/10 text-amber-700 border-amber-500/20">
+                    Non vérifié
+                  </Badge>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void confirmReservation(item.reservationCode)}
+                    disabled={unverified.loading}
+                  >
+                    Vérifier
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void openDetail(item.id)}
+                    disabled={unverified.loading}
+                  >
+                    Voir
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => void deleteReservation(item.id)}
+                    disabled={unverified.loading}
+                  >
+                    Supprimer
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -667,6 +748,22 @@ export function VendorReservationsDashboard({
                     aria-label={`Voir les détails de ${item.reservationCode}`}
                   >
                     Voir
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void completeReservation(item.reservationCode)}
+                    disabled={verified.loading}
+                  >
+                    Terminer
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => void deleteReservation(item.id)}
+                    disabled={verified.loading}
+                  >
+                    Supprimer
                   </Button>
                 </div>
               </div>

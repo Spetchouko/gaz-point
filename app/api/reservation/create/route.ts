@@ -432,8 +432,8 @@ export async function POST(req: NextRequest) {
             disponibilite_id, brand, format, quantity, reservation_code,
             amount, depot_amount, reservation_fee, delivery_fee, gas_price,
             exchange_fee, gas_sale_fee, delivery_mode,
-            cancellation_deadline, amount_type, status, reserved_at, expires_at,
-            updated_at
+            cancellation_deadline, amount_type, status, is_verified,
+            verified_at, verified_by, reserved_at, expires_at, updated_at
           )
           VALUES (
             ${reservationId}, ${currentUser.id}, ${currentUser.name},
@@ -443,7 +443,7 @@ export async function POST(req: NextRequest) {
             ${depotTotal ?? null}, ${reservationFee}, ${deliveryFee ?? null},
             ${gasPrice ?? null}, ${exchangeFee ?? null}, ${gasSaleFee ?? null},
             ${deliveryMode}, ${cancellationDeadline}, ${amountType},
-            'confirmed', ${new Date()}, ${expiresAt}, NOW()
+            'pending', false, NULL, NULL, ${new Date()}, ${expiresAt}, NOW()
           )
         `,
       ])

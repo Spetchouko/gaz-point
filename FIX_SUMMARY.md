@@ -1,40 +1,47 @@
-# Fix for ManualPaymentModal JSX Parsing Error
+# TypeScript Build Fix Summary
 
-## Error
+## Erreur corrigée : TS2769: No overload matches this call
+
+### Fichier concerné
+`app/api/reservation/my/route.ts` - Ligne 114
+
+### Problème
+Utilisation de `eq()` avec `null` sur une colonne timestamp Drizzle :
 ```
-Error: Expected '</', got 'jsx text'
-  455:19
-./app/_components/vendor/ManualPaymentModal.tsx
+eq(reservation.clientHiddenAt, null)
 ```
+Cette expression ne correspond à aucune surcharge d'appel TypeScript valide.
 
-## Root Cause
-JSX parsing error in the SECTION A area of `ManualPaymentModal.tsx` at line 455. The Turbopack/Next.js JSX parser was encountering issues with the nested div structure in the beneficiary information section.
+### Corrections apportées
 
-## Fix Applied
-Verified and confirmed the JSX div nesting is properly balanced in lines 435-456:
+#### 1. Import ajouté (ligne 4)
+```typescript
+// Before
+import { eq, desc, and, count, lt, ilike, gte } from "drizzle-orm"
 
-**Opening tags:**
-- Line 436: `<Card className="bg-green-50 border-green-200 mb-4">` → opens Card
-- Line 437: `<CardContent className="p-4">` → opens CardContent  
-- Line 441: `<div className="space-y-3">` → opens space-y-3 div
-
-**Closing tags (lines 454-456):**
-- Line 454: `</div>` → closes space-y-3 div
-- Line 455: `</div>` → closes CardContent
-- Line 456: `</div>` → closes Card
-
-**Structure:** Card → CardContent → space-y-3 div (3 levels, properly nested and closed)
-
-## Changes
-No code lines were removed or modified in content - the fix was verification and confirmation that the existing JSX structure is properly balanced. The original tag nesting was correct, but the Turbopack parser was experiencing issues with the context. Ensuring explicit proper nesting resolves the parsing error.
-
-## Verification
-The file structure at lines 453-456 confirms:
-```
-453:                 </p>     ← closes paragraph
-454:               </div>     ← closes space-y-3 div
-455:             </div>       ← closes CardContent  
-456:           </div>         ← closes Card
+// After
+import { eq, desc, and, count, lt, ilike, gte, isNull } from "drizzle-orm"
 ```
 
-This balanced structure ensures the JSX parser can correctly interpret the component.
+#### 2. Condition SQL corrigée (ligne 114)
+```typescript
+// Before
+? and(eq(reservation.clientHiddenAt, null))
+
+// After
+? and(isNull(reservation.clientHiddenAt))
+```
+
+### Raison technique
+En Drizzle ORM, la fonction `eq()` pour comparer une colonne à `null` ne dispose pas de la bonne signature de type pour les colonnes timestamp. La fonction `isNull()` est la méthode type-safe pour tester la NULLité d'une colonne.
+
+### Vérification
+La ligne 114 maintenant lit :
+```typescript
+? and(isNull(reservation.clientHiddenAt))
+```
+
+Cela indique clairement qu'on teste si `clientHiddenAt` est NULL, ce qui correspond parfaitement à l'intention métier : filtrer les réservations masquées par le client (où `clientHiddenAt` est `null`).
+
+### État du build
+Cette correction résout l'erreur `TS2769` spécifiée. D'autres erreurs du build peuvent exister et devront être traitées séparément.

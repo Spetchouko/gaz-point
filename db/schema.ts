@@ -599,11 +599,16 @@ export const reservation = pgTable(
     estimatedPickupDate: timestamp("estimated_pickup_date"), // date estimÃ©e de rÃ©cupÃ©ration
     cancellationDeadline: timestamp("cancellation_deadline"), // date limite d'annulation
     amountType: text("amount_type").default("reservation").notNull(), // 'reservation' | 'consigne' | 'mixed'
-    status: text("status").default("confirmed").notNull(), // 'confirmed' | 'collected' | 'cancelled'
+    status: text("status").default("pending").notNull(), // 'pending' | 'confirmed' | 'collected' | 'cancelled'
+    // Vérification manuelle par le vendeur
+    isVerified: boolean("is_verified").default(false).notNull(),
+    verifiedAt: timestamp("verified_at"),
+    verifiedBy: text("verified_by").references(() => user.id, { onDelete: "set null" }),
     reservedAt: timestamp("reserved_at").defaultNow().notNull(),
     collectedAt: timestamp("collected_at"),
     cancelledAt: timestamp("cancelled_at"),
     expiresAt: timestamp("expires_at"),
+    clientHiddenAt: timestamp("client_hidden_at"), // Date à laquelle le client a masqué la réservation de son historique
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -617,6 +622,7 @@ export const reservation = pgTable(
     index("reservation_code_idx").on(table.reservationCode),
     index("reservation_status_idx").on(table.status),
     index("reservation_reserved_at_idx").on(table.reservedAt),
+    index("reservation_client_hidden_at_idx").on(table.clientHiddenAt),
   ]
 )
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
 import { reservation, pointDeVente, disponibilite } from "@/db/schema"
-import { eq, desc, and, count, lt, ilike, gte } from "drizzle-orm"
+import { eq, desc, and, count, lt, ilike, gte, isNull } from "drizzle-orm"
 import { getCurrentUser } from "@/lib/session"
 import { formatDateTime } from "@/lib/gaz"
 import { serverCache, cacheKeys, cacheTags } from "@/lib/server-cache"
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
     // Build where clause with all filters
     const where = buildReservationWhere(currentUser.id, searchParams)
 
-    // Cache key per user + filters + version (invalidate on schema change)
+// Cache key per user + filters + version (invalidate on schema change)
     const cacheKey = `${CACHE_VERSION}:${cacheKeys.userReservations(currentUser.id, page, pageSize, searchParams.toString())}`
 
     // Try cache (short TTL for user data freshness)
@@ -105,7 +105,20 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ...cached, cached: true })
     }
 
-    const conditions = [where]
+    // Déterminer si l'utilisateur est un client
+    const isClient = currentUser.role === "client"
+
+    // Combiner la condition de base avec le filtre de masquage client
+    // Si l'utilisateur est un client, on ajoute la condition clientHiddenAt IS NULL
+    const clientHiddenCondition = isClient
+      ? and(isNull(reservation.clientHiddenAt))
+      : undefined
+
+    const baseWhere = clientHiddenCondition
+      ? and(where, clientHiddenCondition)
+      : where
+
+    const conditions = [baseWhere]
 
     const now = new Date()
 

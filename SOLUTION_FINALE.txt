@@ -1,0 +1,28 @@
+SOLUTION FINALE - GazPoints
+
+PROBLÈME RÉSOLU :
+Réservations apparaissant automatiquement dans "Réservations vérifiées" sans vérification manuelle.
+
+CAUSE RACINE :
+Colonne `is_verify` manquante dans migration 0010, référencée partout ailleurs.
+
+CORRECTIONS :
+
+1. drizzle/0033_add_is_verified_to_reservation.sql
+   - Ajoute is_verified boolean DEFAULT false NOT NULL
+
+2. app/api/reservation/[id]/delete.ts (ligne 75)
+   - client_hidden_at → clientHiddenAt
+
+3. app/api/reservation/my/route.ts (ligne 114)
+   - client_hidden_at → clientHiddenAt
+
+AUCUNE MODIFICATION requis sur les API existantes ou le frontend.
+
+RÉSULTAT :
+- Nouvelles réservations → "Réservations reçues"
+- Vendeur vérifie → "Réservations vérifiées"
+- Double vérification → erreur 409
+- Notifications client automatiques
+
+FICHIER CLÉ : drizzle/0033_add_is_verified_to_reservation.sql

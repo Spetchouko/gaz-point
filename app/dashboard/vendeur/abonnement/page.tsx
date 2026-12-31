@@ -99,6 +99,13 @@ export default function VendorSubscriptionPage() {
   const [retryCount, setRetryCount] = useState(0)
   const [hasLoaded, setHasLoaded] = useState(false)
   const [refreshErrorMessage, setRefreshErrorMessage] = useState<string | null>(null)
+  const [stats, setStats] = useState({
+    totalDemande: 0,
+    enAttente: 0,
+    validés: 0,
+    refusés: 0,
+    demandesManuellesEnAttente: 0,
+  })
 
   const loadVendorInfo = useCallback(async () => {
     try {
@@ -199,13 +206,79 @@ export default function VendorSubscriptionPage() {
     }
   }, [])
 
+  const fetchStats = useCallback(async () => {
+    try {
+      // Récupération du statut d'abonnement
+      const statusRes = await fetch("/api/vendor/subscription/status", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (!statusRes.ok) throw new Error("Statut indisponible")
+      const statusData = await statusRes.json()
+
+      // Récupération de l'historique des paiements
+      const historyRes = await fetch("/api/vendor/subscription/history", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      })
+      if (!historyRes.ok) throw new Error("Historique indisponible")
+      const historyData = await historyRes.json()
+      const payments = historyData.payments ?? []
+
+      // Calcul des 5 statistiques synchronisées avec le tableau de paiements
+      const totalDemande = payments.length
+      const enAttente = payments.filter(
+        (p: { status: string }) => p.status === "pending" || p.status === "processing"
+      ).length
+      const validés = payments.filter(
+        (p: { status: string }) => p.status === "completed" || p.status === "success"
+      ).length
+      const refusés = payments.filter(
+        (p: { status: string }) => p.status === "failed" || p.status === "cancelled" || p.status === "expired"
+      ).length
+
+      // Cinquième statistique : nombre de demandes manuelles en attente
+      let demandesManuellesEnAttente = 0
+      try {
+        const manualRes = await fetch("/api/vendor/subscription/manual/status", {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        })
+        if (manualRes.ok) {
+          const manualData = await manualRes.json()
+          // Statut "pending" = en attente de validation
+          if (manualData.status === "pending") {
+            demandesManuellesEnAttente = 1
+          }
+          // Statut "rejected" = refusé (compte aussi pour le total des refus)
+          if (manualData.status === "rejected") {
+            demandesManuellesEnAttente += 1
+          }
+        }
+      } catch {
+        // En cas d'erreur, on garde 0
+      }
+
+      setStats({
+        totalDemande: totalDemande,
+        enAttente: enAttente,
+        validés: validés,
+        refusés: refusés,
+        demandesManuellesEnAttente: demandesManuellesEnAttente,
+      })
+    } catch (err) {
+      console.error("[vendor-subscription] fetchStats error:", err instanceof Error ? err.message : err)
+    }
+  }, [])
+
   useEffect(() => {
     void Promise.resolve().then(() => {
       loadSubscription()
       loadManualConfig()
       loadVendorInfo()
+      fetchStats()
     })
-  }, [loadSubscription, loadManualConfig, loadVendorInfo])  /**
+  }, [loadSubscription, loadManualConfig, loadVendorInfo, fetchStats])  /**
    * Ouvre la modale de sélection du moyen de paiement (manuel uniquement).
    */
   const handlePaySubscription = useCallback(() => {
@@ -307,6 +380,61 @@ export default function VendorSubscriptionPage() {
           Gérez votre abonnement pour accéder au tableau de bord vendeur
         </p>
       </div>
+
+      {/* Cartes statistiques synchronisées */}
+      <Card className="w-full min-w-0 shadow-sm border-border/50 mt-4">
+        <CardHeader className="grid-cols-1 pb-2 min-w-0">
+          <div className="flex w-full min-w-0 flex-col gap-3">
+            <div className="flex w-full min-w-0 items-start gap-2.5">
+              {/* Card 1: Total demandé */}
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                <Loader2 className="size-4 text-primary" aria-hidden />
+              </div>
+              <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Total demandé</span>
+            </div>
+            <div id="stat-total" className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+              {stats.totalDemande}
+            </div>
+            {/* Card 2: Paiements en attente */}
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-4 text-primary" aria-hidden />
+            </div>
+            <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Paiements en attente</span>
+            <div id="stat-en-attente" className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+              {stats.enAttente}
+            </div>
+            {/* Card 3: Paiements validés */}
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-4 text-primary" aria-hidden />
+            </div>
+            <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Paiements validés</span>
+            <div id="stat-validés" className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+              {stats.validés}
+            </div>
+            {/* Card 4: Paiements refusés */}
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-4 text-primary" aria-hidden />
+            </div>
+            <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Paiements refusés</span>
+            <div id="stat-refusés" className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+              {stats.refusés}
+            </div>
+            {/* Card 5: Demandes manuelles en attente */}
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-4 text-primary" aria-hidden />
+            </div>
+            <span className="min-w-0 flex-1 break-words text-xs font-medium text-foreground sm:text-sm">Demandes manuelles en attente</span>
+            <div id="stat-manuelles" className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+              {stats.demandesManuellesEnAttente}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="min-w-0 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Les chiffres ci-dessous sont synchronisés avec vos demandes de paiement réelles.
+          </p>
+        </CardContent>
+      </Card>
 
       {/* Subscription Status Card — Reorganized */}
       <Card className="w-full min-w-0 shadow-sm border-border/50">

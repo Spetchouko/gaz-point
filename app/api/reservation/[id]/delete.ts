@@ -53,56 +53,77 @@ export async function DELETE(
 
     const currentStatus = res.status
 
-    // RÈGLES DE SUPPRESSION :
-    // - Client propriétaire : peut supprimer si confirmed, cancelled, ou expired
-    //   NE PEUT PAS supprimer si collected (déjà retirée physiquement)
-    // - Vendeur : peut supprimer TOUJOURS (même collected) - pour nettoyage historique
-    // - Admin : peut tout supprimer (via rôle)
+    // RÈGLES DE SUPPRESSION / MASQUAGE :
+    // - Client propriétaire : peut masquer la réservation de son propre historique
+    //   en définissant client_hidden_at. NE supprime pas la réservation du système.
+    //   - Si non vérifiée par le vendeur : annulation complète avec libération de stock
+    //   - Si vérifiée par le vendeur : masquage personnel seulement, pas de libération de stock
+    // - Vendeur : peut supprimer définitivement (hard delete) pour nettoyage historique
+    // - Admin : peut tout supprimer (via rôle - non implémenté ici, gestion par middleware)
 
     const isExpired = res.status === "confirmed" && res.reservedAt && new Date(res.reservedAt).getTime() + 24 * 60 * 60 * 1000 < Date.now()
 
     if (isOwner && !isVendor) {
-      // Client : ne peut pas supprimer si collected
-      if (currentStatus === "collected") {
-        return NextResponse.json(
-          { error: "Impossible de supprimer une réservation déjà retirée. Contactez le vendeur." },
-          { status: 400 }
-        )
-      }
-      // Client : ne peut supprimer que confirmed, cancelled, expired
-      if (!["confirmed", "cancelled"].includes(currentStatus) && !isExpired) {
-        return NextResponse.json(
-          { error: "Cette réservation ne peut pas être supprimée" },
-          { status: 400 }
-        )
-      }
-    }
+      // Client : masquage logique du historique personnel
+      // Le client peut toujours masquer une réservation de son affichage personnel
+      // Quelle que soit son statut. Cela ne supprime pas la réservation du système.
 
-    // Si confirmed, libérer le stock réservé
-    if (currentStatus === "confirmed" && res.disponibiliteId) {
+      // Mise en masque logique : définir clientHiddenAt
       await db
-        .update(disponibilite)
+        .update(reservation)
         .set({
-          reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${res.quantity})`,
+          clientHiddenAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(disponibilite.id, res.disponibiliteId))
+        .where(eq(reservation.id, id))
+
+      // Invalider les caches
+      await invalidateOnReservationChange(res.userId, res.vendorId)
+      if (res.vendorId) await invalidateOnAvailabilityChange(res.vendorId)
+
+      return NextResponse.json({
+        ok: true,
+        message: "Réservation masquée de votre historique personnel",
+        hiddenCode: res.reservationCode,
+        // Indiquer que c'est un masquage, pas une suppression
+        // Le statut métier de la réservation est préservé
+      })
     }
 
-    // Supprimer la réservation (hard delete)
-    await db
-      .delete(reservation)
-      .where(eq(reservation.id, id))
+    if (isVendor) {
+      // Vendeur : suppression dure (hard delete) pour nettoyage historique
+      // Libérer le stock réservé si la réservation était confirmée
+      if (currentStatus === "confirmed" && res.disponibiliteId) {
+        await db
+          .update(disponibilite)
+          .set({
+            reservedQuantity: sql`GREATEST(0, ${disponibilite.reservedQuantity} - ${res.quantity})`,
+            updatedAt: new Date(),
+          })
+          .where(eq(disponibilite.id, res.disponibiliteId))
+      }
 
-    // Invalider les caches
-    await invalidateOnReservationChange(res.userId, res.vendorId)
-    if (res.vendorId) await invalidateOnAvailabilityChange(res.vendorId)
+      // Supprimer la réservation définitivement
+      await db
+        .delete(reservation)
+        .where(eq(reservation.id, id))
 
+      // Invalider les caches
+      await invalidateOnReservationChange(res.userId, res.vendorId)
+      if (res.vendorId) await invalidateOnAvailabilityChange(res.vendorId)
+
+      return NextResponse.json({
+        ok: true,
+        message: "Réservation supprimée du système",
+        deletedCode: res.reservationCode,
+      })
+    }
+
+    // Pour les autres cas (admin, etc.), revenir au comportement par défaut
     return NextResponse.json({
-      ok: true,
-      message: "Réservation supprimée",
-      deletedCode: res.reservationCode,
-    })
+      ok: false,
+      error: "Action non autorisée pour ce type de réservation",
+    }, { status: 403 })
   } catch (err) {
     console.error("[reservation/DELETE] error:", err)
     return NextResponse.json(

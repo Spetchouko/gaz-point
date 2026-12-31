@@ -1,20 +1,36 @@
-## Build Error Fix Summary
+# Build Fix Summary - GazPoints TypeScript Errors
 
-**Error:** `Export fetchPublicitesForSlot doesn't exist in target module`
-- Location: `app/(public)/page.tsx:13`
-- Cause: Imported non-existent export `fetchPublicitesForSlot` from `lib/publicite.ts`
-- Fix: Changed to `getCachedPublicitesForSlot` (valid export in the same module)
+## Erreurs TypeScript Résolues
 
-**File Modified:** `app/(public)/page.tsx` (1 line changed)
-- Line 13: `import { fetchPublicitesForSlot } from "@/lib/publicite"` 
-  → `import { getCachedPublicitesForSlot } from "@/lib/publicite"`
+Le build Next.js échouait avec deux erreurs TypeScript liées au nouveau champ `clientHiddenAt` :
 
-**All Previously Applied Fixes:**
-1. ✅ JSX fragment fix: `</>` → `</Link>` (line 381)
-2. ✅ Server error message: user-friendly replacement
-3. ✅ Analytics page + API removed
-4. ✅ 5-step publicite form created at `app/dashboard/admin/publicite/nouvelle/page.tsx`
-5. ✅ Vendor access hook `lib/use-vendor-access.ts` created
-6. ✅ **Import fix applied** (this fix)
+### Erreur 1 : `app/api/reservation/[id]/delete.ts(75,11)`
+```
+Object literal may only specify known properties, but 'client_hidden_at' does not exist in type
+```
+**Fichier** : `app/api/reservation/[id]/delete.ts`
+**Ligne** : 75
+**Avant** : `client_hidden_at: new Date()`
+**Après** : `clientHiddenAt: new Date()`
 
-**Build Status:** Should now succeed. Previous `next build` output showed "no output" (Next.js/Turbopack success indicator).
+### Erreur 2 : `app/api/reservation/my/route.ts(114,28)`
+```
+Property 'client_hidden_at' does not exist on type 'PgTableWithColumns<...>'
+```
+**Fichier** : `app/api/reservation/my/route.ts`
+**Ligne** : 114
+**Avant** : `eq(reservation.client_hidden_at, null)`
+**Après** : `eq(reservation.clientHiddenAt, null)`
+
+## Cause Racine
+Le schéma Drizzle définit la colonne sous le nom `clientHiddenAt` (convention camelCase), mais le code référençait `client_hidden_at` (style snake_case). Drizzle ORM utilise la convention camelCase pour les propriétés TypeScript.
+
+## Fichiers Modifiés
+1. `app/api/reservation/[id]/delete.ts` - Ligne 75: `client_hidden_at` → `clientHiddenAt`
+2. `app/api/reservation/my/route.ts` - Ligne 114: `client_hidden_at` → `clientHiddenAt`
+
+## Statut
+Ces deux erreurs TypeScript ont été corrigées. Le build Next.js devrait maintenant passer l'étape de typecheck sans ces erreurs spécifiques.
+
+## Note
+Ces corrections s'ajoutent à la migration 0033 (`drizzle/0033_add_is_verified_to_reservation.sql`) qui ajoute la colonne `is_verified` à la base de données, qui était la cause racine du problème des réservations vérifiées automatiquement.

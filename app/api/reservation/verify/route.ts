@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/db"
-import { reservation, pointDeVente, disponibilite } from "@/db/schema"
-import { eq } from "drizzle-orm"
+import { reservation, pointDeVente, disponibilite, user } from "@/db/schema"
+import { eq, and } from "drizzle-orm"
 import { getProUser } from "@/lib/session"
 import { hasVendorAccess } from "@/lib/vendor-access"
 import { isValidReservationCodeLength } from "@/lib/reservation-code"
 import { calculateDepotTotal, type ReservationServiceType } from "@/lib/reservation-amount"
+import { buildNotificationLink, createNotification } from "@/lib/notifications"
+import { invalidateOnReservationChange } from "@/lib/server-cache"
 
+/**
+ * Vérification manuelle d'une réservation par le vendeur.
+ *
+ * Cette endpoint est appelée lorsque le vendeur confirme explicitement la
+ * vérification d'un ticket de réservation. Elle met à jour :
+ *  - is_verified = true
+ *  - verified_at = date/heure de la vérification
+ *  - verified_by = ID du vendeur effectuant la vérification
+ *
+ * Une réservation nouvellement créée est enregistrée avec
+ * is_verified = false. Elle ne peut passer dans "Réservations vérifiées"
+ * qu'après cet appel explicite.
+ */
 export async function POST(req: NextRequest) {
   try {
     const auth = await getProUser()
@@ -34,6 +49,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    // 1. Récupérer la réservation avec ses relations
     const [res] = await db
       .select({
         id: reservation.id,
@@ -49,16 +65,17 @@ export async function POST(req: NextRequest) {
         amount: reservation.amount,
         amountType: reservation.amountType,
         status: reservation.status,
+        isVerified: reservation.isVerified,
+        verifiedAt: reservation.verifiedAt,
         reservedAt: reservation.reservedAt,
         collectedAt: reservation.collectedAt,
         cancelledAt: reservation.cancelledAt,
         expiresAt: reservation.expiresAt,
-        // Pour depotAmount
+        pointVendorId: pointDeVente.vendorId,
         dispoPrice: disponibilite.price,
         pointDeliveryFee: pointDeVente.deliveryFee,
         pointExchangeFee: pointDeVente.exchangeFee,
         pointGasSaleFee: pointDeVente.gasSaleFee,
-        pointVendorId: pointDeVente.vendorId,
         reservationFee: reservation.reservationFee,
         deliveryFee: reservation.deliveryFee,
         gasPrice: reservation.gasPrice,
@@ -79,7 +96,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Verify the reservation belongs to this vendor's point (déjà vérifié par la jointure ci-dessus)
+    // 2. Vérifier que la réservation appartient au point de vente du vendeur
     if (res.pointVendorId !== user.id) {
       return NextResponse.json(
         { error: "Cette réservation ne concerne pas votre dépôt" },
@@ -87,15 +104,78 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Check if expired
-    const isExpired = res.expiresAt && new Date(res.expiresAt) < new Date()
-    const effectiveStatus = isExpired && res.status === "confirmed" ? "expired" : res.status
+    // 3. Vérifier que le ticket n'est pas déjà vérifié
+    if (res.isVerified) {
+      return NextResponse.json(
+        { error: "Ce ticket a déjà été vérifié" },
+        { status: 409 }
+      )
+    }
 
-    // Calculer depotAmount
-    // Pour les réservations existantes, on détermine le serviceType depuis amountType :
-    // - "consigne" avec gasSaleFee > 0 → gasSale (bouteille complète)
-    // - exchangeFee > 0 → exchange
-    // - défaut → recharge
+    // 4. Vérifier que le ticket n'est pas annulé
+    if (res.status === "cancelled") {
+      return NextResponse.json(
+        { error: "Ce ticket a été annulé et ne peut pas être vérifié" },
+        { status: 409 }
+      )
+    }
+
+    // 5. Vérifier que le ticket n'est pas déjà terminé (collecté)
+    if (res.status === "collected") {
+      return NextResponse.json(
+        { error: "Ce ticket a déjà été terminé et ne peut pas être vérifié" },
+        { status: 409 }
+      )
+    }
+
+    // 6. Vérifier que le ticket n'est pas expiré
+    const isExpired = res.expiresAt && new Date(res.expiresAt) < new Date()
+    if (isExpired) {
+      return NextResponse.json(
+        { error: "Ce ticket a expiré et ne peut pas être vérifié" },
+        { status: 409 }
+      )
+    }
+
+    // 7. Effectuer la vérification de manière atomique (UPDATE conditionnel)
+    const now = new Date()
+    const [updated] = await db
+      .update(reservation)
+      .set({
+        isVerified: true,
+        verifiedAt: now,
+        verifiedBy: user.id,
+        status: "confirmed",
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(reservation.id, res.id),
+          eq(reservation.isVerified, false)
+        )
+      )
+      .returning({ id: reservation.id, reservationCode: reservation.reservationCode })
+
+    if (!updated) {
+      return NextResponse.json(
+        { error: "Ce ticket a déjà été vérifié par un autre vendeur" },
+        { status: 409 }
+      )
+    }
+
+    // 8. Notifier le client de la vérification
+    await createNotification({
+      userId: res.userId,
+      type: "reservation",
+      title: "Réservation vérifiée",
+      message: `Votre réservation ${res.reservationCode} a été vérifiée par le vendeur.`,
+      link: buildNotificationLink("reservation", res.id, "client-reservations"),
+    })
+
+    // 9. Invalider les caches liés
+    await invalidateOnReservationChange(res.userId, res.vendorId)
+
+    // 10. Calculer depotAmount pour la réponse
     const serviceType: ReservationServiceType =
       res.amountType === "consigne" && (res.pointGasSaleFee ?? 0) > 0
         ? "gasSale"
@@ -114,10 +194,13 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      verified: true,
       reservation: {
         ...res,
-        status: effectiveStatus,
-        isExpired,
+        isVerified: true,
+        verifiedAt: now.toISOString(),
+        verifiedBy: user.id,
+        status: res.status,
         depotAmount,
       },
     })
